@@ -30,6 +30,7 @@ Future<void> runRepaymentHistoryRepairOnce(AppDatabase db) async {
   await runF58UnmergeOvermergedCardLoans(db);
   await seedGfBillingTransitionOverride(db);
   await dedupCardLoanDoubleMerges(db);
+  await eDaiNov5Relink(db);
   /// F61(2026-10-14):专项池并账 skip 订正(占用/并账两轴解耦,平安备用金
   /// /广发财智金期供均随卡还),F59 unmerge 回退退役 —— 不再调用(函数保留
   /// 留档,幂等标记防历史重放)。
@@ -1380,6 +1381,69 @@ Future<void> seedGfBillingTransitionOverride(AppDatabase db) async {
           ),
           mode: InsertMode.insertOrIgnore,
         );
+  }
+
+  await db.into(db.appMeta).insert(
+        AppMetaCompanion.insert(key: markerKey, value: 'done'),
+        mode: InsertMode.insertOrIgnore,
+      );
+}
+
+/// e招贷 11-05 期幻影欠款回挂(e_dai_nov5_relink_v1,2026-11-07 用户报
+/// 「上期未还 666」):10-25/27「1025 fix」把 10-08「账单还款 招行e招贷」
+/// 拆四腿(本金 3,581.87 + 利息 405.94 − 贴息 3.00,与 {10-05, 10-09,
+/// 10-12, 10-28} 四期本金/利息逐分吻合)时,期次按「最早未还」重排 ——
+/// 14k 贷(2026-07-05 放款,月供 666.51,到期日恰=账单日 5 日,账单窗口
+/// (D, D+1月] 不含 D 当天)的 666.51 从 11-05 期挪到 10-05 期,11-05 被
+/// 翻未还(10-14/10-21 备份中仍为 paid@10-08 交易,e_dai_bank_align_v1
+/// 原挂五期含 11-05,形态正确)。银行真值:10-05 账单 = 10-09+10-12+
+/// 10-28+**11-05** = 3,987.81,−3.00 贴息 = 3,984.81 与 10-08 工行实扣
+/// 逐分吻合,即该期已还。修复仅期表层:11-05 期置 paid / paid_cents=
+/// 66,651 / transaction_id 挂回 10-08 交易(恢复 10-19 前形态);账/余额
+/// 零改动(现金侧已全额入账)。修后「上期未结」(账单日已过,`_loanBill`
+/// 把 due≤D 未还期计入)归零,本期账单恢复 3,987.81(11-09+11-12+11-28+
+/// 12-05);期表 Σ剩余本金 −530.25 与银行口径一致。账户余额 vs Σ剩余的
+/// 既有历史漂移(旧并账按全额冲负债所致)不属本票,不动。金额锚
+/// total_cents=66,651 防误伤;空库 / 无 10 月账单还款交易 / 期已 paid →
+/// 仅置 marker。
+/// marker 'e_dai_nov5_relink_v1'。
+Future<void> eDaiNov5Relink(AppDatabase db) async {
+  const markerKey = 'e_dai_nov5_relink_v1';
+  final done = await (db.select(db.appMeta)
+        ..where((t) => t.key.equals(markerKey)))
+      .getSingleOrNull();
+  if (done != null) return;
+
+  final edai = await db.customSelect(
+      "SELECT id FROM accounts WHERE account_type = 2 AND category = 7 "
+      "AND name LIKE '%e招贷%' ORDER BY created_at LIMIT 1").get();
+  if (edai.isEmpty) {
+    await db.into(db.appMeta).insert(
+          AppMetaCompanion.insert(key: markerKey, value: 'done'),
+          mode: InsertMode.insertOrIgnore,
+        );
+    return;
+  }
+
+  // 挂接锚:10 月「账单还款 招行e招贷」交易(缺则不动期表)。
+  final oct = await db.customSelect(
+      "SELECT id FROM transactions WHERE description = '账单还款 招行e招贷' "
+      "AND substr(transaction_date, 1, 7) = '2026-10' LIMIT 1").get();
+  // 14k 贷 11-05 期(未还;金额锚防误伤),限恰一行才动。
+  final rows = await db.customSelect('''
+    SELECT e.id AS eid
+    FROM payment_schedule_entries e
+    JOIN debts d ON d.id = e.debt_id
+    WHERE d.account_id = ? AND d.debt_type = 1
+      AND e.payment_date LIKE '2026-11-05%'
+      AND e.total_cents = 66651 AND e.paid = 0
+  ''', variables: [Variable.withString(edai.first.read<String>('id'))]).get();
+
+  if (oct.isNotEmpty && rows.length == 1) {
+    await db.customStatement(
+        'UPDATE payment_schedule_entries SET paid = 1, paid_cents = 66651, '
+        'transaction_id = ? WHERE id = ?',
+        [oct.first.read<String>('id'), rows.first.read<String>('eid')]);
   }
 
   await db.into(db.appMeta).insert(
