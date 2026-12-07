@@ -10,6 +10,14 @@ import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart'
 
 Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: child));
 
+/// 能从测试里看到「还有没有监听者」的控制器(hasListeners 是受保护成员,
+/// 只能在子类的实例成员里读)。
+class _ProbeController extends TextEditingController {
+  _ProbeController({String text = ''}) : super(text: text);
+
+  bool get listened => hasListeners;
+}
+
 void main() {
   const decoration = InputDecoration(suffixText: '日');
   final field = find.byKey(const ValueKey('repaymentDayField'));
@@ -41,6 +49,36 @@ void main() {
         RepaymentDayField(controller: ctrl, decoration: decoration)));
     expect(find.text(kRepaymentDayError), findsOneWidget);
     await t.enterText(field, '15');
+    await t.pump();
+    expect(find.text(kRepaymentDayError), findsNothing);
+  });
+
+  testWidgets('换控制器后红字跟着新控制器走;旧控制器的监听已摘掉', (t) async {
+    final first = _ProbeController(text: '32');
+    final second = _ProbeController();
+    addTearDown(() {
+      first.dispose();
+      second.dispose();
+    });
+    await t.pumpWidget(_wrap(
+        RepaymentDayField(controller: first, decoration: decoration)));
+    expect(find.text(kRepaymentDayError), findsOneWidget);
+
+    await t.pumpWidget(_wrap(
+        RepaymentDayField(controller: second, decoration: decoration)));
+    await t.pump();
+    expect(find.text(kRepaymentDayError), findsNothing,
+        reason: '新控制器是空的,不该沿用旧控制器的红字');
+
+    await t.enterText(field, '0');
+    await t.pump();
+    expect(find.text(kRepaymentDayError), findsOneWidget);
+
+    // 旧控制器上的监听已经摘掉;红字只看新控制器。
+    expect(first.listened, isFalse);
+    expect(second.listened, isTrue);
+    first.text = '32';
+    second.text = '15';
     await t.pump();
     expect(find.text(kRepaymentDayError), findsNothing);
   });

@@ -271,7 +271,7 @@ Future<void> tapScenario(WidgetTester t, String id) async {
 /// 应收户与来源户。
 Future<void> pumpReceivable(WidgetTester t, DebtBloc bloc,
     AccountRepository accountRepo, Accounts ac,
-    {Debt? existing}) async {
+    {Debt? existing, bool byPeriods = false}) async {
   t.view.physicalSize = desktop;
   t.view.devicePixelRatio = 1.0;
   addTearDown(t.view.resetPhysicalSize);
@@ -289,13 +289,21 @@ Future<void> pumpReceivable(WidgetTester t, DebtBloc bloc,
       child: ReceivableFormPage(
         existing: existing,
         initialStartDate: DateTime(2026, 12, 5),
-        initialDueDate: DateTime(2028, 12, 10),
+        initialDueDate: byPeriods ? null : DateTime(2028, 12, 10),
         initialAccountId: ac.recv.id,
         initialSourceAccountId: ac.src.id,
       ),
     ),
   ));
   await t.pumpAndSettle();
+  if (byPeriods) {
+    // 切到「按期数」,填 24 期。
+    await scrollTo(t, find.text('按期数'));
+    await t.tap(find.text('按期数'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('termPeriodsField')), '24');
+    await t.pumpAndSettle();
+  }
 }
 
 /// 起一张借款表单的编辑态(账户下拉经账户仓库取)。
@@ -429,6 +437,38 @@ void main() {
     bloc = await newBloc(t);
     await pumpReceivable(t, bloc, accountRepo, ac, existing: detail.debt);
     expect(fieldText(t), '10');
+    verifyZeroInteractions(rig.remote);
+  });
+
+  testWidgets('借出款按期数排期:还款日 10,预览与落库都从 2027-01-10 起', (t) async {
+    bloc = await newBloc(t);
+    await pumpReceivable(t, bloc, accountRepo, ac, byPeriods: true);
+    await fillBasics(t);
+    await typeDay(t, '10');
+    final preview = previewDates(t);
+    expect(preview, [
+      '2027-01-10',
+      '2027-02-10',
+      '2027-03-10',
+      '2027-04-10',
+      '2027-05-10',
+    ]);
+
+    await submitForm(t);
+
+    final saved = await io(t, () async {
+      final created = (await rig.debts.list())
+          .singleWhere((d) => d.type == DebtType.borrowedOut);
+      return rig.debts.get(created.id);
+    });
+    final savedDates = saved.schedule.map(iso).toList();
+    expect(savedDates, hasLength(24));
+    expect(savedDates.first, '2027-01-10');
+    expect(savedDates[22], '2028-11-10');
+    expect(savedDates.last, '2028-12-10');
+    expect(savedDates.take(preview.length).toList(), preview);
+    expect(saved.debt.dueDate, DateTime.utc(2028, 12, 10));
+    expect(await io(t, () => rig.billingDayInDb(saved.debt.id)), 10);
     verifyZeroInteractions(rig.remote);
   });
 
