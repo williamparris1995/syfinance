@@ -22,10 +22,12 @@ import 'package:yucai_client/core/widgets/form_leave_guard.dart';
 import 'package:get_it/get_it.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/di/injection.dart';
+import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/debt/data/contract_attachment_store.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/repayment_day.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
@@ -33,6 +35,7 @@ import 'package:yucai_client/debt/presentation/bloc/debt_state.dart';
 import 'package:yucai_client/debt/presentation/widgets/debt_guarantor_contract_fields.dart';
 import 'package:yucai_client/debt/presentation/widgets/filtered_account_picker.dart';
 import 'package:yucai_client/debt/presentation/widgets/product_scenario_picker.dart';
+import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
 
 /// 债务表单页（创建 + 编辑模式）。对齐 OD 原型 debt-form.html / tablet / mobile;
@@ -138,6 +141,9 @@ class _DebtFormPageState extends State<DebtFormPage> {
   final _ccFeeCtrl = TextEditingController();
   // 一次性利息减免(元输入;存储为分)。
   final _waiverCtrl = TextEditingController();
+  // F75 独立还款日(每月 1-31 日;留空 = 跟起始日同一天)。编辑时从实体回显;
+  // 表单内部的周期规则始终不带固定日(见 initState)。
+  final _repaymentDayCtrl = TextEditingController();
 
   List<Account> _accounts = const [];
   // 借入到账账户(资产侧,可选):选择后创建时自动双记现金入账。
@@ -202,7 +208,12 @@ class _DebtFormPageState extends State<DebtFormPage> {
       _amortization = e.amortization;
       _startDate = e.startDate;
       _dueDate = e.dueDate;
-      _rule = e.rule;
+      // F75 独立还款日:规则里不带固定日,还款日单独回显到输入框;卡贷的固定日
+      // 是账单日(F48),不进还款日输入框。
+      final repaymentDay =
+          e.subtype == DebtSubtypes.cardLoan ? 0 : e.rule.billingDay;
+      _rule = e.rule.copyWith(billingDay: 0);
+      if (repaymentDay > 0) _repaymentDayCtrl.text = '$repaymentDay';
       if (e.interestWaivedCents > 0) {
         _waiverCtrl.text = (e.interestWaivedCents / 100).toStringAsFixed(2);
       }
@@ -233,6 +244,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
     if (_isEdit) _loadAttachment();
     _principalCtrl.addListener(() => setState(() {}));
     _rateCtrl.addListener(() => setState(() {}));
+    // F75 还款日:输入变化要重算提示、预览与提交门。
+    _repaymentDayCtrl.addListener(() => setState(() {}));
     void markCcDirty() => _ccDirty = true;
     _ccBillingDayCtrl.addListener(markCcDirty);
     _ccRepaymentDayCtrl.addListener(markCcDirty);
@@ -256,6 +269,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
       _clRepayDayCtrl,
       _ccFeeCtrl,
       _waiverCtrl,
+      _repaymentDayCtrl,
     ]) {
       c.addListener(_markDirty);
     }
@@ -278,6 +292,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
     _clBillDayCtrl.dispose();
     _clRepayDayCtrl.dispose();
     _waiverCtrl.dispose();
+    _repaymentDayCtrl.dispose();
     _guarantorNameCtrl.dispose();
     _guarantorContactCtrl.dispose();
     super.dispose();
@@ -372,13 +387,32 @@ class _DebtFormPageState extends State<DebtFormPage> {
       .where((a) => a.category == AccountCategory.creditCard)
       .toList();
 
-  /// 卡贷生效规则:月度按日,锚放款日(起始日日号;普通路径沿用 [_rule])。
+  /// F75 独立还款日:这笔债务能否指定还款日(周期是月度按日期、不是信用卡分期、
+  /// 不是卡贷、不是一次性还本付息)。
+  bool get _repaymentDayApplies => repaymentDayApplies(
+      subtype: _subtypeKey, rule: _rule, amortization: _amortization);
+
+  /// 生效的还款日(1 到 31;0 = 跟起始日同一天,或不适用)。预览、周期入口文字、
+  /// 提交参数都用它。输入不合法时按 0 处理,此时表单不可提交。
+  int get _effectiveBillingDay => _repaymentDayApplies
+      ? (parseRepaymentDay(_repaymentDayCtrl.text) ?? 0)
+      : 0;
+
+  /// 登录账号且在线时保存走服务端,服务端不认识还款日 → 输入框灰显并写明原因。
+  /// 没注册会话模式判定器时(测试环境)按可编辑处理。
+  bool get _repaymentDayLocked =>
+      GetIt.instance.isRegistered<SessionModeTracker>() &&
+      GetIt.instance<SessionModeTracker>().resolveDataRoute() ==
+          DataRoute.boundRemote;
+
+  /// 卡贷生效规则:月度按日,锚放款日(起始日日号);其余路径沿用 [_rule] 并带上
+  /// 生效的还款日(F75)。
   RecurrenceRule get _effectiveRule => _isCardLoan
       ? RecurrenceRule(
           cycle: RecurrenceCycle.monthly,
           interval: 1,
           monthlyMode: RecurrenceMonthlyMode.byDate)
-      : _rule;
+      : _rule.copyWith(billingDay: _effectiveBillingDay);
 
   /// F57 首期锚点生效值:仅「创建态 + 卡贷 + 并入模式」消费 —— 编辑态排除
   /// (选项是生成期参数,编辑不重排守卫既有;同时堵 dueDate 脱钩通道:
@@ -840,6 +874,11 @@ class _DebtFormPageState extends State<DebtFormPage> {
     if (_isCreditCard && (_accountId == null || _accountId!.isEmpty)) {
       return false;
     }
+    // F75:还款日适用且输入不合法 → 不可提交(原因由输入框下方的红字说明)。
+    if (_repaymentDayApplies &&
+        parseRepaymentDay(_repaymentDayCtrl.text) == null) {
+      return false;
+    }
     if (_isCardLoan &&
         !_cardLoanIndependent &&
         (_cardLoanCardId == null || _cardLoanCardId!.isEmpty)) {
@@ -962,6 +1001,12 @@ class _DebtFormPageState extends State<DebtFormPage> {
         monthlyMode: _effectiveRule.monthlyModeInt,
         nth: _effectiveRule.nth,
         interestWaivedCents: _waiverCents(),
+        // F75 还款日按「原来的分类 → 现在的分类」定:卡贷 → 卡贷不传(那一列
+        // 是账单日,不动);普通债务 → 卡贷传 0(清掉还款日,免得日后被当成账单日
+        // 读);分类不变或改成普通债务传生效值。
+        billingDay: _isCardLoan
+            ? (e.subtype == DebtSubtypes.cardLoan ? null : 0)
+            : _effectiveBillingDay,
         // F50 债级开关随保存写入(编辑回填值或切换后的新值)。
         countsTowardCardLimit: _countsTowardCardLimit,
       )));
@@ -1062,7 +1107,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
         nth: effRule.nth,
         termPeriods: _byPeriods ? dates.length : 0,
         interestWaivedCents: _waiverCents(),
-        billingDay: 0,
+        // F75 还款日:卡贷不适用,生效值恒为 0。
+        billingDay: _effectiveBillingDay,
         flatFeeCents: _isCardLoan ? _cardLoanFeeCents() : 0,
         // F50 债级开关随创建写入(默认 true;备用金类可切关)。
         countsTowardCardLimit: _countsTowardCardLimit,
@@ -1540,18 +1586,12 @@ class _DebtFormPageState extends State<DebtFormPage> {
             ],
           ),
         ),
-      _ODField(
-        label: '起始日期',
-        required: true,
-        child: _ODDateField(
-          key: const ValueKey('startDatePicker'),
-          value: _startDate,
-          onChanged: (d) {
-            _markDirty(); // F59 FR-5
-            setState(() => _startDate = d);
-          },
-        ),
-      ),
+      // F75 独立还款日:适用时与「起始日期」并排一行两列(还款日在右);不适用
+      // 时「起始日期」保持原样独占一行。
+      if (_repaymentDayApplies)
+        _ODGrid2(children: [_startDateField(), _repaymentDayField()])
+      else
+        _startDateField(),
       // 卡贷(F48/FR-5):出账方式 / 挂卡 / 首期锚点(既有语义逐项保留)。
       if (_isCardLoan) ..._cardLoanSettlementFields(),
       // 信用卡消费分期(credit_card subtype,经「更多类型」可达):挂卡
@@ -1589,6 +1629,45 @@ class _DebtFormPageState extends State<DebtFormPage> {
           ),
       ],
     ];
+  }
+
+  /// 「起始日期」字段:独占一行,或与还款日并排时作左半边(F75)。
+  Widget _startDateField() {
+    return _ODField(
+      label: '起始日期',
+      required: true,
+      child: _ODDateField(
+        key: const ValueKey('startDatePicker'),
+        value: _startDate,
+        onChanged: (d) {
+          _markDirty(); // F59 FR-5
+          setState(() => _startDate = d);
+        },
+      ),
+    );
+  }
+
+  /// F75 还款日输入:标签「还款日」,右侧后缀「日」,下方提示随状态变化;登录在线
+  /// 时输入框灰显(原因句保持正常亮度,读得清)。
+  Widget _repaymentDayField() {
+    final locked = _repaymentDayLocked;
+    final hint = locked
+        ? kRepaymentDayOnlineNote
+        : repaymentDayHint(
+            text: _repaymentDayCtrl.text,
+            startLabel: '起始日',
+            startDate: _startDate,
+            interval: _rule.interval);
+    final input = RepaymentDayField(
+      controller: _repaymentDayCtrl,
+      enabled: !locked,
+      decoration: _odDec(context, hint: '1-31', suffix: '日'),
+    );
+    return _ODField(
+      label: '还款日',
+      hint: hint.isEmpty ? null : hint,
+      child: locked ? Opacity(opacity: 0.55, child: input) : input,
+    );
   }
 
   // ===================== 卡贷(F48)段②字段组 =====================
@@ -2009,7 +2088,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
                   suffixIcon: Icon(LucideIcons.chevronRight,
                       size: 16, color: context.yucai.muted)),
               child: Text(
-                recurrenceRuleText(_rule),
+                // F75:带出生效的还款日,显示「每月 10 日」。
+                recurrenceRuleText(_effectiveRule),
                 style:
                     TextStyle(color: context.yucai.fg, fontSize: 13.5),
               ),
