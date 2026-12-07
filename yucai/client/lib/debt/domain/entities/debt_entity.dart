@@ -22,6 +22,7 @@ class Debt extends Equatable {
     this.weekdayMask = 0,
     this.monthlyMode = 0,
     this.nth = 0,
+    this.billingDay = 0,
     this.interestWaivedCents = 0,
     this.unpaidInterestCents = 0,
     this.subtype = '',
@@ -64,19 +65,26 @@ class Debt extends Equatable {
   final int monthlyMode;
   final int nth;
 
+  /// 月度固定日(1-31;0 = 没有设置)。对卡贷这一列是月度账单日(F48);对其余
+  /// 借贷是「还款日」(F75 独立还款日,0 = 跟起始日同一天)。只在本机生效
+  /// (服务端不认识它;远端映射保持缺省 0)。
+  final int billingDay;
+
   /// 一次性利息减免(分;银行优惠):生成计划时从最早几期利息依次扣减。
   final int interestWaivedCents;
 
   /// 剩余未付利息(分;未还期次利息合计;列表页由服务端/本地计算填充)。
   final int unpaidInterestCents;
 
-  /// 规则视图(推进/摊销/文案共用;镜像 server DebtDetails.Rule())。
+  /// 规则视图(推进/摊销/文案共用;镜像 server DebtDetails.Rule();
+  /// 带上本机的月度固定日 —— 全仓使用方只有借款与借出款两张表单)。
   RecurrenceRule get rule => RecurrenceRule.fromInts(
         cycle: cycle,
         interval: interval,
         weekdayMask: weekdayMask,
         monthlyMode: monthlyMode,
         nth: nth,
+        billingDay: billingDay,
       );
 
   final String subtype;
@@ -133,6 +141,7 @@ class Debt extends Equatable {
         weekdayMask,
         monthlyMode,
         nth,
+        billingDay,
         interestWaivedCents,
         unpaidInterestCents,
         subtype,
