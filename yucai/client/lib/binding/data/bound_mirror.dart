@@ -160,9 +160,10 @@ class BoundMirror {
         // true —— 重建前先快照本地现值(one-shot select,事务内勿用 watch
         // 流式查询),重建行经 mirrorDebtToRow 显式回填;服务端新行(本地
         // 无)取列 DEFAULT 1 = true。proto 化后本快照与透传一并移除。
-        final localFlags = {
-          for (final r in await _db.select(_db.debts).get())
-            r.id: r.countsTowardCardLimit
+        // F75:同一处的快照扩到三列 —— 再加 billing_day(还款日;卡贷是账单日)
+        // 与 flat_fee_cents(卡贷固定手续费,F48),同样是本地私有列。
+        final localRows = {
+          for (final r in await _db.select(_db.debts).get()) r.id: r
         };
         // F10 ADR-3:pending 债务及其期次(含离线还款事实)保留。
         await _db.debtDao.deleteScheduleOfSyncedDebts();
@@ -172,8 +173,12 @@ class BoundMirror {
             .toSet();
         for (final detail in details) {
           if (pendingIds.contains(detail.debt.id)) continue;
+          // 本机已有的行带上三个本机值;服务端新行取列缺省(true / 0 / 0)。
+          final local = localRows[detail.debt.id];
           await _db.debtDao.insertDebt(mirrorDebtToRow(detail.debt,
-              countsTowardCardLimit: localFlags[detail.debt.id] ?? true));
+              countsTowardCardLimit: local?.countsTowardCardLimit ?? true,
+              billingDay: local?.billingDay ?? 0,
+              flatFeeCents: local?.flatFeeCents ?? 0));
           for (final s in detail.schedule) {
             await _db.debtDao
                 .insertScheduleEntry(mirrorScheduleToRow(detail.debt.id, s));

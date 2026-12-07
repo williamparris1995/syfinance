@@ -397,8 +397,10 @@ class _RecurrenceRuleEditorDialogState
 
   Widget _monthlyDateField() {
     if (widget.anchor == RecurrenceAnchor.startDate) {
+      // F75:借贷表单按起始日锚定;还款日在表单里另填,编辑器不需要知道填的是
+      // 几,这里只给一句始终成立的说明。
       return Text(
-        '与起始日期对齐(起始日为 29/30/31 时,短月自动落于月末)',
+        '每月的日期跟起始日同一天;如果在表单里填了还款日,则按还款日(短月自动落在月末)',
         style: TextStyle(color: context.yucai.muted, fontSize: 12.5),
       );
     }

@@ -52,8 +52,14 @@ Debt _serverDebt(String id) => Debt(
     );
 
 /// 本地 debts 行 fixture(经 DAO 直插,绕过业务层)。
-Future<void> _seedDebt(db.AppDatabase database, String id,
-        {required bool countsTowardCardLimit}) =>
+Future<void> _seedDebt(
+  db.AppDatabase database,
+  String id, {
+  required bool countsTowardCardLimit,
+  String subtype = DebtSubtypes.cardLoan,
+  int billingDay = 0,
+  int flatFeeCents = 0,
+}) =>
     database.debtDao.insertDebt(db.DebtsCompanion.insert(
       id: id,
       accountId: 'acc-$id',
@@ -64,11 +70,13 @@ Future<void> _seedDebt(db.AppDatabase database, String id,
       dueDate: DateTime.utc(2027, 9, 1),
       totalPrincipalCents: 1000000,
       debtType: 1,
-      subtype: DebtSubtypes.cardLoan,
+      subtype: subtype,
       contact: '',
       contractRef: '',
       collectionAccountId: const Value('card-1'),
       countsTowardCardLimit: Value(countsTowardCardLimit),
+      billingDay: Value(billingDay),
+      flatFeeCents: Value(flatFeeCents),
       version: 1,
       createdAt: DateTime.utc(2026, 9, 1),
       updatedAt: DateTime.utc(2026, 9, 1),
@@ -107,6 +115,41 @@ void main() {
       // 服务端新拉取行(本地不存在)→ 列默认 true。
       final fresh = await database.debtDao.getDebtById('d-server-new');
       expect(fresh!.countsTowardCardLimit, isTrue);
+    });
+
+    // F75:还款日(普通债务的 billing_day)与卡贷固定手续费(flat_fee_cents)
+    // 也是本地私有列,镜像重建同样 keep-existing;服务端新行取列默认 0。
+    test('重建行保留本机的还款日与卡贷固定手续费;服务端新行两列都是 0', () async {
+      // 本机两行:A 普通债务,还款日 10、固定手续费 0;B 卡贷,账单日 5、固定手续费 ¥12。
+      await _seedDebt(database, 'd-loan',
+          countsTowardCardLimit: true,
+          subtype: DebtSubtypes.creditLoan,
+          billingDay: 10);
+      await _seedDebt(database, 'd-card',
+          countsTowardCardLimit: true,
+          billingDay: 5,
+          flatFeeCents: 1200);
+      final serverIds = ['d-loan', 'd-card', 'd-server-new'];
+      final repo = _MockDebtRepo();
+      when(() => repo.list()).thenAnswer(
+          (_) async => dz.Right([for (final id in serverIds) _serverDebt(id)]));
+      when(() => repo.get(any())).thenAnswer((inv) async =>
+          dz.Right(DebtDetail(
+              debt: _serverDebt(inv.positionalArguments[0] as String),
+              schedule: const [])));
+      getIt.registerSingleton<DebtRepository>(repo);
+
+      await BoundMirror(database).refreshModule(MirrorModule.debt);
+
+      final loan = (await database.debtDao.getDebtById('d-loan'))!;
+      expect(loan.billingDay, 10, reason: '镜像重建不得抹掉本机填的还款日');
+      expect(loan.flatFeeCents, 0);
+      final card = (await database.debtDao.getDebtById('d-card'))!;
+      expect(card.billingDay, 5, reason: '卡贷的账单日同样保留');
+      expect(card.flatFeeCents, 1200, reason: '卡贷固定手续费保留(F48 在案项)');
+      final fresh = (await database.debtDao.getDebtById('d-server-new'))!;
+      expect(fresh.billingDay, 0);
+      expect(fresh.flatFeeCents, 0);
     });
   });
 

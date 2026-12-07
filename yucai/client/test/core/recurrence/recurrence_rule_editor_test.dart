@@ -75,10 +75,17 @@ void main() {
     expect(find.text('周一'), findsWidgets);
   });
 
-  testWidgets('借贷锚点隐藏账单日选择,显示对齐说明', (tester) async {
+  // F75:还款日在表单里填;编辑器不提供入口,只给一句不依赖取值的说明
+  // (design ADR-8)。
+  testWidgets('与起始日对齐的模式:不提供账单日选择,显示不依赖取值的说明句',
+      (tester) async {
     await pumpEditor(tester, Holder(), anchor: RecurrenceAnchor.startDate);
     expect(find.text('跟随起始日'), findsNothing);
-    expect(find.textContaining('与起始日期对齐'), findsOneWidget);
+    expect(
+        find.text(
+            '每月的日期跟起始日同一天;如果在表单里填了还款日,则按还款日(短月自动落在月末)'),
+        findsOneWidget);
+    expect(find.textContaining('与起始日期对齐'), findsNothing);
   });
 
   testWidgets('取消返回 null', (tester) async {
