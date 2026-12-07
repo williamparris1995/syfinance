@@ -21,6 +21,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/form_leave_gate.dart';
+import 'package:yucai_client/core/recurrence/recurrence_rule.dart';
+import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -36,6 +38,7 @@ import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 // CreateDebtParams / UpdateDebtParams lives in debt_event.dart.
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/receivable_form_page.dart';
+import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart';
 
 class _MockDebtRepo extends Mock implements DebtRepository {}
 class _MockAccountRepo extends Mock implements AccountRepository {}
@@ -645,6 +648,8 @@ void main() {
               interval: any(named: 'interval'),
               weekdayMask: any(named: 'weekdayMask'),
               monthlyMode: any(named: 'monthlyMode'),
+              // F75 后表单每次保存都带 billingDay → any() 通配。
+              billingDay: any(named: 'billingDay'),
               nth: any(named: 'nth'))).thenAnswer((_) {
         updated = true;
         return Future.value(dartz.Right(existingDebt(counterparty: '已改')));
@@ -1211,6 +1216,331 @@ void main() {
       expect(GetIt.instance<ShellDetailTitle>().value, isNull);
       expect(await GetIt.instance<FormLeaveGate>().mayLeave(), isTrue);
     });
+  });
+
+  // ───────── F75 独立还款日 ─────────
+  //
+  // 借出款表单里的还款日数字输入框:位置、校验、预览联动、新建与编辑各传什么。
+  // 做法与借款表单相同(design.md 的 L4、ADR-7);夹具照本文件既有做法,借出日、
+  // 到期日、账户经构造参数预置。
+  group('F75 独立还款日', () {
+    final field = find.byKey(const ValueKey('repaymentDayField'));
+    final submit = find.byKey(const ValueKey('submitButton'));
+    final errorText = find.text('还款日需为 1–31 的整数');
+    final ruleEntry = find.byKey(const ValueKey('receivableRuleEntry'));
+    final dateOnly = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+
+    /// 一笔借出款(借出日 2027-01-15、到期 2029-01-20):还款日、周期可指定。
+    Debt receivable({
+      int billingDay = 0,
+      int cycle = 2,
+      int weekdayMask = 0,
+    }) =>
+        Debt(
+          id: 'r-rd',
+          accountId: 'recv-1',
+          counterparty: '王五',
+          interestRate: 0.05,
+          amortization: AmortizationMethod.equalPrincipalInterest,
+          startDate: DateTime(2027, 1, 15),
+          dueDate: DateTime(2029, 1, 20),
+          totalPrincipalCents: 1000000,
+          remainingPrincipalCents: 1000000,
+          version: 2,
+          cycle: cycle,
+          weekdayMask: weekdayMask,
+          billingDay: billingDay,
+          type: DebtType.borrowedOut,
+          subtype: ReceivableSubtypes.business,
+          createdAt: DateTime(2027, 1, 15),
+          updatedAt: DateTime(2027, 1, 15),
+        );
+
+    void stubCommon(_MockDebtRepo debtRepo, _MockAccountRepo accountRepo) {
+      when(() => accountRepo.list()).thenAnswer((_) async =>
+          dartz.Right([_receivableAccount(id: 'recv-1'), _sourceAccount(id: 'src-1')]));
+      when(() => debtRepo.list(typeFilter: any(named: 'typeFilter')))
+          .thenAnswer((_) async => const dartz.Right([]));
+    }
+
+    /// create 的全命名参数通配 stub;返回「是否已提交」与命名参数的读取器。
+    ({bool Function() done, Map<Symbol, dynamic> Function() args})
+        stubCreate(_MockDebtRepo debtRepo) {
+      var created = false;
+      var captured = <Symbol, dynamic>{};
+      when(() => debtRepo.create(
+            accountId: any(named: 'accountId'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            startDate: any(named: 'startDate'),
+            dueDate: any(named: 'dueDate'),
+            totalPrincipalCents: any(named: 'totalPrincipalCents'),
+            type: any(named: 'type'),
+            subtype: any(named: 'subtype'),
+            sourceAccountId: any(named: 'sourceAccountId'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            guarantorName: any(named: 'guarantorName'),
+            guarantorContact: any(named: 'guarantorContact'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            cycle: any(named: 'cycle'),
+            interval: any(named: 'interval'),
+            weekdayMask: any(named: 'weekdayMask'),
+            monthlyMode: any(named: 'monthlyMode'),
+            nth: any(named: 'nth'),
+            termPeriods: any(named: 'termPeriods'),
+            billingDay: any(named: 'billingDay'),
+          )).thenAnswer((inv) {
+        created = true;
+        captured = Map<Symbol, dynamic>.of(inv.namedArguments);
+        return Future.value(dartz.Right(_emptyDetail().debt));
+      });
+      return (done: () => created, args: () => captured);
+    }
+
+    /// update 的全命名参数通配 stub;返回「是否已提交」与命名参数的读取器。
+    ({bool Function() done, Map<Symbol, dynamic> Function() args})
+        stubUpdate(_MockDebtRepo debtRepo, Debt existing) {
+      var updated = false;
+      var captured = <Symbol, dynamic>{};
+      when(() => debtRepo.update(
+            id: any(named: 'id'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            version: any(named: 'version'),
+            subtype: any(named: 'subtype'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            guarantorName: any(named: 'guarantorName'),
+            guarantorContact: any(named: 'guarantorContact'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            dueDate: any(named: 'dueDate'),
+            termPeriods: any(named: 'termPeriods'),
+            cycle: any(named: 'cycle'),
+            interval: any(named: 'interval'),
+            weekdayMask: any(named: 'weekdayMask'),
+            monthlyMode: any(named: 'monthlyMode'),
+            nth: any(named: 'nth'),
+            interestWaivedCents: any(named: 'interestWaivedCents'),
+            billingDay: any(named: 'billingDay'),
+          )).thenAnswer((inv) {
+        updated = true;
+        captured = Map<Symbol, dynamic>.of(inv.namedArguments);
+        return Future.value(dartz.Right(existing));
+      });
+      return (done: () => updated, args: () => captured);
+    }
+
+    /// 起一张表单:新建时预置借出日 2027-01-15、到期 2029-01-20、应收户与来源户。
+    Future<void> pumpForm(WidgetTester t, _MockDebtRepo debtRepo,
+        _MockAccountRepo accountRepo,
+        {Debt? existing}) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(_harness(
+        debtRepo: debtRepo,
+        accountRepo: accountRepo,
+        existing: existing,
+        startDate: DateTime(2027, 1, 15),
+        dueDate: DateTime(2029, 1, 20),
+        accountId: 'recv-1',
+        sourceAccountId: 'src-1',
+      ));
+      await t.pumpAndSettle();
+    }
+
+    /// 填全新建表单的其余必填项(债务人 / 借出本金 / 利率)。
+    Future<void> fillBasics(WidgetTester t) async {
+      await t.enterText(find.byKey(const ValueKey('counterpartyField')), '王五');
+      await t.enterText(find.byKey(const ValueKey('principalField')), '10000');
+      await t.enterText(find.byKey(const ValueKey('rateField')), '5.0');
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tapSubmit(WidgetTester t) async {
+      await t.ensureVisible(submit);
+      await t.pumpAndSettle();
+      t.widget<FilledButton>(submit).onPressed!();
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+    }
+
+    FilledButton submitButton(WidgetTester t) =>
+        t.widget<FilledButton>(submit);
+
+    String fieldText(WidgetTester t) =>
+        t.widget<TextFormField>(field).controller!.text;
+
+    Future<void> typeDay(WidgetTester t, String text) async {
+      await t.enterText(field, text);
+      await t.pumpAndSettle();
+    }
+
+    /// 预览卡里第 [i] 行(1 起)的期次日期。
+    String previewRowDate(WidgetTester t, int i) => t
+        .widgetList<Text>(find.descendant(
+            of: find.byKey(ValueKey('previewRow-${i.toString().padLeft(2, '0')}')),
+            matching: find.byType(Text)))
+        .map((w) => w.data ?? '')
+        .firstWhere((s) => dateOnly.hasMatch(s));
+
+    testWidgets('新建借出款:还款日单独一行,在「借出日期 / 到期日期」那一行下面', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      expect(field, findsOneWidget);
+      expect(find.text('还款日'), findsOneWidget);
+      expect(fieldText(t), '');
+      final startPicker = find.byKey(const ValueKey('startDatePicker'));
+      final duePicker = find.byKey(const ValueKey('dueDatePicker'));
+      expect(startPicker, findsOneWidget);
+      expect(duePicker, findsOneWidget);
+      // 借出日期与到期日期同一行;还款日在它们下面另起一行。
+      expect(t.getTopLeft(startPicker).dy,
+          moreOrLessEquals(t.getTopLeft(duePicker).dy, epsilon: 1));
+      expect(t.getTopLeft(field).dy, greaterThan(t.getTopLeft(duePicker).dy));
+    });
+
+    testWidgets('留空时提示「留空则跟借出日同一天」', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      expect(find.text('留空则跟借出日同一天'), findsOneWidget);
+      expect(find.text('留空则跟起始日同一天'), findsNothing);
+    });
+
+    testWidgets('填 20:预览首期是 2027-02-20(借出日 2027-01-15)', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      expect(previewRowDate(t, 1), '2027-02-15');
+      await typeDay(t, '20');
+      expect(previewRowDate(t, 1), '2027-02-20');
+      expect(find.text('首期 2027-02-20 · 每月 20 日'), findsOneWidget);
+      expect(
+          find.descendant(of: ruleEntry, matching: find.text('每月 20 日')),
+          findsOneWidget);
+    });
+
+    testWidgets('输入 0:红字提示,保存按钮禁用', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+      expect(submitButton(t).onPressed, isNotNull);
+
+      await typeDay(t, '0');
+      expect(errorText, findsOneWidget);
+      expect(submitButton(t).onPressed, isNull);
+    });
+
+    testWidgets('保存:billingDay 20', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+      await typeDay(t, '20');
+
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#billingDay], 20);
+      expect(s.args()[#dueDate], DateTime.utc(2029, 1, 20));
+      expect(s.args()[#type], DebtType.borrowedOut);
+    });
+
+    testWidgets('留空保存:billingDay 0', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#billingDay], 0);
+    });
+
+    testWidgets('编辑回显 20;改成 25 并保存:repo.update 收到 billingDay 25', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubUpdate(debtRepo, receivable(billingDay: 25));
+      await pumpForm(t, debtRepo, accountRepo,
+          existing: receivable(billingDay: 20));
+
+      expect(fieldText(t), '20');
+      expect(find.text('首期 2027-02-20 · 每月 20 日'), findsOneWidget);
+      await typeDay(t, '25');
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#billingDay], 25);
+      expect(s.args()[#dueDate], DateTime.utc(2029, 1, 25));
+    });
+
+    testWidgets('周期是每周(编辑态):不出现还款日输入,保存时 billingDay 为 0',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final existing = receivable(
+          billingDay: 10,
+          cycle: RecurrenceCycle.weekly.index + 1,
+          weekdayMask: 1);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+
+      expect(field, findsNothing);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#billingDay], 0);
+    });
+
+    testWidgets('登录在线:输入框灰显并写明原因', (t) async {
+      GetIt.instance.registerSingleton<SessionModeTracker>(
+          SessionModeTracker()..isGuest = false);
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      expect(t.widget<TextFormField>(field).enabled, isFalse);
+      expect(find.text(kRepaymentDayOnlineNote), findsOneWidget);
+    });
+
+    for (final (name, tracker) in [
+      ('游客态', SessionModeTracker()..isGuest = true),
+      ('绑定账号但离线', SessionModeTracker()
+        ..isGuest = false
+        ..online = false),
+    ]) {
+      testWidgets('$name:输入框可编辑,不显示原因句', (t) async {
+        GetIt.instance.registerSingleton<SessionModeTracker>(tracker);
+        final debtRepo = _MockDebtRepo();
+        final accountRepo = _MockAccountRepo();
+        stubCommon(debtRepo, accountRepo);
+        await pumpForm(t, debtRepo, accountRepo);
+
+        expect(t.widget<TextFormField>(field).enabled, isTrue);
+        expect(find.text(kRepaymentDayOnlineNote), findsNothing);
+      });
+    }
   });
 }
 

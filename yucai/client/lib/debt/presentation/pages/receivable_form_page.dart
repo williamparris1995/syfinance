@@ -19,15 +19,18 @@ import 'package:yucai_client/core/widgets/form_leave_guard.dart';
 import 'package:get_it/get_it.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/di/injection.dart';
+import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/debt/data/contract_attachment_store.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/repayment_day.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_state.dart';
 import 'package:yucai_client/debt/presentation/widgets/debt_guarantor_contract_fields.dart';
+import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
 
 /// 债权表单页（创建 + 编辑模式）。结构对齐 [DebtFormPage]，语义换成
@@ -115,6 +118,9 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
   RecurrenceRule _rule = const RecurrenceRule();
   bool _byPeriods = false; // true = 按期数(N 期,due 自动推导)
   final _termPeriodsCtrl = TextEditingController(text: '12');
+  // F75 独立还款日(每月 1-31 日;留空 = 跟借出日同一天)。编辑时从实体回显;
+  // 表单内部的周期规则始终不带固定日(见 initState)。
+  final _repaymentDayCtrl = TextEditingController();
 
   /// 应收账户候选（AccountRepository.list filter category == otherAsset）。
   List<Account> _accounts = const [];
@@ -177,7 +183,10 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
       _amortization = e.amortization;
       _startDate = e.startDate;
       _dueDate = e.dueDate;
-      _rule = e.rule;
+      // F75 独立还款日:规则里不带固定日,还款日单独回显到输入框(借出款没有
+      // 卡贷,固定日一律是还款日)。
+      _rule = e.rule.copyWith(billingDay: 0);
+      if (e.billingDay > 0) _repaymentDayCtrl.text = '${e.billingDay}';
       _accountId = e.accountId;
       // 子类型 key 预填（空 → business 默认，避免 const 判断落空）。
       _subtypeKey = e.subtype.isEmpty ? ReceivableSubtypes.business : e.subtype;
@@ -215,6 +224,7 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
       _guarantorNameCtrl,
       _guarantorContactCtrl,
       _termPeriodsCtrl,
+      _repaymentDayCtrl,
     ]) {
       c.addListener(() {
         _markDirty();
@@ -235,6 +245,7 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
     _guarantorNameCtrl.dispose();
     _guarantorContactCtrl.dispose();
     _termPeriodsCtrl.dispose();
+    _repaymentDayCtrl.dispose();
     super.dispose();
   }
 
@@ -286,6 +297,28 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
 
   // ===================== 收款计划预览（client-side） =====================
 
+  /// F75 独立还款日:这笔借出款能否指定还款日(周期是月度按日期、不是一次性
+  /// 还本付息;借出款没有信用卡分期和卡贷)。
+  bool get _repaymentDayApplies => repaymentDayApplies(
+      subtype: _subtypeKey, rule: _rule, amortization: _amortization);
+
+  /// 生效的还款日(1 到 31;0 = 跟借出日同一天,或不适用)。输入不合法时按 0
+  /// 处理,此时表单不可提交。
+  int get _effectiveBillingDay => _repaymentDayApplies
+      ? (parseRepaymentDay(_repaymentDayCtrl.text) ?? 0)
+      : 0;
+
+  /// 登录账号且在线时保存走服务端,服务端不认识还款日 → 输入框灰显并写明原因。
+  /// 没注册会话模式判定器时(测试环境)按可编辑处理。
+  bool get _repaymentDayLocked =>
+      GetIt.instance.isRegistered<SessionModeTracker>() &&
+      GetIt.instance<SessionModeTracker>().resolveDataRoute() ==
+          DataRoute.boundRemote;
+
+  /// 表单规则带上生效的还款日(F75):预览、周期入口文字、提交参数都用它。
+  RecurrenceRule get _effectiveRule =>
+      _rule.copyWith(billingDay: _effectiveBillingDay);
+
   /// 月数 = (due - start) 的整月差。due ≤ start → 0。
   /// 当前生效的发生日序列(按期数模式含推导;空 = 输入不全)。
   List<DateTime> _effectiveDates() {
@@ -293,10 +326,10 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
     final term = _termPeriods();
     if (_byPeriods) {
       if (term <= 0) return const [];
-      return scheduleDatesFrom(_rule, _startDate!, _startDate!, term);
+      return scheduleDatesFrom(_effectiveRule, _startDate!, _startDate!, term);
     }
     if (_dueDate == null) return const [];
-    return scheduleDatesFrom(_rule, _startDate!, _dueDate!, 0);
+    return scheduleDatesFrom(_effectiveRule, _startDate!, _dueDate!, 0);
   }
 
   int _termPeriods() => int.tryParse(_termPeriodsCtrl.text.trim()) ?? 0;
@@ -457,6 +490,11 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
     final rate = (double.tryParse(_rateCtrl.text) ?? 0) / 100;
     if (_rateCtrl.text.isEmpty || rate < 0) return false;
     if (_startDate == null) return false;
+    // F75:还款日适用且输入不合法 → 不可提交(原因由输入框下方的红字说明)。
+    if (_repaymentDayApplies &&
+        parseRepaymentDay(_repaymentDayCtrl.text) == null) {
+      return false;
+    }
     if (_effectiveDates().isEmpty) return false;
     if (!_isEdit && _sourceAccountId == null) return false;
     if (!_isEdit &&
@@ -501,6 +539,8 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
             weekdayMask: _rule.weekdayMask,
             monthlyMode: _rule.monthlyModeInt,
             nth: _rule.nth,
+            // F75 还款日:新建和编辑都传生效值(不适用时为 0)。
+            billingDay: _effectiveBillingDay,
           )));
     } else {
       // 创建模式：type 显式 borrowedOut（Task 6 的 CreateDebtParams.type）。
@@ -530,6 +570,7 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
             monthlyMode: _rule.monthlyModeInt,
             nth: _rule.nth,
             termPeriods: _byPeriods ? dates.length : 0,
+            billingDay: _effectiveBillingDay,
           )));
     }
   }
@@ -1105,7 +1146,8 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
                   suffixIcon: Icon(LucideIcons.chevronRight,
                       size: 16, color: context.yucai.muted)),
               child: Text(
-                recurrenceRuleText(_rule),
+                // F75:带出生效的还款日,显示「每月 20 日」。
+                recurrenceRuleText(_effectiveRule),
                 style:
                     TextStyle(color: context.yucai.fg, fontSize: 13.5),
               ),
@@ -1169,7 +1211,36 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
             ),
           ),
       ]),
+      // F75 独立还款日:单独一行,紧跟在「借出日期 / 期数或到期日期」那一行下面
+      // (那一行已经占满;design ADR-7)。
+      if (_repaymentDayApplies) ...[
+        const SizedBox(height: AppSpacing.sm),
+        _repaymentDayField(),
+      ],
     ];
+  }
+
+  /// F75 还款日输入(单独一行):标签「还款日」,右侧后缀「日」,下方提示随状态
+  /// 变化;登录在线时输入框灰显(原因句保持正常亮度,读得清)。
+  Widget _repaymentDayField() {
+    final locked = _repaymentDayLocked;
+    final hint = locked
+        ? kRepaymentDayOnlineNote
+        : repaymentDayHint(
+            text: _repaymentDayCtrl.text,
+            startLabel: '借出日',
+            startDate: _startDate,
+            interval: _rule.interval);
+    final input = RepaymentDayField(
+      controller: _repaymentDayCtrl,
+      enabled: !locked,
+      decoration: _odDec(context, hint: '1-31', suffix: '日'),
+    );
+    return _ODField(
+      label: '还款日',
+      hint: hint.isEmpty ? null : hint,
+      child: locked ? Opacity(opacity: 0.55, child: input) : input,
+    );
   }
 
   String _fmtDate(DateTime d) =>
