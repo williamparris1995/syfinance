@@ -296,6 +296,44 @@ void main() {
     ],
   );
 
+  // F75:还款日随编辑保存透传(本机私有列;表单带了就原样交给仓库)。
+  blocTest<DebtBloc, DebtState>(
+    'UpdateDebtRequested 带的 billingDay 原样传给仓库',
+    build: () {
+      when(() => repo.update(
+            id: any(named: 'id'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            version: any(named: 'version'),
+            billingDay: any(named: 'billingDay'),
+          )).thenAnswer((_) async => Right(sample));
+      when(() => repo.list(typeFilter: any(named: 'typeFilter')))
+          .thenAnswer((_) async => Right([sample]));
+      return DebtBloc(repo);
+    },
+    act: (b) => b.add(
+      const UpdateDebtRequested(
+        UpdateDebtParams(
+          id: 'd1',
+          counterparty: 'B',
+          interestRate: 6.0,
+          version: 1,
+          billingDay: 15,
+        ),
+      ),
+    ),
+    wait: const Duration(milliseconds: 150),
+    verify: (_) {
+      verify(() => repo.update(
+            id: 'd1',
+            counterparty: 'B',
+            interestRate: 6.0,
+            version: 1,
+            billingDay: 15,
+          )).called(1);
+    },
+  );
+
   blocTest<DebtBloc, DebtState>(
     'Delete success refreshes the list',
     build: () {

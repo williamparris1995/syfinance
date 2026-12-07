@@ -192,6 +192,9 @@ class DebtRepositoryImpl implements DebtRepository {
     int? monthlyMode,
     int? nth,
     int? interestWaivedCents,
+    // F75 独立还款日(本机私有列):仅透传本地 DS;remote 不透传 —— bound
+    // 在线编辑经 RPC 改不到该列,镜像重建 keep-existing 保留本地值。
+    int? billingDay,
     // F36 FR-2/ADR-5:改总额透传本地 DS(null = 不修改)。**remote 不透传**:
     // proto UpdateDebtRequest 无该字段,bound 模式改总额本就不经 RPC;
     // proto 加字段后在此接入。当前编辑表单(UpdateDebtParams/debt_form_page)
@@ -245,6 +248,7 @@ class DebtRepositoryImpl implements DebtRepository {
             nth: nth,
             interestWaivedCents: interestWaivedCents,
             totalPrincipalCents: totalPrincipalCents,
+            billingDay: billingDay,
             countsTowardCardLimit: countsTowardCardLimit,
           ));
 

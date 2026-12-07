@@ -326,6 +326,9 @@ class DebtLocalDataSource {
     int? monthlyMode,
     int? nth,
     int? interestWaivedCents,
+    // F75 独立还款日:空 = 不改这一列(卡贷编辑与旧调用方都不传);非空 =
+    // 写入,0 = 清掉。与周期规则参数走同一个重排判定(见下 scheduleChanged)。
+    int? billingDay,
     // F36 FR-2/ADR-5:改总额(null = 不修改,既有调用方零变化)。变化
     // Δ≠0 → 同事务调整分录(仅 borrowedIn;borrowedOut 维持现状)。
     int? totalPrincipalCents,
@@ -348,12 +351,16 @@ class DebtLocalDataSource {
     final newDue = dueDate == null
         ? row.dueDate
         : DateTime.utc(dueDate.year, dueDate.month, dueDate.day);
+    // F75 独立还款日:没传就用库中现值。新旧规则都带上固定日,「新旧规则不
+    // 相等」于是把还款日的变化也算了进去(重排步骤不变)。
+    final newBillingDay = billingDay ?? row.billingDay;
     final rule = RecurrenceRule.fromInts(
         cycle: newCycle,
         interval: newInterval,
         weekdayMask: newWeekdayMask,
         monthlyMode: newMonthlyMode,
-        nth: newNth);
+        nth: newNth,
+        billingDay: newBillingDay);
     final scheduleChanged = row.subtype == DebtSubtypes.cardLoan
         // 卡贷(F48):排期创建时按银行口径(账单日锚定+固定手续费)生成,
         // 编辑不重排 —— 重排会退化为常规摊销丢失口径;改期/改费走删除重建。
@@ -366,7 +373,8 @@ class DebtLocalDataSource {
                     interval: row.interval,
                     weekdayMask: row.weekdayMask,
                     monthlyMode: row.monthlyMode,
-                    nth: row.nth) ||
+                    nth: row.nth,
+                    billingDay: row.billingDay) ||
             (dueDate != null && newDue != row.dueDate) ||
             termPeriods > 0 ||
             newWaiver != row.interestWaivedCents);
@@ -435,6 +443,10 @@ class DebtLocalDataSource {
         weekdayMask: Value(newWeekdayMask),
         monthlyMode: Value(newMonthlyMode),
         nth: Value(newNth),
+        // F75 还款日:传了才写这一列(不传 = 不动,卡贷编辑的账单日由此保全)。
+        billingDay: billingDay == null
+            ? const Value<int>.absent()
+            : Value(billingDay),
         interestWaivedCents: Value(newWaiver),
         dueDate: Value(effectiveDue),
         // F36 FR-2:仅变化时触碰该列(不变则 Value.absent,与现状逐位一致)。
@@ -1432,6 +1444,8 @@ class DebtLocalDataSource {
       weekdayMask: r.weekdayMask,
       monthlyMode: r.monthlyMode,
       nth: r.nth,
+      // F75 还款日(卡贷这一列是账单日,F48):本地列直传;远端映射保持 0。
+      billingDay: r.billingDay,
       interestWaivedCents: r.interestWaivedCents,
       unpaidInterestCents: unpaidInterest,
       subtype: r.subtype,

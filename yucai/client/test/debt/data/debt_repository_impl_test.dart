@@ -242,6 +242,98 @@ void main() {
     verifyNoMoreInteractions(remote);
   });
 
+  test('F75:update 透传 billingDay 到本地 DS(remote 不透传)', () async {
+    tracker.isGuest = true; // guest → 本地路由,零远端调用。
+    await db.accountDao.insertAccount(AccountsCompanion.insert(
+      id: 'a1',
+      name: 'loan',
+      accountType: 2, // liability
+      category: 9,
+      currencyCode: 'CNY',
+      initialBalanceCents: 0,
+      currentBalanceCents: 0,
+      ownership: 1,
+      icon: '',
+      color: '',
+      chartCode: '',
+      isSystem: false,
+      sortOrder: 0,
+      institution: '',
+      cardNumberTail: '',
+      notes: '',
+      goldProductType: '',
+      status: 1,
+      version: 1,
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    ));
+    final created = await repo.create(
+      accountId: 'a1',
+      counterparty: '微粒贷',
+      interestRate: 0,
+      amortizationIndex: 1, // equalPrincipal
+      startDate: DateTime(2026, 12, 5),
+      dueDate: DateTime(2028, 12, 10),
+      totalPrincipalCents: 1000000,
+      type: DebtType.borrowedIn,
+      billingDay: 10,
+    );
+    final debtId = created.fold((_) => '', (d) => d.id);
+    expect(created.isRight(), isTrue);
+    expect((await db.debtDao.getDebtById(debtId))!.billingDay, 10);
+
+    final result = await repo.update(
+      id: debtId,
+      counterparty: '微粒贷',
+      interestRate: 0,
+      version: 1,
+      billingDay: 15,
+    );
+    expect(result.isRight(), isTrue);
+    expect((await db.debtDao.getDebtById(debtId))!.billingDay, 15,
+        reason: 'update 透传还款日须落本机列');
+
+    // 绑定且在线:只调远端一次(上面游客路由的 create/update 没碰远端)。远端
+    // 数据源的 update 没有 billingDay 参数,签名上就传不过去 —— 还款日不经 RPC。
+    tracker.isGuest = false;
+    when(() => remote.update(
+          id: any(named: 'id'),
+          counterparty: any(named: 'counterparty'),
+          interestRate: any(named: 'interestRate'),
+          version: any(named: 'version'),
+          subtype: any(named: 'subtype'),
+          contact: any(named: 'contact'),
+          contractRef: any(named: 'contractRef'),
+          guarantorName: any(named: 'guarantorName'),
+          guarantorContact: any(named: 'guarantorContact'),
+          collectionAccountId: any(named: 'collectionAccountId'),
+          amortizationIndex: any(named: 'amortizationIndex'),
+          dueDate: any(named: 'dueDate'),
+          termPeriods: any(named: 'termPeriods'),
+          cycle: any(named: 'cycle'),
+          interval: any(named: 'interval'),
+          weekdayMask: any(named: 'weekdayMask'),
+          monthlyMode: any(named: 'monthlyMode'),
+          nth: any(named: 'nth'),
+          interestWaivedCents: any(named: 'interestWaivedCents'),
+        )).thenAnswer((_) async => sample);
+    final online = await repo.update(
+      id: debtId,
+      counterparty: '微粒贷',
+      interestRate: 0,
+      version: 2,
+      billingDay: 20,
+    );
+    expect(online.isRight(), isTrue);
+    verify(() => remote.update(
+          id: debtId,
+          counterparty: '微粒贷',
+          interestRate: 0,
+          version: 2,
+        )).called(1);
+    verifyNoMoreInteractions(remote);
+  });
+
   test('delete success returns Right(null)', () async {
     when(() => remote.delete('d1')).thenAnswer((_) async {});
     final result = await repo.delete('d1');
