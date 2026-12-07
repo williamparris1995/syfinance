@@ -18,3 +18,17 @@
 - `git diff main -- yucai/server`:空(0 字节)。
 - 注释检查:新文件(还款日领域规则、共用输入组件)和四个新测试文件都有文件头注释;新函数、新字段都有中文注释并带 F75 标记。
 - 行为不变的小整理:没有做。两张表单里的还款日输入外壳和「登录在线」判定各有一份相同的代码,但两张表单本来就各自带一份字段外壳和输入框装饰(既有做法),没有扩大改动。
+
+## 整体评审
+
+评审方式：全新上下文评审（子代理） · 评审包 .scratch/f75-review（工作树内,不入库） · 范围 dd5004b0..2fc5ef9c
+
+- 评审结果:通过。规范一轴 Critical 0 / Important 0 / Minor 2;需求与设计一轴 Critical 0 / Important 0 / Minor 1,另有 1 条观察项。需求 FR-1 到 FR-8、NFR-1 与设计的十一条决策、六条布局约定、边界情形表 21 行逐项核对无遗漏;台账里记的 7 条实现者裁定,评审员逐条独立核对后全部同意。完整报告在评审包的 `05-review-report.md`(不入库)。
+- 界面核对(原型 v23):代码与原型逐项核对 14 项,11 项一致,3 项轻微偏离(空状态的占位文字见任务 4 的裁定;错误态底色、登录在线的压暗范围见下面第 3、4 条)。启发式快查 7 条全过(关键路径、空态与错误态、可逆操作不弹确认、状态可见、不依赖记忆、页面方向感、无真实个人信息);原型设计系统的 Constraints 四项(人 / 数据 / 财务 / 流程)全过。axe 自动无障碍扫描没有跑:本特性交付在 Flutter Windows 桌面客户端,没有可供扫描的网页地址;无障碍改由人工检查(键盘可达、Tab 顺序正确、报错不只靠颜色、焦点可见)。
+延后的轻微问题：update 的参数列表又长了一个(20 多个命名参数);F76 让参数继续变多时,按设计里预留的方案 2(整个规则对象作参数)重构（yucai/client/lib/debt/domain/repositories/debt_repository.dart · update）
+延后的轻微问题：两张表单各有一份相同的还款日输入外壳和「登录在线」判定(各约 20 行),可以抽成共用的小函数（yucai/client/lib/debt/presentation/pages/debt_form_page.dart · _repaymentDayField、_repaymentDayLocked;receivable_form_page.dart 同名两处）
+延后的轻微问题：错误态没有按原型组件规格加浅红底色,沿用应用里其他输入框现有的红字样式;只改这一个会与同一张表单的其他字段不一致,适合全应用统一处理（yucai/client/lib/debt/presentation/widgets/repayment_day_field.dart · build）
+延后的轻微问题：登录在线时的压暗只套在输入框上,上方标签仍是正常亮度;原型是整个字段框(含标签)一起压暗（yucai/client/lib/debt/presentation/pages/debt_form_page.dart · _repaymentDayField;receivable_form_page.dart 同名）
+延后的轻微问题：缺一条「编辑卡贷、改成普通分类后保存」的组合用例(应传还款日 0、原账单日清成 0、期表不重排);行为由表单预填和数据层两处守卫拼成,各自有测试,但组合没有用例直接钉住（yucai/client/test/debt/presentation/pages/debt_form_page_test.dart · F75 独立还款日 组）
+延后的轻微问题：观察项——绑定账号在线时镜像重建会用服务端的期表替换本机期表:还款日这一列保留,但期次日期回到跟起始日;与 R24 待办里「镜像重建抹掉期表优惠」「增量拉取整行覆盖」是同一类问题,建议并进待办那一条（yucai/client/lib/binding/data/bound_mirror.dart · _refreshDebts）
+延后的轻微问题：还款日输入框与上方可见的标签没有程序化的无障碍关联;沿用全应用字段外壳的既有做法,不是本票新增的问题,建议统一处理（yucai/client/lib/debt/presentation/pages/debt_form_page.dart · _ODField）
