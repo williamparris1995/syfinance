@@ -32,3 +32,5 @@
 - 裁决：**PASS**（Standards：0 Critical / 0 Important / 1 Minor；Spec：0 Critical / 0 Important / 1 Minor；Worst：Minor；执行期无 `裁定：` 偏离）。
 - 延后的轻微问题：上/下月日历进位三元表达式在文件内重复出现 3 次，可后续提取 `_billingDateOfMonthOffset` 辅助函数消除（yucai/client/lib/core/billing/billing_cycle.dart · latestBillingDateOnOrBefore / billingCycleOf）
 - 延后的轻微问题：`spec.md` 7 条需求框与 `feature.md` 4 条故事框尚未置 `[x]`，待收口合并阶段统一勾选（docs/sydusx/products/yucai-client/release-r24-loan-accrual/sprint-1/f80-card-statement-window/spec.md · feature.md）
+- 已处理的延后项：`spec.md` 7 条需求框与 `feature.md` 4 条故事框尚未置 `[x]` · 提交 随收口提交落仓 · 起因 合并后按 F79 先例在收口提交中统一勾选
+- **合并树验证（`main` `9d9d2bde`）**：全量 `flutter test` `+3446 -3`（0 跳过、零新增失败，3 条仍为已登记基线日期漂移）；工作树 `.claude/worktrees/r24-f80` 已移除、`feature/r24-f80` 已删除。
