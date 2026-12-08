@@ -91,12 +91,18 @@ db.TransactionEntriesCompanion mirrorEntryToRow(
 
 /// 债务实体 → drift 行(mirror 重建用)。
 ///
-/// [countsTowardCardLimit](F50 债级开关)是**本地私有列**,不在 proto 契约 ——
-/// proto 重建的实体只带构造缺省 true,直接落库会覆写本地用户已置的 false。
-/// 调用方(BoundMirror._refreshDebts)须把重建前快照的本地现值显式透传进来
-/// (keep-existing);本地不存在的服务端新行透传 true(= 列 DEFAULT)。
-/// 该字段 proto 化后本参数与快照逻辑一并移除。
-db.DebtsCompanion mirrorDebtToRow(Debt d, {bool? countsTowardCardLimit}) =>
+/// 三个**本地私有列**,不在 proto 契约:[countsTowardCardLimit](F50 债级开关)、
+/// [billingDay](F75 还款日;卡贷这一列是账单日)、[flatFeeCents](F48 卡贷固定
+/// 手续费)。proto 重建的实体只带缺省值(true / 0 / 0),直接落库会覆写本地用户
+/// 已置的值。调用方(BoundMirror._refreshDebts)须把重建前快照的本地现值显式
+/// 透传进来(keep-existing);本地不存在的服务端新行透传列缺省(true / 0 / 0)。
+/// 这些字段 proto 化后相应参数与快照逻辑一并移除。
+db.DebtsCompanion mirrorDebtToRow(
+  Debt d, {
+  bool? countsTowardCardLimit,
+  int? billingDay,
+  int? flatFeeCents,
+}) =>
     db.DebtsCompanion.insert(
       id: d.id,
       accountId: d.accountId,
@@ -124,6 +130,9 @@ db.DebtsCompanion mirrorDebtToRow(Debt d, {bool? countsTowardCardLimit}) =>
       updatedAt: _utc(d.updatedAt),
       countsTowardCardLimit:
           Value(countsTowardCardLimit ?? d.countsTowardCardLimit),
+      billingDay: Value(billingDay ?? d.billingDay),
+      // 实体上没有固定手续费这一项;不传就是列缺省 0。
+      flatFeeCents: Value(flatFeeCents ?? 0),
     );
 
 db.PaymentScheduleEntriesCompanion mirrorScheduleToRow(

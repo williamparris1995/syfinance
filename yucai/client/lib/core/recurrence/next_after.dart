@@ -103,6 +103,7 @@ int monthsBetween(DateTime from, DateTime to) {
 /// 借贷分期日期序列(镜像 server ScheduleDatesFrom):
 /// - termPeriods>0(按期数):恰好 n 个发生日,due 忽略(调用方取末位推 due);
 /// - 月度按日期:ceil(月差/间隔) 个,锚定起始日(interval=1 与旧算法逐位一致);
+///   固定日 > 0(F75 独立还款日)时改按固定日逐期推进(短月落月末),期数不变;
 /// - 月度第 N 个星期几:链式推进;
 /// - 其余周期:(anchor, due] 内全部发生日(至少一个)。
 List<DateTime> scheduleDatesFrom(
@@ -122,6 +123,9 @@ List<DateTime> scheduleDatesFrom(
         _singleBitMask(rule.weekdayMask) != null) {
       return occurrences(anchor, rule, n);
     }
+    // F75 独立还款日:固定日 > 0 时按固定日逐期推进;固定日为 0(未填)走
+    // monthlyDates 原路径 —— 存量债务的期表逐位不变。
+    if (rule.billingDay > 0) return occurrences(anchor, rule, n);
     return monthlyDates(anchor, rule, n);
   }
   return occurrencesBetween(anchor, due, rule, atLeastOne: true);

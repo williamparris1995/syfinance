@@ -69,6 +69,9 @@ abstract class DebtRepository {
     int? monthlyMode,
     int? nth,
     int? interestWaivedCents,
+    // F75 独立还款日:空 = 不修改;非空 = 写入(0 = 清掉)。本地私有列
+    // (proto UpdateDebtRequest 无该字段),remote 不透传,见 DebtRepositoryImpl 注。
+    int? billingDay,
     // F50 债级开关:编辑保存写入(默认 true;表单加载已回填既有值,非
     // 卡贷路径恒原值)。本地私有列,remote 不透传。
     bool countsTowardCardLimit = true,

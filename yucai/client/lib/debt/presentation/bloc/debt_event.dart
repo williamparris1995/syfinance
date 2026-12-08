@@ -166,6 +166,9 @@ class UpdateDebtParams extends Equatable {
     this.monthlyMode,
     this.nth,
     this.interestWaivedCents,
+    // F75 独立还款日:空 = 不修改;非空 = 写入(0 = 清掉)。表单按分类与
+    // 适用规则决定传不传(卡贷编辑不传)。
+    this.billingDay,
     // F50 债级开关:编辑保存写入(表单加载已回填既有值;非卡贷路径恒
     // 默认 true,既有调用点编译/行为不变)。
     this.countsTowardCardLimit = true,
@@ -200,13 +203,16 @@ class UpdateDebtParams extends Equatable {
   final int? nth;
   /// 一次性利息减免(分):null = 保持现状;set = 替换(0 清零)。
   final int? interestWaivedCents;
+  /// F75 独立还款日(每月 1-31 日):null = 不修改;0 = 清掉(跟起始日
+  /// 同一天)。本地私有列,remote 不透传。
+  final int? billingDay;
   /// F50 债级开关:剩余本金是否计入挂接卡额度占用。表单编辑随保存携带
   /// (回填值或切换后的新值);本地私有列,remote 不透传。
   final bool countsTowardCardLimit;
 
   @override
   List<Object?> get props =>
-      [id, counterparty, interestRate, version, subtype, contact, contractRef, guarantorName, guarantorContact, collectionAccountId, amortizationIndex, dueDate, termPeriods, cycle, interval, weekdayMask, monthlyMode, nth, interestWaivedCents, countsTowardCardLimit];
+      [id, counterparty, interestRate, version, subtype, contact, contractRef, guarantorName, guarantorContact, collectionAccountId, amortizationIndex, dueDate, termPeriods, cycle, interval, weekdayMask, monthlyMode, nth, interestWaivedCents, billingDay, countsTowardCardLimit];
 }
 
 class UpdateDebtRequested extends DebtEvent {

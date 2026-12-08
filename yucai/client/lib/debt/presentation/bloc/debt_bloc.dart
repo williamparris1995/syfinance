@@ -142,6 +142,8 @@ class DebtBloc extends Bloc<DebtEvent, DebtState> {
       monthlyMode: p.monthlyMode,
       nth: p.nth,
       interestWaivedCents: p.interestWaivedCents,
+      // F75 还款日随编辑透传(表单按分类决定传不传;空 = 不修改)。
+      billingDay: p.billingDay,
       // F50 债级开关随编辑透传(表单回填原值或切换后的新值)。
       countsTowardCardLimit: p.countsTowardCardLimit,
     );

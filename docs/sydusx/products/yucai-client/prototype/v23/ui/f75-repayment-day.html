@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>御财 v2 · 还款日 形态对比</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem('yc2-theme') || 'dark';</script>
+<link rel="stylesheet" href="../../../../../../../design-output-v2/ab/assets/theme.css?v=4">
+<style>
+  /* ============================================================
+     页面专属:还款日 形态对比(F75)
+     表单骨架自 base.html「重设计」区 fork,零硬编码色值全 var(--*)
+     新增 rd-* 规则不写 font-size,文字尺寸一律复用骨架类(.fl/.fv/.cap 等)
+     ============================================================ */
+  .rd-wrap{max-width:1100px;margin:0 auto}
+  .du-sec{margin-bottom:30px}
+
+  /* —— 区块头(照底版) —— */
+  .sec-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+  .sec-idx{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);flex:none}
+  .sec-title{font-size:16px;font-weight:700}
+  .sec-sub{font-size:12px;color:var(--muted)}
+  .badge-rec{margin-left:auto;font-size:11.5px;font-weight:800;padding:4px 12px;border-radius:999px;background:var(--btn-bg);color:var(--btn-fg);box-shadow:var(--btn-shadow);letter-spacing:1px}
+
+  /* —— 背景卡行(照底版) —— */
+  .vio-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+  .vio-row:last-child{border-bottom:0}
+  .vno{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);margin-top:1px}
+  .vio-row b{font-size:13px}
+  .vio-row p{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.65}
+
+  /* —— 表单骨架(照底版) —— */
+  .seg{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:14px;padding:6px;margin-bottom:22px}
+  .seg a{text-align:center;padding:10px 0;border-radius:10px;font-weight:700;font-size:14px;color:var(--muted)}
+  .seg a.on{background:var(--btn-bg);color:var(--btn-fg);box-shadow:var(--btn-shadow)}
+  .frow{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:16px}
+  .f-field{background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+  .f-field .fl{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.5px}
+  .f-field .fv{font-size:14px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .f-field .fv input{border:0;outline:0;background:transparent;color:var(--fg);font-size:14px;font-weight:600;width:100%;font-family:inherit}
+  .f-field .fv input::placeholder{color:var(--muted);opacity:.5}
+  .f-field .fv .chev{width:14px;height:14px;color:var(--muted);flex:none}
+  .form-actions{display:flex;gap:12px;margin-top:22px}
+  .form-actions .btn-ghost{flex:1;justify-content:center;white-space:nowrap}
+  .form-actions .btn-primary{flex:2;justify-content:center;white-space:nowrap}
+
+  /* —— 下拉(照底版,本页为静态展开态) —— */
+  .dd{border:1px solid var(--chip-border);background:var(--chip-bg);border-radius:12px;margin-top:8px;overflow:hidden}
+  .dd-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 14px;font-size:13px;font-weight:600;color:var(--fg);border-bottom:1px solid var(--line);cursor:default}
+  .dd-row:last-child{border-bottom:0}
+  .dd-row .lbl{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dd-row .ck{width:14px;height:14px;visibility:hidden;color:var(--nav-active-fg);flex:none}
+  .dd-row.sel{background:var(--nav-active-bg);color:var(--nav-active-fg)}
+  .dd-row.sel .ck{visibility:visible}
+  .rd-dd-meta{display:flex;justify-content:flex-end;padding:7px 14px;border-bottom:1px solid var(--line)}
+
+  /* —— 网格(三形态 / 五状态 / 两列预览) —— */
+  .rd-grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .rd-grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .rd-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+  .cu-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px}
+  .cu-head h3{font-size:13.5px;font-weight:700}
+  .cap{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:12px}
+
+  /* —— rd:形态卡内 — 全 var 令牌,不新增字号 —— */
+  .rd-field-hint{margin:0}
+  .rd-ph{color:var(--muted);opacity:.5}
+  .rd-suffix{color:var(--muted);flex:none}
+  .rd-status{margin:6px 2px 0}
+  .rd-status.err{color:var(--neg)}
+  .rd-err{border-color:var(--neg);background:var(--neg-soft)}
+  .rd-btn-off{opacity:.55;cursor:default;box-shadow:none}
+  .btn-primary.rd-btn-off:hover{filter:none}
+  .rd-actions-end{display:flex;justify-content:flex-end;margin-top:12px}
+  .rd-diff{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:3px}
+  .rd-diff .cap{margin:0}
+  .rd-zoom{border:1px dashed var(--border);border-radius:12px;background:var(--surface-2);padding:12px 14px;margin-top:14px}
+  .rd-frow-tight{margin-bottom:0}
+
+  /* —— rd:期供预览 —— */
+  .rd-hi{border-color:var(--acc)}
+  .rd-pv-row{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+  .rd-pv-head{padding:0 0 6px}
+  .rd-pv-no{color:var(--muted)}
+  .rd-pv-r{text-align:right}
+  .rd-pv-amt{font-weight:700}
+  .rd-pv-total{display:flex;justify-content:space-between;align-items:baseline;padding-top:10px}
+  .rd-off{opacity:.55}
+  .rd-tag{justify-self:end}
+  .rd-chg{color:var(--acc);font-weight:700}
+
+  /* —— 页尾对比表(照底版;高亮列由 col-r 承担) —— */
+  .cmp{width:100%;border-collapse:collapse;font-size:12.5px}
+  .cmp th,.cmp td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;line-height:1.65}
+  .cmp thead th{font-size:11.5px;color:var(--muted);letter-spacing:.5px;font-weight:700}
+  .cmp td.dim{font-weight:700;white-space:nowrap;color:var(--fg)}
+  .cmp .col-r{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+  .cmp thead th.col-r{color:var(--nav-active-fg);border-bottom:2px solid var(--acc)}
+  .mini-badge{display:inline-block;font-size:10px;font-weight:800;color:var(--btn-fg);background:var(--btn-bg);border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:1px}
+  .tab-note{font-size:11.5px;color:var(--muted);margin-top:12px;line-height:1.7}
+
+  /* —— 窄窗格(<900px)压回桌面布局:侧栏与面包屑保持可见,覆盖 theme.css 移动态 —— */
+  @media (max-width:900px){
+    body{display:grid;grid-template-columns:236px 1fr}
+    .sidebar{display:flex}
+    .crumb{display:block}
+    .topbar{padding:14px 32px}
+    .search{width:280px;flex:none}
+    .page{padding:28px 32px 48px}
+    .page-head{flex-direction:row;align-items:flex-end;gap:16px}
+    .page-head h1{font-size:24px}
+    .bottom-nav{display:none}
+  }
+</style>
+</head>
+<body>
+
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><line x1="3" y1="21" x2="21" y2="21"/><line x1="7" y1="21" x2="7" y2="13"/><line x1="12" y1="21" x2="12" y2="5"/><line x1="17" y1="21" x2="17" y2="9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></symbol>
+  <symbol id="i-landmark" viewBox="0 0 24 24"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></symbol>
+  <symbol id="i-upright" viewBox="0 0 24 24"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.42 0l8.58-8.58a1 1 0 0 0 0-1.42L12 2z"/><circle cx="7" cy="7" r="1.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="19.1" x2="6.7" y2="17.3"/><line x1="17.3" y1="6.7" x2="19.1" y2="4.9"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+</svg>
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark">御</div>
+    <div>
+      <div class="brand-name">御财</div>
+      <div class="brand-sub">YUCAI FINANCE</div>
+    </div>
+  </div>
+  <nav>
+    <div class="nav-group">
+      <div class="g-label">概览</div>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/dashboard.html"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/report.html"><svg class="ic"><use href="#i-chart"/></svg>报表分析</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">资产</div>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/accounts.html"><svg class="ic"><use href="#i-wallet"/></svg>账户管理</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/performance.html"><svg class="ic"><use href="#i-trend"/></svg>投资组合</a>
+      <a class="nav-item active" href="#"><svg class="ic"><use href="#i-landmark"/></svg>债务管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-upright"/></svg>债权管理</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">收支</div>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/transactions.html"><svg class="ic"><use href="#i-receipt"/></svg>交易记录</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/budgets.html"><svg class="ic"><use href="#i-pie"/></svg>预算管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-target"/></svg>目标追踪</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">工具</div>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-tag"/></svg>标签</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-layers"/></svg>模板</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-sliders"/></svg>设置</a>
+    </div>
+  </nav>
+  <div class="user">
+    <div class="avatar">A</div>
+    <div>
+      <div class="user-name">Andy</div>
+      <div class="user-mail">andy@yucai.app</div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div class="crumb">资产 <span class="sep">›</span> 债务管理 <span class="sep">›</span> <b>还款日 形态对比</b></div>
+    <div class="topbar-right">
+      <div class="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input placeholder="搜索…">
+      </div>
+      <button class="icon-btn" id="themeToggle" aria-label="切换亮暗主题" title="切换亮暗主题">
+        <svg class="ic ic-sun"><use href="#i-sun"/></svg>
+        <svg class="ic ic-moon"><use href="#i-moon"/></svg>
+      </button>
+      <button class="icon-btn" aria-label="通知"><svg class="ic"><use href="#i-bell"/></svg><i class="dot"></i></button>
+    </div>
+  </header>
+
+  <div class="page">
+    <div class="rd-wrap">
+      <div class="page-head">
+        <div>
+          <h1>还款日 形态对比</h1>
+          <p class="date">借款与借出款表单 · 三形态并排 · 状态与联动</p>
+        </div>
+      </div>
+
+      <!-- ============ 背景卡 ============ -->
+      <section class="du-sec" data-od-id="rd-bg">
+        <div class="card">
+          <div class="card-head"><h2>背景 · 为什么要加「还款日」</h2><span class="chip">仅每月周期显示</span></div>
+          <div class="vio-row">
+            <span class="vno">1</span>
+            <div><b>现状</b><p>借款表单和借出款表单里,每期还款日期固定跟起始日(借款日或借出日)同一天,没有「还款日」可填。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">2</span>
+            <div><b>真实场景</b><p>微粒贷 <span class="num">5</span> 日借款、每月 <span class="num">10</span> 日还款、共 <span class="num">24</span> 期——在应用里期次落在每月 <span class="num">5</span> 日,和银行对不上。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">3</span>
+            <div><b>本票要做的</b><p>周期是「每月某一天」的借款和借出款,新增「还款日」(<span class="num">1</span> 到 <span class="num">31</span>,可以留空);留空就是跟起始日同一天。信用卡分期、卡贷、不是每月的周期、一次性还本付息,不显示这个输入。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块一:三种形态 ============ -->
+      <section class="du-sec" data-od-id="rd-sec1-forms">
+        <div class="sec-head">
+          <span class="sec-idx">1</span>
+          <span class="sec-title">借款表单 · 「到账与还款」段三种形态</span>
+          <span class="sec-sub">同一组已填数据:借款日 <span class="num">2026-12-05</span> · <span class="num">24</span> 期 · 等额本息 · 本金 <span class="num">10,000.00</span></span>
+        </div>
+
+        <div class="rd-grid3">
+          <!-- 形态 A -->
+          <div class="card" data-od-id="rd-form-a">
+            <div class="sec-head">
+              <span class="sec-idx">A</span>
+              <span class="sec-title">形态 A · 数字输入框(已选定)</span>
+              <span class="badge-rec">推荐</span>
+            </div>
+            <div class="frow">
+              <div class="f-field">
+                <span class="fl">起始日期</span>
+                <span class="fv"><input value="2026-12-05" aria-label="起始日期"></span>
+              </div>
+              <div class="f-field" id="rd-field-a">
+                <span class="fl">还款日</span>
+                <span class="cap rd-field-hint">留空则跟起始日同一天</span>
+                <span class="fv"><input id="rd-day-a" value="10" inputmode="numeric" aria-label="还款日"><span class="rd-suffix">日</span></span>
+              </div>
+            </div>
+            <p class="cap rd-status" id="rd-status-a">首期 <span class="num">2027-01-10</span> · 每月 <span class="num">10</span> 日</p>
+            <div class="form-actions">
+              <button class="btn-ghost"><svg class="ic"><use href="#i-cam"/></svg>凭证</button>
+              <button class="btn-ghost">保存并再记</button>
+              <button class="btn-primary" id="rd-save-a">保存</button>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 能——与「起始日期」并排,打开表单即见。</p>
+              <p class="cap"><b>输入要几步</b> · 一步——聚焦后直接键入数字。</p>
+              <p class="cap"><b>与同表单其他字段是否一致</b> · 一致——同一行、同一种输入框。</p>
+              <p class="cap"><b>实现改动面</b> · 小——一个数字输入框加一条行内校验。</p>
+            </div>
+          </div>
+
+          <!-- 形态 B -->
+          <div class="card" data-od-id="rd-form-b">
+            <div class="sec-head">
+              <span class="sec-idx">B</span>
+              <span class="sec-title">形态 B · 下拉</span>
+            </div>
+            <div class="frow">
+              <div class="f-field">
+                <span class="fl">起始日期</span>
+                <span class="fv num">2026-12-05</span>
+              </div>
+              <div class="f-field">
+                <span class="fl">还款日</span>
+                <span class="fv"><span><span class="num">10</span> 日</span><svg class="ic chev"><use href="#i-chev"/></svg></span>
+              </div>
+            </div>
+            <div class="dd" data-od-id="rd-form-b-dd">
+              <div class="rd-dd-meta"><span class="fl">共 <span class="num">32</span> 项</span></div>
+              <div class="dd-row"><span class="lbl">跟随借款日</span></div>
+              <div class="dd-row"><span class="lbl num">1 日</span></div>
+              <div class="dd-row"><span class="lbl num">2 日</span></div>
+              <div class="dd-row"><span class="lbl num">3 日</span></div>
+              <div class="dd-row"><span class="lbl num">4 日</span></div>
+              <div class="dd-row"><span class="lbl num">5 日</span></div>
+              <div class="dd-row sel"><span class="lbl num">10 日</span><svg class="ic ck"><use href="#i-check"/></svg></div>
+              <div class="dd-row"><span class="lbl">…</span></div>
+            </div>
+            <div class="form-actions">
+              <button class="btn-ghost"><svg class="ic"><use href="#i-cam"/></svg>凭证</button>
+              <button class="btn-ghost">保存并再记</button>
+              <button class="btn-primary">保存</button>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 能,但展开后是一列占满整行的长列表。</p>
+              <p class="cap"><b>输入要几步</b> · 两步以上——先展开,再在 <span class="num">32</span> 项里找到「10 日」。</p>
+              <p class="cap"><b>与同表单其他字段是否一致</b> · 不一致——旁边的起始日期直接选,它却要先展开一个长列表。</p>
+              <p class="cap"><b>实现改动面</b> · 中——下拉数据源与展开态,移动端还要适配选择器。</p>
+            </div>
+          </div>
+
+          <!-- 形态 C -->
+          <div class="card" data-od-id="rd-form-c">
+            <div class="sec-head">
+              <span class="sec-idx">C</span>
+              <span class="sec-title">形态 C · 不加字段</span>
+            </div>
+            <div class="frow">
+              <div class="f-field">
+                <span class="fl">起始日期</span>
+                <span class="fv num">2026-12-05</span>
+              </div>
+              <div class="f-field">
+                <span class="fl">周期</span>
+                <span class="fv"><span>每月 <span class="num">10</span> 日</span><svg class="ic chev"><use href="#i-chev"/></svg></span>
+              </div>
+            </div>
+            <div class="rd-zoom" data-od-id="rd-form-c-zoom">
+              <span class="fl">点开「每月 10 日 ›」后 · 周期编辑器</span>
+              <div class="dd">
+                <div class="dd-row sel"><span class="lbl">每月 · 选中 <span class="num">10</span> 日</span><svg class="ic ck"><use href="#i-check"/></svg></div>
+                <div class="dd-row"><span class="lbl">每周</span></div>
+                <div class="dd-row"><span class="lbl">一次性还本付息</span></div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn-ghost"><svg class="ic"><use href="#i-cam"/></svg>凭证</button>
+              <button class="btn-ghost">保存并再记</button>
+              <button class="btn-primary">保存</button>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 不能——表单上看不到还款日,藏在「周期」里。</p>
+              <p class="cap"><b>输入要几步</b> · 三步——点开「每月 10 日 ›」,进周期编辑器再改日期。</p>
+              <p class="cap"><b>与同表单其他字段是否一致</b> · 一致——表单字段集保持不变,不多不少。</p>
+              <p class="cap"><b>实现改动面</b> · 小——不加表单字段,周期编辑器里多一个「日期」下拉(现成控件)。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块二:形态 A 状态特写 ============ -->
+      <section class="du-sec" data-od-id="rd-sec2-states">
+        <div class="sec-head">
+          <span class="sec-idx">2</span>
+          <span class="sec-title">形态 A · 状态特写(选定形态)</span>
+          <span class="sec-sub">同一个输入框的六种状态</span>
+        </div>
+        <div class="rd-grid5">
+          <div class="card" data-od-id="rd-st-empty">
+            <div class="cu-head"><h3>空</h3><span class="chip">默认</span></div>
+            <div class="f-field">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="rd-ph">留空则同起始日</span></span>
+            </div>
+            <p class="cap">期次跟起始日同月同日:每月 <span class="num">5</span> 日。</p>
+          </div>
+
+          <div class="card" data-od-id="rd-st-10">
+            <div class="cu-head"><h3>已填 <span class="num">10</span></h3><span class="chip">即时推导</span></div>
+            <div class="f-field">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="num">10</span><span class="rd-suffix">日</span></span>
+            </div>
+            <p class="cap">首期 <span class="num">2027-01-10</span> · 每月 <span class="num">10</span> 日</p>
+          </div>
+
+          <div class="card" data-od-id="rd-st-31">
+            <div class="cu-head"><h3>已填 <span class="num">31</span></h3><span class="chip">短月回落</span></div>
+            <div class="f-field">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="num">31</span><span class="rd-suffix">日</span></span>
+            </div>
+            <p class="cap">短月自动落在月末(2 月落在月末)</p>
+          </div>
+
+          <div class="card" data-od-id="rd-st-error">
+            <div class="cu-head"><h3>错误:<span class="num">32</span></h3><span class="chip">行内校验</span></div>
+            <div class="f-field rd-err">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="num">32</span><span class="rd-suffix">日</span></span>
+            </div>
+            <p class="cap rd-status err">还款日需为 <span class="num">1–31</span> 的整数</p>
+            <div class="rd-actions-end"><button class="btn-primary rd-btn-off" disabled>保存</button></div>
+          </div>
+
+          <div class="card" data-od-id="rd-st-na">
+            <div class="cu-head"><h3>不适用 · 每周周期</h3><span class="chip">自动隐藏</span></div>
+            <div class="frow rd-frow-tight">
+              <div class="f-field"><span class="fl">起始日期</span><span class="fv num">2026-12-05</span></div>
+              <div class="f-field"><span class="fl">周期</span><span class="fv">每周<svg class="ic chev"><use href="#i-chev"/></svg></span></div>
+            </div>
+            <p class="cap">周期不是每月时不显示,已填的值不再生效。</p>
+          </div>
+
+          <div class="card" data-od-id="rd-st-online">
+            <div class="cu-head"><h3>登录在线 · 暂不支持</h3><span class="chip">灰显</span></div>
+            <div class="f-field rd-off">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="rd-ph">留空则同起始日</span></span>
+            </div>
+            <p class="cap">登录在线模式下暂不支持设置还款日</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块三:联动特写 ============ -->
+      <section class="du-sec" data-od-id="rd-sec3-link">
+        <div class="sec-head">
+          <span class="sec-idx">3</span>
+          <span class="sec-title">联动特写 · 预览随还款日变化,金额不变</span>
+          <span class="sec-sub">前 <span class="num">5</span> 期对照 · 借款日 <span class="num">2026-12-05</span> · <span class="num">24</span> 期 · 等额本息</span>
+        </div>
+        <div class="rd-grid2">
+          <div class="card" data-od-id="rd-pv-left">
+            <div class="cu-head"><h3>未填还款日</h3><span class="chip">跟起始日</span></div>
+            <div class="rd-pv-row rd-pv-head"><span class="fl">期次</span><span class="fl">日期</span><span class="fl rd-pv-r">每期金额</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">1</span><span class="num">2027-01-05</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">2</span><span class="num">2027-02-05</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">3</span><span class="num">2027-03-05</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">4</span><span class="num">2027-04-05</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">5</span><span class="num">2027-05-05</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-total"><span class="g-strong">合计(前 <span class="num">5</span> 期)</span><span class="g-strong num">¥2,410.10</span></div>
+          </div>
+          <div class="card rd-hi" data-od-id="rd-pv-right">
+            <div class="cu-head"><h3>还款日 <span class="num">10</span></h3><span class="chip">金色描边高亮</span></div>
+            <div class="rd-pv-row rd-pv-head"><span class="fl">期次</span><span class="fl">日期</span><span class="fl rd-pv-r">每期金额</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">1</span><span class="num">2027-01-10</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">2</span><span class="num">2027-02-10</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">3</span><span class="num">2027-03-10</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">4</span><span class="num">2027-04-10</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">5</span><span class="num">2027-05-10</span><span class="num rd-pv-amt rd-pv-r">¥482.02</span></div>
+            <div class="rd-pv-total"><span class="g-strong">合计(前 <span class="num">5</span> 期)</span><span class="g-strong num">¥2,410.10</span></div>
+          </div>
+        </div>
+        <p class="tab-note">两张卡的金额列逐行相同——还款日只改每期日期,不改每期金额;改还款日是可再次编辑的普通字段,不弹确认。</p>
+      </section>
+
+      <!-- ============ 区块四:编辑态(落仓库后手工补排,复用骨架类) ============ -->
+      <section class="du-sec" data-od-id="rd-sec4-edit">
+        <div class="sec-head">
+          <span class="sec-idx">4</span>
+          <span class="sec-title">编辑态 · 已还的期次不动,未还的期次重排</span>
+          <span class="sec-sub">同一笔 <span class="num">24</span> 期贷款(借款日 <span class="num">2026-12-05</span>,还款日 <span class="num">10</span>),前 <span class="num">3</span> 期已还</span>
+        </div>
+        <div class="rd-grid3">
+          <div class="card" data-od-id="rd-edit-before">
+            <div class="cu-head"><h3>打开编辑</h3><span class="chip">回显</span></div>
+            <div class="f-field">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="num">10</span><span class="rd-suffix">日</span></span>
+            </div>
+            <div class="rd-pv-row rd-pv-head"><span class="fl">期次</span><span class="fl">日期</span><span class="fl rd-pv-r">状态</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">1</span><span class="num">2027-01-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">2</span><span class="num">2027-02-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">3</span><span class="num">2027-03-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">4</span><span class="num">2027-04-10</span><span class="cap rd-pv-r">未还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">5</span><span class="num">2027-05-10</span><span class="cap rd-pv-r">未还</span></div>
+            <p class="cap">还款日原样回显,可以直接改或清空。</p>
+          </div>
+
+          <div class="card rd-hi" data-od-id="rd-edit-change">
+            <div class="cu-head"><h3>改成 <span class="num">15</span> 并保存</h3><span class="chip">未还重排</span></div>
+            <div class="f-field">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="num">15</span><span class="rd-suffix">日</span></span>
+            </div>
+            <div class="rd-pv-row rd-pv-head"><span class="fl">期次</span><span class="fl">日期</span><span class="fl rd-pv-r">状态</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">1</span><span class="num">2027-01-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">2</span><span class="num">2027-02-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">3</span><span class="num">2027-03-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">4</span><span class="num rd-chg">2027-04-15</span><span class="cap rd-pv-r">未还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">5</span><span class="num rd-chg">2027-05-15</span><span class="cap rd-pv-r">未还</span></div>
+            <p class="cap">前 <span class="num">3</span> 期原样;第 <span class="num">4</span> 期起每月 <span class="num">15</span> 日,共 <span class="num">21</span> 期未还,到期 <span class="num">2028-12-15</span>。</p>
+          </div>
+
+          <div class="card" data-od-id="rd-edit-clear">
+            <div class="cu-head"><h3>清空并保存</h3><span class="chip">回到原排法</span></div>
+            <div class="f-field">
+              <span class="fl">还款日</span>
+              <span class="fv"><span class="rd-ph">留空则同起始日</span></span>
+            </div>
+            <div class="rd-pv-row rd-pv-head"><span class="fl">期次</span><span class="fl">日期</span><span class="fl rd-pv-r">状态</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">1</span><span class="num">2027-01-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">2</span><span class="num">2027-02-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">3</span><span class="num">2027-03-10</span><span class="chip rd-tag">已还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">4</span><span class="num">2027-04-10</span><span class="cap rd-pv-r">未还</span></div>
+            <div class="rd-pv-row"><span class="rd-pv-no num">5</span><span class="num">2027-05-10</span><span class="cap rd-pv-r">未还</span></div>
+            <p class="cap">第 <span class="num">4</span> 期起每月 <span class="num">10</span> 日(日号跟最后一个已还期次相同)。</p>
+          </div>
+        </div>
+        <p class="tab-note">编辑时,表单里的期供预览按新参数从借款日整表重算(现有做法,不把已还期次冻结展示);保存后未还期次的日期,等于预览里去掉已还期数(这里是 <span class="num">3</span> 期)之后的那一段。未还各期的金额按剩余本金重算,与改利率、改期数是同一做法。</p>
+      </section>
+
+      <!-- ============ 区块五:借出款表单同款(落仓库后按真实表单结构改排) ============ -->
+      <section class="du-sec" data-od-id="rd-sec5-receivable">
+        <div class="sec-head">
+          <span class="sec-idx">5</span>
+          <span class="sec-title">借出款表单 · 同款输入</span>
+          <span class="sec-sub">输入形态与借款表单一致,位置随各自的表单</span>
+        </div>
+        <div class="card" style="padding:26px 28px" data-od-id="rd-form-receivable">
+          <div class="seg">
+            <a href="#">负债</a>
+            <a class="on" href="#">债权</a>
+          </div>
+          <div class="frow">
+            <div class="f-field">
+              <span class="fl">借出日期</span>
+              <span class="fv num">2027-01-15</span>
+            </div>
+            <div class="f-field">
+              <span class="fl">到期日期</span>
+              <span class="fv"><span class="num">2029-01-20</span><span class="cap rd-field-hint">共 <span class="num">24</span> 期</span></span>
+            </div>
+          </div>
+          <div class="f-field">
+            <span class="fl">还款日</span>
+            <span class="cap rd-field-hint">留空则跟借出日同一天</span>
+            <span class="fv"><span class="num">20</span><span class="rd-suffix">日</span></span>
+          </div>
+          <p class="cap rd-status">首期 <span class="num">2027-02-20</span> · 每月 <span class="num">20</span> 日</p>
+        </div>
+        <p class="tab-note">借出款表单里,「借出日期」这一行的右半边是「期数」或「到期日期」,所以还款日单独一行,紧跟在这一行下面。借款表单里「起始日期」原本独占一行,还款日与它并排。</p>
+      </section>
+
+      <!-- ============ 页尾对比表 ============ -->
+      <section class="du-sec" data-od-id="rd-sec5-table">
+        <div class="sec-head">
+          <span class="sec-idx">6</span>
+          <span class="sec-title">速览对比</span>
+          <span class="sec-sub">三形态 × 五维</span>
+        </div>
+        <div class="card" style="padding:10px 12px">
+          <table class="cmp">
+            <thead>
+              <tr>
+                <th style="width:96px">维度</th>
+                <th class="col-r">形态 A<span class="mini-badge">推荐</span></th>
+                <th>形态 B</th>
+                <th>形态 C</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="dim">一眼看到</td>
+                <td class="col-r">能——与「起始日期」并排,打开表单即见。</td>
+                <td>能,但要展开一个占满整行的长列表。</td>
+                <td>不能——表单上没有这个字段。</td>
+              </tr>
+              <tr>
+                <td class="dim">输入步数</td>
+                <td class="col-r">一步:聚焦后直接键入数字。</td>
+                <td>两步以上:展开后在 <span class="num">32</span> 项里找到目标。</td>
+                <td>三步:点开「每月 <span class="num">10</span> 日 ›」,进周期编辑器再改。</td>
+              </tr>
+              <tr>
+                <td class="dim">与同表单其他字段一致</td>
+                <td class="col-r">一致——与「起始日期」同一行、同一种输入框。</td>
+                <td>不一致——旁边的日期直接选,它要先展开一个长列表。</td>
+                <td>一致——表单字段集保持不变。</td>
+              </tr>
+              <tr>
+                <td class="dim"><span class="num">31</span> 个选项的负担</td>
+                <td class="col-r">没有——数字 <span class="num">1–31</span> 直接键入,无列表。</td>
+                <td>有——<span class="num">32</span> 项滚动查找,超过 <span class="num">12</span> 项不宜用下拉。</td>
+                <td>没有——选项不在表单出现。</td>
+              </tr>
+              <tr>
+                <td class="dim">实现改动面</td>
+                <td class="col-r">小:一个数字输入框加一条行内校验。</td>
+                <td>中:下拉数据源与展开态,移动端还要适配选择器。</td>
+                <td>小:不加表单字段,周期编辑器里多一个现成的「日期」下拉。</td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="tab-note">依据 · 御财交互规范三条:选项超过 <span class="num">12</span> 个不宜用下拉;输入有误在输入框下方提示;一致高于局部最优。</p>
+        </div>
+      </section>
+
+      <footer class="foot">御财 v2 设计原型 · 还款日 形态对比 · 演示数据</footer>
+    </div>
+  </div>
+</main>
+
+<nav class="bottom-nav">
+  <a href="../../../../../../../design-output-v2/ab/dashboard.html"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+  <a href="../../../../../../../design-output-v2/ab/transactions.html"><svg class="ic"><use href="#i-receipt"/></svg>交易</a>
+  <a class="fab" href="../../../../../../../design-output-v2/ab/transaction-form.html"><svg class="ic" style="width:22px;height:22px"><use href="#i-plus"/></svg></a>
+  <a href="../../../../../../../design-output-v2/ab/accounts.html"><svg class="ic"><use href="#i-wallet"/></svg>账户</a>
+  <a href="#"><svg class="ic"><use href="#i-user"/></svg>我的</a>
+</nav>
+
+<script src="../../../../../../../design-output-v2/ab/assets/app.js"></script>
+<script>
+/* 页面轻交互:形态 A 的还款日输入行内校验(留空=跟借款日同一天;1–31 合法;越界行内报错并禁用保存,不弹窗) */
+(function(){
+  var inp = document.getElementById('rd-day-a'),
+      field = document.getElementById('rd-field-a'),
+      status = document.getElementById('rd-status-a'),
+      save = document.getElementById('rd-save-a');
+  if(!inp || !field || !status || !save) return;
+  function ok(html){
+    field.classList.remove('rd-err');
+    status.classList.remove('err');
+    save.disabled = false;
+    status.innerHTML = html;
+    status.style.display = '';
+  }
+  function upd(){
+    var v = inp.value.trim();
+    if(v === ''){
+      field.classList.remove('rd-err');
+      status.classList.remove('err');
+      save.disabled = false;
+      status.style.display = 'none';
+      return;
+    }
+    var n = Number(v);
+    if(!isFinite(n) || Math.floor(n) !== n || n < 1 || n > 31){
+      field.classList.add('rd-err');
+      status.classList.add('err');
+      save.disabled = true;
+      status.textContent = '还款日需为 1–31 的整数';
+      status.style.display = '';
+      return;
+    }
+    var dd = (n < 10 ? '0' : '') + n;
+    if(n === 31){
+      ok('短月自动落在月末(2 月落在月末)');
+    } else {
+      ok('首期 <span class="num">2027-01-' + dd + '</span> · 每月 <span class="num">' + n + '</span> 日');
+    }
+  }
+  inp.addEventListener('input', upd);
+  upd();
+})();
+</script>
+</body>
+</html>
