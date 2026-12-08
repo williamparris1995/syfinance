@@ -3,6 +3,9 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yucai_client/core/localdb/app_database.dart';
 import 'package:yucai_client/core/localdb/repairs.dart';
+import 'package:yucai_client/debt/data/debt_local_ds.dart';
+import 'package:yucai_client/transaction/data/balance_updater.dart';
+import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 
 /// F79 广发财智金存量五笔期表对齐银行(gf_card_loan_realign_v1)回归测试。
 /// 全部使用内存 Drift 数据库与固定日期字面量,不依赖运行当日时钟。
@@ -1442,5 +1445,281 @@ void main() {
         DateTime.utc(2026, 10, 29));
     expect((await debtOf(debt50k)).dueDate, DateTime.utc(2026, 10, 29));
     expect(await readMarker(), 'done');
+  });
+
+  test('pipelineInvocation_runsRealignAndSetsMarker_backupRestoreScenario',
+      () async {
+    await seedGfBaseAccounts(
+      cardBalance: 581757,
+      carrierBalance: 1883330,
+      interestBalance: 308594,
+    );
+    const phantomTxn = '51b5612a-5241-4519-b503-3d6bc342042c';
+    await seedAutoMergeTxn(
+      txnId: phantomTxn,
+      date: DateTime.utc(2026, 11, 29),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 217508,
+      interestCents: 823,
+      totalCents: 218331,
+    );
+    await seedDebtWithSchedule(
+      debtId: debt50k,
+      accountId: carrierId,
+      totalPrincipalCents: 5000000,
+      startDate: DateTime.utc(2024, 11, 29),
+      dueDate: DateTime.utc(2026, 11, 28),
+      rows: build50kRows(novTxnId: phantomTxn),
+    );
+
+    // 模拟从修复前的数据库文件备份恢复:历史修复标记都在,独缺 F79 完成标记。
+    await resetMarker();
+    await runRepaymentHistoryRepairOnce(db);
+
+    expect(await readMarker(), 'done');
+    expect((await debtOf(debt50k)).dueDate, DateTime.utc(2026, 10, 29));
+    expect(await balanceOf(cardId), 363426);
+    expect(await balanceOf(carrierId), 2100838);
+    expect(await balanceOf(interestId), 307771);
+  });
+
+  test('repairBeforeCatchup_fiveDebtsEndState_andNoNewMergeOn20261208',
+      () async {
+    await seedGfBaseAccounts(
+      cardBalance: 581757,
+      carrierBalance: 1883330,
+      interestBalance: 308594,
+    );
+
+    // 1) 50k(2024-11-29 放款,含 10-29 真实交易 + 11-29 幻影交易)。
+    const oct50k = '0b41159c-ae48-4a7a-a41f-4da4effacf66';
+    const phantom50k = '51b5612a-5241-4519-b503-3d6bc342042c';
+    await seedAutoMergeTxn(
+      txnId: oct50k,
+      date: DateTime.utc(2026, 10, 29),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 216689,
+      interestCents: 1643,
+      totalCents: 218332,
+    );
+    await seedAutoMergeTxn(
+      txnId: phantom50k,
+      date: DateTime.utc(2026, 11, 29),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 217508,
+      interestCents: 823,
+      totalCents: 218331,
+    );
+    await seedDebtWithSchedule(
+      debtId: debt50k,
+      accountId: carrierId,
+      totalPrincipalCents: 5000000,
+      startDate: DateTime.utc(2024, 11, 29),
+      dueDate: DateTime.utc(2026, 11, 28),
+      rows: build50kRows(octTxnId: oct50k, novTxnId: phantom50k),
+    );
+
+    // 2) 12k(2025-05-20 放款,前 18 期已还,第 19..24 期 2026-12-20..2027-05-20 未还)。
+    await seedDebtWithSchedule(
+      debtId: debt12k,
+      accountId: carrierId,
+      totalPrincipalCents: 1200000,
+      startDate: DateTime.utc(2025, 5, 20),
+      dueDate: DateTime.utc(2027, 5, 20),
+      rows: buildSimpleRows(
+        prefix: '12k',
+        dates: [
+          DateTime.utc(2025, 6, 20),
+          DateTime.utc(2025, 7, 20),
+          DateTime.utc(2025, 8, 20),
+          DateTime.utc(2025, 9, 20),
+          DateTime.utc(2025, 10, 20),
+          DateTime.utc(2025, 11, 20),
+          DateTime.utc(2025, 12, 20),
+          DateTime.utc(2026, 1, 20),
+          DateTime.utc(2026, 2, 20),
+          DateTime.utc(2026, 3, 20),
+          DateTime.utc(2026, 4, 20),
+          DateTime.utc(2026, 5, 20),
+          DateTime.utc(2026, 6, 20),
+          DateTime.utc(2026, 7, 20),
+          DateTime.utc(2026, 8, 20),
+          DateTime.utc(2026, 9, 20),
+          DateTime.utc(2026, 10, 20),
+          DateTime.utc(2026, 11, 20),
+          DateTime.utc(2026, 12, 20),
+          DateTime.utc(2027, 1, 20),
+          DateTime.utc(2027, 2, 20),
+          DateTime.utc(2027, 3, 20),
+          DateTime.utc(2027, 4, 20),
+          DateTime.utc(2027, 5, 20),
+        ],
+        principal: 50000,
+        interest: 7559,
+        paidCount: 18,
+      ),
+    );
+
+    // 3) 10k(2025-10-09 放款,前 13 期已还,第 14..24 期 2026-12-09..2027-10-09 未还)。
+    await seedDebtWithSchedule(
+      debtId: debt10k,
+      accountId: carrierId,
+      totalPrincipalCents: 1000000,
+      startDate: DateTime.utc(2025, 10, 9),
+      dueDate: DateTime.utc(2027, 10, 9),
+      rows: buildSimpleRows(
+        prefix: '10k',
+        dates: [
+          DateTime.utc(2025, 11, 9),
+          DateTime.utc(2025, 12, 9),
+          DateTime.utc(2026, 1, 9),
+          DateTime.utc(2026, 2, 9),
+          DateTime.utc(2026, 3, 9),
+          DateTime.utc(2026, 4, 9),
+          DateTime.utc(2026, 5, 9),
+          DateTime.utc(2026, 6, 9),
+          DateTime.utc(2026, 7, 9),
+          DateTime.utc(2026, 8, 9),
+          DateTime.utc(2026, 9, 9),
+          DateTime.utc(2026, 10, 9),
+          DateTime.utc(2026, 11, 9),
+          DateTime.utc(2026, 12, 9),
+          DateTime.utc(2027, 1, 9),
+          DateTime.utc(2027, 2, 9),
+          DateTime.utc(2027, 3, 9),
+          DateTime.utc(2027, 4, 9),
+          DateTime.utc(2027, 5, 9),
+          DateTime.utc(2027, 6, 9),
+          DateTime.utc(2027, 7, 9),
+          DateTime.utc(2027, 8, 9),
+          DateTime.utc(2027, 9, 9),
+          DateTime.utc(2027, 10, 9),
+        ],
+        principal: 41666,
+        interest: 2000,
+        paidCount: 13,
+      ),
+    );
+
+    // 4) 9k(2026-01-12 放款,前 10 期已还,第 11..24 期 2026-12-12..2028-01-12 未还)。
+    await seedDebtWithSchedule(
+      debtId: debt9k,
+      accountId: carrierId,
+      totalPrincipalCents: 900000,
+      startDate: DateTime.utc(2026, 1, 12),
+      dueDate: DateTime.utc(2028, 1, 12),
+      rows: buildSimpleRows(
+        prefix: '9k',
+        dates: [
+          DateTime.utc(2026, 2, 12),
+          DateTime.utc(2026, 3, 12),
+          DateTime.utc(2026, 4, 12),
+          DateTime.utc(2026, 5, 12),
+          DateTime.utc(2026, 6, 12),
+          DateTime.utc(2026, 7, 12),
+          DateTime.utc(2026, 8, 12),
+          DateTime.utc(2026, 9, 12),
+          DateTime.utc(2026, 10, 12),
+          DateTime.utc(2026, 11, 12),
+          DateTime.utc(2026, 12, 12),
+          DateTime.utc(2027, 1, 12),
+          DateTime.utc(2027, 2, 12),
+          DateTime.utc(2027, 3, 12),
+          DateTime.utc(2027, 4, 12),
+          DateTime.utc(2027, 5, 12),
+          DateTime.utc(2027, 6, 12),
+          DateTime.utc(2027, 7, 12),
+          DateTime.utc(2027, 8, 12),
+          DateTime.utc(2027, 9, 12),
+          DateTime.utc(2027, 10, 12),
+          DateTime.utc(2027, 11, 12),
+          DateTime.utc(2027, 12, 12),
+          DateTime.utc(2028, 1, 12),
+        ],
+        principal: 37500,
+        interest: 1530,
+        paidCount: 10,
+      ),
+    );
+
+    // 5) 14k(2026-05-19 放款,前 6 期已还,第 7..24 期 2026-12-19..2028-05-19 未还)。
+    await seedDebtWithSchedule(
+      debtId: debt14k,
+      accountId: carrierId,
+      totalPrincipalCents: 1400000,
+      startDate: DateTime.utc(2026, 5, 19),
+      dueDate: DateTime.utc(2028, 5, 19),
+      rows: buildSimpleRows(
+        prefix: '14k',
+        dates: [
+          DateTime.utc(2026, 6, 19),
+          DateTime.utc(2026, 7, 19),
+          DateTime.utc(2026, 8, 19),
+          DateTime.utc(2026, 9, 19),
+          DateTime.utc(2026, 10, 19),
+          DateTime.utc(2026, 11, 19),
+          DateTime.utc(2026, 12, 19),
+          DateTime.utc(2027, 1, 19),
+          DateTime.utc(2027, 2, 19),
+          DateTime.utc(2027, 3, 19),
+          DateTime.utc(2027, 4, 19),
+          DateTime.utc(2027, 5, 19),
+          DateTime.utc(2027, 6, 19),
+          DateTime.utc(2027, 7, 19),
+          DateTime.utc(2027, 8, 19),
+          DateTime.utc(2027, 9, 19),
+          DateTime.utc(2027, 10, 19),
+          DateTime.utc(2027, 11, 19),
+          DateTime.utc(2027, 12, 19),
+          DateTime.utc(2028, 1, 19),
+          DateTime.utc(2028, 2, 19),
+          DateTime.utc(2028, 3, 19),
+          DateTime.utc(2028, 4, 19),
+          DateTime.utc(2028, 5, 19),
+        ],
+        principal: 58333,
+        interest: 2356,
+        paidCount: 6,
+      ),
+    );
+
+    // 启动时序:先跑修复链,再跑自动并入(固定「今天」= 2026-12-08)。
+    await resetMarker();
+    await runRepaymentHistoryRepairOnce(db);
+
+    final txnCountAfterRepair =
+        (await db.select(db.transactions).get()).length;
+    expect(txnCountAfterRepair, 1); // 仅余 10-29 真实期供
+
+    final txns = TransactionLocalDataSource(db, BalanceLocalUpdater(db));
+    final debts = DebtLocalDataSource(db, txns);
+    await debts.catchupCardLoanMerges(now: DateTime.utc(2026, 12, 8));
+
+    // 自动并入不得再生成任何交易,三账户余额纹丝不动。
+    expect((await db.select(db.transactions).get()).length,
+        txnCountAfterRepair);
+    expect(await balanceOf(cardId), 363426);
+    expect(await balanceOf(carrierId), 2100838);
+    expect(await balanceOf(interestId), 307771);
+
+    // 五笔验收真值:末期到期日与剩余未还期数精确对齐银行。
+    final expected = <(String, DateTime, int)>[
+      (debt50k, DateTime.utc(2026, 10, 29), 0),
+      (debt12k, DateTime.utc(2027, 4, 20), 5),
+      (debt10k, DateTime.utc(2027, 9, 9), 10),
+      (debt9k, DateTime.utc(2027, 12, 12), 13),
+      (debt14k, DateTime.utc(2028, 4, 19), 17),
+    ];
+    for (final item in expected) {
+      final rows = await scheduleOf(item.$1);
+      expect(rows.last.paymentDate, item.$2, reason: '末期日期: ${item.$1}');
+      expect((await debtOf(item.$1)).dueDate, item.$2,
+          reason: 'dueDate: ${item.$1}');
+      expect(rows.where((e) => !e.paid).length, item.$3,
+          reason: '剩余未还期数: ${item.$1}');
+    }
   });
 }
