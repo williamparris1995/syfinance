@@ -827,4 +827,620 @@ void main() {
     expect(await scheduleOf(debt9k), snap9k);
     expect(await scheduleOf(debt12k), snap12k);
   });
+
+  test('reverses50kPhantomLastTxn_restoresThreeAccountBalances_noTombstone',
+      () async {
+    await seedGfBaseAccounts(
+      cardBalance: 581757,
+      carrierBalance: 1883330,
+      interestBalance: 308594,
+    );
+    const octTxn = '0b41159c-ae48-4a7a-a41f-4da4effacf66';
+    const phantomTxn = '51b5612a-5241-4519-b503-3d6bc342042c';
+    await seedAutoMergeTxn(
+      txnId: octTxn,
+      date: DateTime.utc(2026, 10, 29),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 216689,
+      interestCents: 1643,
+      totalCents: 218332,
+    );
+    await seedAutoMergeTxn(
+      txnId: phantomTxn,
+      date: DateTime.utc(2026, 11, 29),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 217508,
+      interestCents: 823,
+      totalCents: 218331,
+    );
+    await seedDebtWithSchedule(
+      debtId: debt50k,
+      accountId: carrierId,
+      totalPrincipalCents: 5000000,
+      startDate: DateTime.utc(2024, 11, 29),
+      dueDate: DateTime.utc(2026, 11, 28),
+      rows: build50kRows(octTxnId: octTxn, novTxnId: phantomTxn),
+    );
+
+    await resetMarker();
+    await realignGfCardLoanSchedules(db);
+
+    // 幻影交易及分录已彻底删除,且不写同步墓碑。
+    expect(
+      await (db.select(db.transactions)..where((t) => t.id.equals(phantomTxn)))
+          .get(),
+      isEmpty,
+    );
+    expect(
+      await (db.select(db.transactionEntries)
+            ..where((e) => e.transactionId.equals(phantomTxn)))
+          .get(),
+      isEmpty,
+    );
+    expect(await db.select(db.syncTombstones).get(), isEmpty);
+
+    // 10-29 真实期供交易健在且改挂在新第 24 期(2026-10-29)。
+    expect(
+      await (db.select(db.transactions)..where((t) => t.id.equals(octTxn)))
+          .get(),
+      hasLength(1),
+    );
+    final after = await scheduleOf(debt50k);
+    expect(after.any((e) => e.transactionId == phantomTxn), isFalse);
+    expect(after.last.paymentDate, DateTime.utc(2026, 10, 29));
+    expect(after.last.transactionId, octTxn);
+    expect(after.last.paidCents, 218331);
+    expect((await debtOf(debt50k)).dueDate, DateTime.utc(2026, 10, 29));
+
+    // 三账户余额精确回位到验收真值。
+    expect(await balanceOf(cardId), 363426);
+    expect(await balanceOf(carrierId), 2100838);
+    expect(await balanceOf(interestId), 307771);
+    expect(await readMarker(), 'done');
+  });
+
+  test('zeroInterestLastTxn_twoLegsDeleted_extraLegSkipped', () async {
+    await seedGfBaseAccounts(
+      cardBalance: 100000,
+      carrierBalance: 200000,
+      interestBalance: 1000,
+    );
+
+    // 零息两腿合规并入交易(debt9k) → 删除冲销并前移。
+    await seedAutoMergeTxn(
+      txnId: 'txn-zero-int-ok',
+      date: DateTime.utc(2026, 3, 12),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 50000,
+      interestCents: 0,
+      totalCents: 50000,
+    );
+    await seedDebtWithSchedule(
+      debtId: debt9k,
+      accountId: carrierId,
+      totalPrincipalCents: 100000,
+      startDate: DateTime.utc(2026, 1, 12),
+      dueDate: DateTime.utc(2026, 3, 12),
+      rows: buildSimpleRows(
+        prefix: '9k-zi',
+        dates: [DateTime.utc(2026, 2, 12), DateTime.utc(2026, 3, 12)],
+        principal: 50000,
+        interest: 0,
+        paidCount: 2,
+        txnByIndex: const {1: 'txn-zero-int-ok'},
+      ),
+    );
+
+    // 零息但多出第三腿(debt12k) → 形态不符,整笔跳过不动。
+    await seedAutoMergeTxn(
+      txnId: 'txn-zero-int-extra',
+      date: DateTime.utc(2025, 7, 20),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 50000,
+      interestCents: 0,
+      totalCents: 50000,
+    );
+    await db.into(db.transactionEntries).insert(
+          TransactionEntriesCompanion.insert(
+            id: 'txn-zero-int-extra-bonus',
+            transactionId: 'txn-zero-int-extra',
+            accountId: interestId,
+            chartOfAccountCode: '5001',
+            debitCents: 0,
+            creditCents: 0,
+            note: '多余分录',
+          ),
+        );
+    await seedDebtWithSchedule(
+      debtId: debt12k,
+      accountId: carrierId,
+      totalPrincipalCents: 100000,
+      startDate: DateTime.utc(2025, 5, 20),
+      dueDate: DateTime.utc(2025, 7, 20),
+      rows: buildSimpleRows(
+        prefix: '12k-zi',
+        dates: [DateTime.utc(2025, 6, 20), DateTime.utc(2025, 7, 20)],
+        principal: 50000,
+        interest: 0,
+        paidCount: 2,
+        txnByIndex: const {1: 'txn-zero-int-extra'},
+      ),
+    );
+
+    await resetMarker();
+    await realignGfCardLoanSchedules(db);
+
+    // 9k 已冲销并前移。
+    expect(
+      await (db.select(db.transactions)
+            ..where((t) => t.id.equals('txn-zero-int-ok')))
+          .get(),
+      isEmpty,
+    );
+    expect((await scheduleOf(debt9k)).map((e) => e.paymentDate).toList(), [
+      DateTime.utc(2026, 1, 12),
+      DateTime.utc(2026, 2, 12),
+    ]);
+    expect(await balanceOf(cardId), 50000);
+    expect(await balanceOf(carrierId), 250000);
+    expect(await balanceOf(interestId), 1000);
+
+    // 12k 多一腿整笔原样不动。
+    expect(
+      await (db.select(db.transactions)
+            ..where((t) => t.id.equals('txn-zero-int-extra')))
+          .get(),
+      hasLength(1),
+    );
+    expect((await scheduleOf(debt12k)).map((e) => e.paymentDate).toList(), [
+      DateTime.utc(2025, 6, 20),
+      DateTime.utc(2025, 7, 20),
+    ]);
+  });
+
+  test('mismatchedLastTxn_leavesDebtUntouched_siblingStillRepaired', () async {
+    Future<void> runMismatchCase(
+      String caseName,
+      Future<void> Function(AppDatabase localDb) seedBad50k,
+    ) async {
+      // 复用当前测试的单实例内存库并逐轮清空表,避免 Drift 多库告警。
+      await db.delete(db.paymentScheduleEntries).go();
+      await db.delete(db.debts).go();
+      await db.delete(db.transactionEntries).go();
+      await db.delete(db.transactions).go();
+      await db.delete(db.accounts).go();
+      await db.delete(db.appMeta).go();
+      final localDb = db;
+
+      Future<void> insertAccount({
+        required String id,
+        required String name,
+        required int accountType,
+        required int category,
+        required int balance,
+      }) async {
+        await localDb.into(localDb.accounts).insert(AccountsCompanion.insert(
+              id: id,
+              name: name,
+              accountType: accountType,
+              category: category,
+              currencyCode: 'CNY',
+              initialBalanceCents: 0,
+              currentBalanceCents: balance,
+              ownership: 1,
+              icon: '',
+              color: '',
+              chartCode: '',
+              isSystem: false,
+              sortOrder: 0,
+              institution: '',
+              cardNumberTail: '',
+              notes: '',
+              goldProductType: '',
+              status: 1,
+              version: 1,
+              createdAt: DateTime.utc(2026, 1, 1),
+              updatedAt: DateTime.utc(2026, 1, 1),
+            ));
+      }
+
+      await insertAccount(
+        id: cardId,
+        name: '广发银行信用卡',
+        accountType: 2,
+        category: 2,
+        balance: 581757,
+      );
+      await insertAccount(
+        id: carrierId,
+        name: '广发财智金',
+        accountType: 2,
+        category: 7,
+        balance: 1883330,
+      );
+      await insertAccount(
+        id: interestId,
+        name: '贷款利息',
+        accountType: 5,
+        category: 8,
+        balance: 308594,
+      );
+
+      await seedBad50k(localDb);
+
+      // 同批合规兄弟债(14k,无末期交易)必须照常修复。
+      await localDb.into(localDb.debts).insert(DebtsCompanion.insert(
+            id: debt14k,
+            accountId: carrierId,
+            counterparty: '广发银行',
+            interestRate: 0.0383,
+            amortizationMethod: 1,
+            startDate: DateTime.utc(2026, 5, 19),
+            dueDate: DateTime.utc(2026, 7, 19),
+            totalPrincipalCents: 140000,
+            debtType: 1,
+            subtype: 'card_loan',
+            contact: '',
+            contractRef: '',
+            collectionAccountId: const Value(cardId),
+            version: 1,
+            createdAt: DateTime.utc(2026, 9, 17),
+            updatedAt: DateTime.utc(2026, 9, 17),
+          ));
+      for (final item in [
+        ('sib-1', DateTime.utc(2026, 6, 19), true, 60689),
+        ('sib-2', DateTime.utc(2026, 7, 19), false, 0),
+      ]) {
+        await localDb.into(localDb.paymentScheduleEntries).insert(
+              PaymentScheduleEntriesCompanion.insert(
+                id: item.$1,
+                debtId: debt14k,
+                paymentDate: item.$2,
+                principalCents: 57124,
+                interestCents: 3565,
+                totalCents: 60689,
+                paid: item.$3,
+                paidCents: item.$4,
+                transactionId: const Value(null),
+              ),
+            );
+      }
+
+      await (localDb.delete(localDb.appMeta)
+            ..where((m) => m.key.equals(markerKey)))
+          .go();
+      await realignGfCardLoanSchedules(localDb);
+
+      // 不符形态的 50k 整笔原样不动:日期未移、交易仍在、余额未变。
+      final badRows = await (localDb.select(localDb.paymentScheduleEntries)
+            ..where((e) => e.debtId.equals(debt50k)))
+          .get();
+      badRows.sort((a, b) => a.paymentDate.compareTo(b.paymentDate));
+      expect(badRows.first.paymentDate, DateTime.utc(2024, 12, 29),
+          reason: '$caseName: 期表不得前移');
+      expect(badRows.last.paymentDate, DateTime.utc(2025, 1, 29),
+          reason: '$caseName: 末期日期不得改动');
+      expect(
+        await (localDb.select(localDb.transactions)
+              ..where((t) => t.id.equals('bad-txn')))
+            .get(),
+        hasLength(1),
+        reason: '$caseName: 交易不得被删除',
+      );
+      expect(
+        (await (localDb.select(localDb.accounts)
+                  ..where((a) => a.id.equals(cardId)))
+                .getSingle())
+            .currentBalanceCents,
+        581757,
+        reason: '$caseName: 卡余额不得变化',
+      );
+      expect(
+        (await (localDb.select(localDb.accounts)
+                  ..where((a) => a.id.equals(carrierId)))
+                .getSingle())
+            .currentBalanceCents,
+        1883330,
+        reason: '$caseName: 载体余额不得变化',
+      );
+      expect(
+        (await (localDb.select(localDb.accounts)
+                  ..where((a) => a.id.equals(interestId)))
+                .getSingle())
+            .currentBalanceCents,
+        308594,
+        reason: '$caseName: 利息余额不得变化',
+      );
+
+      // 兄弟债 14k 照常前移。
+      final sibRows = await (localDb.select(localDb.paymentScheduleEntries)
+            ..where((e) => e.debtId.equals(debt14k)))
+          .get();
+      sibRows.sort((a, b) => a.paymentDate.compareTo(b.paymentDate));
+      expect(sibRows.first.paymentDate, DateTime.utc(2026, 5, 19),
+          reason: '$caseName: 兄弟债应照常前移');
+    }
+
+    Future<void> seed50kTwoPeriod(
+      AppDatabase localDb, {
+      String? collectionId = cardId,
+      DateTime? txnDate,
+      String txnDesc = '信用卡分期 广发银行',
+      int entryPrincipal = 217508,
+      int entryInterest = 823,
+      int entryTotal = 218331,
+      int principalCredit = 0,
+      String interestAccId = interestId,
+      bool addFourthLeg = false,
+    }) async {
+      await localDb.into(localDb.debts).insert(DebtsCompanion.insert(
+            id: debt50k,
+            accountId: carrierId,
+            counterparty: '广发银行',
+            interestRate: 0.0454,
+            amortizationMethod: 1,
+            startDate: DateTime.utc(2024, 11, 29),
+            dueDate: DateTime.utc(2025, 1, 29),
+            totalPrincipalCents: 435016,
+            debtType: 1,
+            subtype: 'card_loan',
+            contact: '',
+            contractRef: '',
+            collectionAccountId: Value(collectionId),
+            version: 1,
+            createdAt: DateTime.utc(2026, 9, 17),
+            updatedAt: DateTime.utc(2026, 9, 17),
+          ));
+      await localDb.into(localDb.paymentScheduleEntries).insert(
+            PaymentScheduleEntriesCompanion.insert(
+              id: 'b-1',
+              debtId: debt50k,
+              paymentDate: DateTime.utc(2024, 12, 29),
+              principalCents: 217508,
+              interestCents: 823,
+              totalCents: 218331,
+              paid: true,
+              paidCents: 218331,
+              transactionId: const Value(null),
+            ),
+          );
+      await localDb.into(localDb.paymentScheduleEntries).insert(
+            PaymentScheduleEntriesCompanion.insert(
+              id: 'b-2',
+              debtId: debt50k,
+              paymentDate: DateTime.utc(2025, 1, 29),
+              principalCents: 217508,
+              interestCents: 823,
+              totalCents: 218331,
+              paid: true,
+              paidCents: 218331,
+              transactionId: const Value('bad-txn'),
+            ),
+          );
+      await localDb.into(localDb.transactions).insert(
+            TransactionsCompanion.insert(
+              id: 'bad-txn',
+              transactionDate: txnDate ?? DateTime.utc(2025, 1, 29),
+              description: txnDesc,
+              version: 1,
+              createdAt: DateTime.utc(2026, 11, 30),
+              updatedAt: DateTime.utc(2026, 11, 30),
+            ),
+          );
+      await localDb.into(localDb.transactionEntries).insert(
+            TransactionEntriesCompanion.insert(
+              id: 'bad-p',
+              transactionId: 'bad-txn',
+              accountId: carrierId,
+              chartOfAccountCode: '2001',
+              debitCents: entryPrincipal,
+              creditCents: principalCredit,
+              note: '',
+            ),
+          );
+      await localDb.into(localDb.transactionEntries).insert(
+            TransactionEntriesCompanion.insert(
+              id: 'bad-i',
+              transactionId: 'bad-txn',
+              accountId: interestAccId,
+              chartOfAccountCode: '5001',
+              debitCents: entryInterest,
+              creditCents: 0,
+              note: '利息',
+            ),
+          );
+      await localDb.into(localDb.transactionEntries).insert(
+            TransactionEntriesCompanion.insert(
+              id: 'bad-c',
+              transactionId: 'bad-txn',
+              accountId: cardId,
+              chartOfAccountCode: '2001',
+              debitCents: 0,
+              creditCents: entryTotal,
+              note: '',
+            ),
+          );
+      if (addFourthLeg) {
+        await localDb.into(localDb.transactionEntries).insert(
+              TransactionEntriesCompanion.insert(
+                id: 'bad-extra',
+                transactionId: 'bad-txn',
+                accountId: carrierId,
+                chartOfAccountCode: '2001',
+                debitCents: 100,
+                creditCents: 0,
+                note: '贴息',
+              ),
+            );
+      }
+    }
+
+    await runMismatchCase(
+      '描述不符',
+      (d) => seed50kTwoPeriod(d, txnDesc: '手工还款 广发银行'),
+    );
+    await runMismatchCase(
+      '多出一腿',
+      (d) => seed50kTwoPeriod(d, addFourthLeg: true),
+    );
+    await runMismatchCase(
+      '日期差一天',
+      (d) => seed50kTwoPeriod(d, txnDate: DateTime.utc(2025, 1, 30)),
+    );
+    await runMismatchCase(
+      '本金差一分',
+      (d) => seed50kTwoPeriod(d, entryPrincipal: 217507),
+    );
+    await runMismatchCase(
+      '反方向金额非零',
+      (d) => seed50kTwoPeriod(d, principalCredit: 1),
+    );
+    await runMismatchCase(
+      '已解挂(collectionAccountId为空)',
+      (d) => seed50kTwoPeriod(d, collectionId: null),
+    );
+    await runMismatchCase(
+      '利息腿落在非支出类账户',
+      (d) async {
+        await d.into(d.accounts).insert(AccountsCompanion.insert(
+              id: 'fake-interest-liability',
+              name: '贷款利息',
+              accountType: 2,
+              category: 7,
+              currencyCode: 'CNY',
+              initialBalanceCents: 0,
+              currentBalanceCents: 0,
+              ownership: 1,
+              icon: '',
+              color: '',
+              chartCode: '',
+              isSystem: false,
+              sortOrder: 0,
+              institution: '',
+              cardNumberTail: '',
+              notes: '',
+              goldProductType: '',
+              status: 1,
+              version: 1,
+              createdAt: DateTime.utc(2026, 1, 1),
+              updatedAt: DateTime.utc(2026, 1, 1),
+            ));
+        await seed50kTwoPeriod(d, interestAccId: 'fake-interest-liability');
+      },
+    );
+  });
+
+  test('danglingLastTxnLink_shiftsWithoutErrorOrBalanceChange', () async {
+    await seedGfBaseAccounts(
+      cardBalance: 363426,
+      carrierBalance: 2100838,
+      interestBalance: 307771,
+    );
+    await seedDebtWithSchedule(
+      debtId: debt50k,
+      accountId: carrierId,
+      totalPrincipalCents: 5000000,
+      startDate: DateTime.utc(2024, 11, 29),
+      dueDate: DateTime.utc(2026, 11, 28),
+      rows: build50kRows(novTxnId: 'txn-already-deleted-before'),
+    );
+
+    await resetMarker();
+    await realignGfCardLoanSchedules(db);
+
+    final after = await scheduleOf(debt50k);
+    expect(after.first.paymentDate, DateTime.utc(2024, 11, 29));
+    expect(after.last.paymentDate, DateTime.utc(2026, 10, 29));
+    expect(after.any((e) => e.transactionId == 'txn-already-deleted-before'),
+        isFalse);
+    expect((await debtOf(debt50k)).dueDate, DateTime.utc(2026, 10, 29));
+    expect(await balanceOf(cardId), 363426);
+    expect(await balanceOf(carrierId), 2100838);
+    expect(await balanceOf(interestId), 307771);
+    expect(await readMarker(), 'done');
+  });
+
+  test('midDebtFailure_rollsBackTxnDeletionAndBalances_andRetrySucceeds',
+      () async {
+    await seedGfBaseAccounts(
+      cardBalance: 581757,
+      carrierBalance: 1883330,
+      interestBalance: 308594,
+    );
+    const phantomTxn = '51b5612a-5241-4519-b503-3d6bc342042c';
+    await seedAutoMergeTxn(
+      txnId: phantomTxn,
+      date: DateTime.utc(2026, 11, 29),
+      debtAccountId: carrierId,
+      cardAccountId: cardId,
+      principalCents: 217508,
+      interestCents: 823,
+      totalCents: 218331,
+    );
+    await seedDebtWithSchedule(
+      debtId: debt50k,
+      accountId: carrierId,
+      totalPrincipalCents: 5000000,
+      startDate: DateTime.utc(2024, 11, 29),
+      dueDate: DateTime.utc(2026, 11, 28),
+      rows: build50kRows(novTxnId: phantomTxn),
+    );
+
+    await resetMarker();
+    // 用真实 SQLite 触发器在「更新期表」这一步抛错,验证外层事务能把
+    // 嵌套的 txns.delete(交易与三账户余额)一并回滚(无测试专用生产钩子)。
+    await db.customStatement('''
+      CREATE TRIGGER f79_fail_schedule_update
+      BEFORE UPDATE ON payment_schedule_entries
+      BEGIN
+        SELECT RAISE(ABORT, 'simulated mid-debt failure');
+      END;
+    ''');
+
+    await expectLater(
+      () => realignGfCardLoanSchedules(db),
+      throwsA(anything),
+    );
+
+    // 整笔回滚:交易与三条分录完好、三账户余额原值、期表与到期日未改、无标记。
+    expect(
+      await (db.select(db.transactions)..where((t) => t.id.equals(phantomTxn)))
+          .get(),
+      hasLength(1),
+    );
+    expect(
+      await (db.select(db.transactionEntries)
+            ..where((e) => e.transactionId.equals(phantomTxn)))
+          .get(),
+      hasLength(3),
+    );
+    expect(await balanceOf(cardId), 581757);
+    expect(await balanceOf(carrierId), 1883330);
+    expect(await balanceOf(interestId), 308594);
+    expect((await scheduleOf(debt50k)).first.paymentDate,
+        DateTime.utc(2024, 12, 29));
+    expect((await debtOf(debt50k)).dueDate, DateTime.utc(2026, 11, 28));
+    expect(await readMarker(), isNull);
+
+    // 故障排除后重跑:整笔成功落地并写入标记。
+    await db.customStatement('DROP TRIGGER f79_fail_schedule_update');
+    await realignGfCardLoanSchedules(db);
+
+    expect(
+      await (db.select(db.transactions)..where((t) => t.id.equals(phantomTxn)))
+          .get(),
+      isEmpty,
+    );
+    expect(await balanceOf(cardId), 363426);
+    expect(await balanceOf(carrierId), 2100838);
+    expect(await balanceOf(interestId), 307771);
+    expect((await scheduleOf(debt50k)).last.paymentDate,
+        DateTime.utc(2026, 10, 29));
+    expect((await debtOf(debt50k)).dueDate, DateTime.utc(2026, 10, 29));
+    expect(await readMarker(), 'done');
+  });
 }

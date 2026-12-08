@@ -1467,12 +1467,15 @@ const _f79GfDebtIds = [
 /// 银行口径为「首期 = 放款日当天起扣」,存量五笔按放款次月生成导致整体晚
 /// 一期。本修复按白名单逐笔校验严格逐月序列,将日期集合前移一期(首位补放款
 /// 日、去掉旧末期),已还状态与交易挂接按日期跟随,每行金额不变,并同步前移
-/// 债务到期日。
+/// 债务到期日;若旧末期挂着形态吻合的系统自动并入期供,在同一事务内经交易
+/// 删除管道冲销(不写墓碑),中途失败整笔回滚。
 Future<void> realignGfCardLoanSchedules(AppDatabase db) async {
   final done = await (db.select(db.appMeta)
         ..where((t) => t.key.equals(_f79MarkerKey)))
       .getSingleOrNull();
   if (done != null) return;
+
+  final txns = TransactionLocalDataSource(db, BalanceLocalUpdater(db));
 
   for (final id in _f79GfDebtIds) {
     final debt = await (db.select(db.debts)..where((d) => d.id.equals(id)))
@@ -1503,10 +1506,22 @@ Future<void> realignGfCardLoanSchedules(AppDatabase db) async {
     }
     if (!isStrictMonthly) continue;
 
+    String? txnIdToDelete;
     final lastLink = sorted.last.transactionId;
     if (lastLink != null && lastLink.isNotEmpty) {
-      // 旧末期挂有交易 ID 的形态校验与冲销在后续步骤处理。
-      continue;
+      final lastTxn = await (db.select(db.transactions)
+            ..where((t) => t.id.equals(lastLink)))
+          .getSingleOrNull();
+      if (lastTxn != null) {
+        final matches = await _matchesGfAutoMergeLastEntry(
+          db,
+          debt,
+          sorted.last,
+          lastTxn,
+        );
+        if (!matches) continue;
+        txnIdToDelete = lastTxn.id;
+      }
     }
 
     final updates = <({
@@ -1542,6 +1557,9 @@ Future<void> realignGfCardLoanSchedules(AppDatabase db) async {
     final newDueDate = _utcDay(sorted[sorted.length - 2].paymentDate);
 
     await db.transaction(() async {
+      if (txnIdToDelete != null) {
+        await txns.delete(txnIdToDelete);
+      }
       for (final u in updates) {
         await (db.update(db.paymentScheduleEntries)
               ..where((x) => x.id.equals(u.id)))
@@ -1561,6 +1579,60 @@ Future<void> realignGfCardLoanSchedules(AppDatabase db) async {
         AppMetaCompanion.insert(key: _f79MarkerKey, value: 'done'),
         mode: InsertMode.insertOrIgnore,
       );
+}
+
+/// 校验旧末期挂接的交易是否为系统自动并入的期供(L4 四条规则,均针对
+/// 前移前的旧末期 [oldLast] 自身日期与金额)。任一不符返回 false。
+Future<bool> _matchesGfAutoMergeLastEntry(
+  AppDatabase db,
+  Debt debt,
+  PaymentScheduleEntry oldLast,
+  Transaction txn,
+) async {
+  final cardId = debt.collectionAccountId;
+  if (cardId == null || cardId.isEmpty) return false;
+  if (oldLast.interestCents < 0) return false;
+  if (_utcDay(txn.transactionDate) != _utcDay(oldLast.paymentDate)) {
+    return false;
+  }
+  if (txn.description != '信用卡分期 ${debt.counterparty}') return false;
+
+  final txnEntries = await (db.select(db.transactionEntries)
+        ..where((e) => e.transactionId.equals(txn.id)))
+      .get();
+  final hasInterest = oldLast.interestCents > 0;
+  if (txnEntries.length != (hasInterest ? 3 : 2)) return false;
+
+  int? principalIdx;
+  int? cardIdx;
+  int? interestIdx;
+  for (var i = 0; i < txnEntries.length; i++) {
+    final e = txnEntries[i];
+    if (principalIdx == null &&
+        e.accountId == debt.accountId &&
+        e.debitCents == oldLast.principalCents &&
+        e.creditCents == 0) {
+      principalIdx = i;
+    } else if (cardIdx == null &&
+        e.accountId == cardId &&
+        e.debitCents == 0 &&
+        e.creditCents == oldLast.totalCents) {
+      cardIdx = i;
+    } else if (hasInterest &&
+        interestIdx == null &&
+        e.debitCents == oldLast.interestCents &&
+        e.creditCents == 0) {
+      final acc = await (db.select(db.accounts)
+            ..where((a) => a.id.equals(e.accountId)))
+          .getSingleOrNull();
+      if (acc != null && acc.name == '贷款利息' && acc.accountType == 5) {
+        interestIdx = i;
+      }
+    }
+  }
+  return principalIdx != null &&
+      cardIdx != null &&
+      (!hasInterest || interestIdx != null);
 }
 
 /// 归一到 UTC 零点(按年月日比较,屏蔽本地时区或时间尾数)。
