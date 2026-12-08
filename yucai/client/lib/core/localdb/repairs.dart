@@ -1451,3 +1451,131 @@ Future<void> eDaiNov5Relink(AppDatabase db) async {
         mode: InsertMode.insertOrIgnore,
       );
 }
+
+const _f79MarkerKey = 'gf_card_loan_realign_v1';
+
+/// F79 存量五笔广发财智金债务 ID 清单(银行真值锚定,照 F57/F58 先例)。
+const _f79GfDebtIds = [
+  '8536192d-6c3a-4041-b61c-d35f8549dce4', // 50k · 2024-11-29
+  '610bb714-6915-479c-9460-087750279dad', // 12k · 2025-05-20
+  'b4777e33-2d58-45b0-b976-6dfc0a5d00eb', // 10k · 2025-10-09
+  'd8a9a10d-f0a0-462f-876e-2ad4373f4db7', // 9k  · 2026-01-12
+  'f76679df-10fc-4506-919b-d2d14d59373d', // 14k · 2026-05-19
+];
+
+/// F79 广发财智金期表对齐银行(gf_card_loan_realign_v1):
+/// 银行口径为「首期 = 放款日当天起扣」,存量五笔按放款次月生成导致整体晚
+/// 一期。本修复按白名单逐笔校验严格逐月序列,将日期集合前移一期(首位补放款
+/// 日、去掉旧末期),已还状态与交易挂接按日期跟随,每行金额不变,并同步前移
+/// 债务到期日。
+Future<void> realignGfCardLoanSchedules(AppDatabase db) async {
+  final done = await (db.select(db.appMeta)
+        ..where((t) => t.key.equals(_f79MarkerKey)))
+      .getSingleOrNull();
+  if (done != null) return;
+
+  for (final id in _f79GfDebtIds) {
+    final debt = await (db.select(db.debts)..where((d) => d.id.equals(id)))
+        .getSingleOrNull();
+    if (debt == null) continue;
+
+    final entries = await (db.select(db.paymentScheduleEntries)
+          ..where((e) => e.debtId.equals(id)))
+        .get();
+    if (entries.length < 2) continue;
+
+    final sorted = [...entries]
+      ..sort((a, b) {
+        final cmp = _utcDay(a.paymentDate).compareTo(_utcDay(b.paymentDate));
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+
+    final startDay = _utcDay(debt.startDate);
+    if (_utcDay(sorted.first.paymentDate) == startDay) continue;
+
+    var isStrictMonthly = true;
+    for (var k = 1; k <= sorted.length; k++) {
+      if (_utcDay(sorted[k - 1].paymentDate) !=
+          _addMonthsClamped(startDay, k)) {
+        isStrictMonthly = false;
+        break;
+      }
+    }
+    if (!isStrictMonthly) continue;
+
+    final lastLink = sorted.last.transactionId;
+    if (lastLink != null && lastLink.isNotEmpty) {
+      // 旧末期挂有交易 ID 的形态校验与冲销在后续步骤处理。
+      continue;
+    }
+
+    final updates = <({
+      String id,
+      DateTime paymentDate,
+      bool paid,
+      int paidCents,
+      String? transactionId,
+    })>[
+      (
+        id: sorted[0].id,
+        paymentDate: startDay,
+        paid: true,
+        paidCents: sorted[0].totalCents,
+        transactionId: null,
+      ),
+      for (var i = 1; i < sorted.length; i++)
+        () {
+          final prev = sorted[i - 1];
+          final curr = sorted[i];
+          final rawLink = prev.transactionId;
+          final normalizedLink =
+              (rawLink == null || rawLink.isEmpty) ? null : rawLink;
+          return (
+            id: curr.id,
+            paymentDate: _utcDay(prev.paymentDate),
+            paid: prev.paid,
+            paidCents: prev.paid ? curr.totalCents : 0,
+            transactionId: normalizedLink,
+          );
+        }(),
+    ];
+    final newDueDate = _utcDay(sorted[sorted.length - 2].paymentDate);
+
+    await db.transaction(() async {
+      for (final u in updates) {
+        await (db.update(db.paymentScheduleEntries)
+              ..where((x) => x.id.equals(u.id)))
+            .write(PaymentScheduleEntriesCompanion(
+          paymentDate: Value(u.paymentDate),
+          paid: Value(u.paid),
+          paidCents: Value(u.paidCents),
+          transactionId: Value(u.transactionId),
+        ));
+      }
+      await (db.update(db.debts)..where((d) => d.id.equals(id)))
+          .write(DebtsCompanion(dueDate: Value(newDueDate)));
+    });
+  }
+
+  await db.into(db.appMeta).insert(
+        AppMetaCompanion.insert(key: _f79MarkerKey, value: 'done'),
+        mode: InsertMode.insertOrIgnore,
+      );
+}
+
+/// 归一到 UTC 零点(按年月日比较,屏蔽本地时区或时间尾数)。
+DateTime _utcDay(DateTime d) {
+  final u = d.toUtc();
+  return DateTime.utc(u.year, u.month, u.day);
+}
+
+/// 从起始日重锚加 [months] 个月、短月钳到月末(镜像 core/recurrence/next_after
+/// 的 _addMonthsClamped,避免连调 _plusOneMonthClamped 在 2 月后漂移日号)。
+DateTime _addMonthsClamped(DateTime base, int months) {
+  final u = base.toUtc();
+  final total = u.month - 1 + months;
+  final year = u.year + total ~/ 12;
+  final month = total % 12 + 1;
+  final lastDay = DateTime.utc(year, month + 1, 0).day;
+  return DateTime.utc(year, month, u.day > lastDay ? lastDay : u.day);
+}
