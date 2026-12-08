@@ -180,4 +180,28 @@ void main() {
 
     expect(find.text('今天'), findsOneWidget);
   });
+
+  testWidgets('F80/FR-4 广发卡 12-08 出账日标签显示 12/6 出账 与 1/6 出账',
+      (tester) async {
+    await tester.pumpWidget(_harness(CreditCardStatementPanel(
+      billingDay: 6,
+      repaymentDay: 26,
+      currencyCode: 'CNY',
+      breakdown: _breakdown(
+        billingDate: DateTime(2026, 12, 6),
+        statement: 200000,
+        repaid: 0,
+        cycleNew: 100000,
+        remaining: 200000,
+      ),
+      clock: () => DateTime(2026, 12, 8),
+    )));
+
+    expect(
+      tester.widget<Text>(find.byKey(const ValueKey('ccAnswerAmount'))).data,
+      '¥2,000.00',
+    );
+    expect(find.textContaining('(12/6 出账)'), findsOneWidget);
+    expect(find.textContaining('1/6 出账'), findsOneWidget);
+  });
 }

@@ -1,18 +1,19 @@
-/// 信用卡「上期账单应还」共享推导(2026-09 T7 口径修正):
+/// 信用卡「上期账单应还」共享推导(2026-09 T7 口径修正,2026-12 F80 改银行口径):
 /// 还款日应还的是**上期账单**,与当前总欠款分开(银行/支付宝/Chase 同行
 /// 实践)。提醒源 [CreditCardDueSource 详见 credit_card_due_source.dart] 与
 /// 还款对话框(account/presentation/widgets/credit_card_repay_dialog.dart,
 /// 经组合根算好注入)共用本推导,保证 toast/聚合条/收件箱/对话框同一数字。
 ///
-/// 口径(领域规则,用户验收定案 + 评审裁决修订):
-/// - 账单日未设 → 无法分账单周期,降级 = currentBalanceCents(= 旧行为,
-///   注释钉死不得静默改)。
-/// - D = ≤ 今天最近的账单日(月长 clamp:31 → 28/30,跨月/跨年归一)。
-/// - Δ = 该卡分录(join Transactions 取 transactionDate)在
-///   date(transactionDate) > D 且 ≤ 今天 的**正向变动**之和
-///   (单笔 credit − debit > 0 计入,即消费;**还款分录为负不进 Δ**)。
-/// F61(拍板 A):账单日当天交易归本期新区间([D, 次 D) 含 D),
-/// 区间经 core/billing billingCycleOf 单一事实源(订正原 date>D 严格口径)。
+/// 口径(银行口径,F80 2026-12-08 推翻 F61 拍板 A):
+/// - 账单日未设或越界(∉ 1..31)→ 无法分账单周期,降级 = currentBalanceCents
+///   (= 旧行为,注释钉死不得静默改)。
+/// - D = ≤ 今天最近的已出账单日(过渡覆盖生效时取覆盖起点,否则经
+///   `core/billing` `latestBillingDateOnOrBefore` 月长 clamp/跨年归一)。
+/// - 未出账 S = 该卡分录(join Transactions 取 transactionDate)按日历日严格
+///   晚于 D 且 ≤ 今天的新增消费之和,减同期「退款」冲减;D 当天的消费与退款
+///   归 D 那张账单(已体现在 current 中,两边均不计)。
+/// - 上期已还 R = 按日历日 ≥ D 且 ≤ 今天的非退款负向变动(还款)绝对值之和
+///   (D 当天还款照计上期已还)。
 library;
 
 import 'package:drift/drift.dart' hide Column;
@@ -39,10 +40,10 @@ class CreditCardStatementBreakdown {
   /// 上期账单 = current − S + R(已出账原额,由当前欠款反推还原)。
   final int statementCents;
 
-  /// 上期已还 R = 账单日后负向变动(还款)绝对值之和。
+  /// 上期已还 R = 账单日当天及之后(≥ D)负向变动(非退款还款)绝对值之和。
   final int repaidSinceCents;
 
-  /// 本期账单(未出账)S = 账单日后正向变动(消费)之和(= compute 的 Δ)。
+  /// 本期账单(未出账)S = 账单日之后(> D)新增消费减去同期退款之净额(= compute 的 Δ)。
   final int cycleNewCents;
 
   /// 上期剩余应还 = max(0, current − S)(还款日应还,与催办/还款对话框同数)。
@@ -91,41 +92,33 @@ class CreditCardStatementDue {
     int? billingDay,
     DateTime Function()? clock,
   }) async {
-    // 账单日未设:无法分账单周期,降级信号 = null(compute 回退当前总欠款)。
-    if (billingDay == null) return null;
+    // 账单日未设或越界:无法分账单周期,降级信号 = null(compute 回退当前总欠款)。
+    if (billingDay == null || billingDay < 1 || billingDay > 31) return null;
 
     final now = (clock ?? DateTime.now)();
     final today = DateTime(now.year, now.month, now.day);
     // 账单日变更过渡覆盖(2026-10-20 广发 19→6 定案):命中且今天 <
-    // nextBillingDate → 当期 = [cycleStart, nextBillingDate) 的真实过渡
-    // 周期(广发:9 月账单 [8/19,9/19) 已还清、10 月无账单、11 月账单 =
-    // [9/19,11/6) —— 固定日推导会切出不存在的 10/06 账单、并催无据的
-    // 10/26 还款日);过期后覆盖失效回落固定日推导(行留档不删)。边界同
-    // 拍板 A(周期起点当天交易归本周期)。
+    // nextBillingDate → 最近账单日 D = 覆盖起点(广发:9 月账单 (8/19,9/19]
+    // 已还清、10 月无账单、11 月账单 = (9/19,11/6] —— 固定日推导会切出不存在
+    // 的 10/06 账单、并催无据的 10/26 还款日);过期后覆盖失效回落固定日推导
+    // (行留档不删)。覆盖生效期间与固定日共用银行口径(F80:起点当天消费与退款
+    // 归起点那张账单,起点当天还款算上期已还)。
     final override = await (db.select(db.cardBillingCycleOverrides)
           ..where((t) => t.accountId.equals(accountId)))
         .getSingleOrNull();
-    final BillingCycle cycle;
-    if (override != null) {
-      final next = DateTime(override.nextBillingDate.year,
-          override.nextBillingDate.month, override.nextBillingDate.day);
-      cycle = today.isBefore(next)
-          ? BillingCycle(
-              start: DateTime(override.cycleStart.year, override.cycleStart.month,
-                  override.cycleStart.day),
-              end: next,
-            )
-          // F61:区间经 core/billing 单一事实源(billingCycleOf)—— 边界为
-          // 拍板 A(账单日当天交易归下期=本期新区间 [D, 次 D) 含 D 当天)。
-          : billingCycleOf(today, billingDay: billingDay);
+    final DateTime d;
+    if (override != null &&
+        today.isBefore(DateTime(override.nextBillingDate.year,
+            override.nextBillingDate.month, override.nextBillingDate.day))) {
+      d = DateTime(override.cycleStart.year, override.cycleStart.month,
+          override.cycleStart.day);
     } else {
-      cycle = billingCycleOf(today, billingDay: billingDay);
+      d = latestBillingDateOnOrBefore(today, billingDay);
     }
-    final d = cycle.start;
 
     // SQL 粗筛 [D, 明日):epoch 下界取本地 D 零点,保证日历日 ≥ D 的行
-    // (无论以 UTC 还是本地零点落库)不漏;再在 Dart 侧按日历日严格复核
-    // (date > D 且 ≤ 今日末),口径见库注释。
+    // (含 D 当天还款,无论以 UTC 还是本地零点落库)不漏;再在 Dart 侧按日历日
+    // 复核并区分 `== D` 与 `> D`,口径见库注释。
     final rows = await (db.select(db.transactionEntries).join([
       innerJoin(db.transactions,
           db.transactions.id.equalsExp(db.transactionEntries.transactionId)),
@@ -136,27 +129,29 @@ class CreditCardStatementDue {
                   DateTime(today.year, today.month, today.day + 1))))
         .get();
 
-    // 一次遍历双累加器:S = Σ正向变动(消费,即 compute 的 Δ);
-    // R = Σ|负向变动|(账单日后还款)—— 同一查询,不再发第二条 SQL。
+    // 一次遍历双累加器(F80 银行口径):
+    // - 消费(>0)与商户退款(<0 且描述含「退款」)仅在 date > D 时进未出账 S;
+    //   date == D 当天的消费与退款归当天账单,既不进 S 也不进 R;
+    // - 其余负向变动(还款)在 date ≥ D 一律进上期已还 R。
     var cycleNew = 0;
     var repaidSince = 0;
     for (final r in rows) {
       final t = r.readTable(db.transactions);
       final date =
           DateTime(t.transactionDate.year, t.transactionDate.month, t.transactionDate.day);
-      // ≥ D(拍板 A:账单日当天归本期新区间);≤ 今日末(未来分录不计)。
+      // 剔除早于 D 或晚于今天的未来分录。
       if (date.isBefore(d) || date.isAfter(today)) continue;
+      final inUnbilled = date.isAfter(d);
       final e = r.readTable(db.transactionEntries);
       final entryDelta = _entryDelta(accountType, e.debitCents, e.creditCents);
       if (entryDelta > 0) {
-        cycleNew += entryDelta;
+        if (inUnbilled) cycleNew += entryDelta;
       } else if (entryDelta < 0) {
-        // 商户退款(描述含「退款」,2026-10-20 广发对账定案)冲减本期
-        // 消费 —— 银行账单为净额口径(协和退款 26.50 实证:毛额口径使
-        // 本期虚高、已还虚高);其余负项(还款)仍归 R。仅显式标「退款」
-        // 的负项净额化,误标风险单向安全(未标退款维持旧口径)。
+        // 商户退款(描述含「退款」,2026-10-20 广发对账定案)只冲减所属账单消费:
+        // 晚于 D 冲减未出账 S,D 当天已体现在当天账单中(两边均不计,绝不落入 R);
+        // 其余负项(还款)归 R。
         if (t.description.contains('退款')) {
-          cycleNew += entryDelta;
+          if (inUnbilled) cycleNew += entryDelta;
         } else {
           repaidSince += -entryDelta;
         }

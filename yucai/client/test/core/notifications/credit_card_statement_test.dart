@@ -1,7 +1,7 @@
-// CreditCardStatementDue 单测(T7 账单口径):上期账单剩余应还推导的口径钉死:
-// 账单日后消费剔除、还款分录不进 Δ(剩余口径 = 账单 − 账单日后已还款)、
-// clamp 0、账单日 null 降级、跨月/跨年 clamp、账单日当天消费归本期(F61 拍板 A)
-// (date > D 严格)、空交易 Δ=0、时钟注入。
+// CreditCardStatementDue 单测(T7/T8/F80 银行口径):上期账单剩余应还推导钉死:
+// 账单日后消费进未出账、账单日当天消费与退款归当天账单(不进未出账,退款不进已还)、
+// 账单日当天及之后还款进上期已还、clamp 0、账单日 null/越界降级、跨月/跨年 clamp、
+// 过渡覆盖、空交易 Δ=0、时钟注入。
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -184,9 +184,9 @@ void main() {
     DateTime clock() => DateTime(2026, 3, 20, 9);
     await seedCard('c1', balanceCents: 500000, billingDay: 31);
     await seedEntry('pre', 'c1', DateTime(2026, 2, 20), credit: 100000); // 账单内
-    // 恰在 clamp 后的账单日 02-28 当天 → 归本期(F61 拍板 A:当天进新区间)。
+    // 恰在 clamp 后的账单日 02-28 当天 → 归 02-28 账单(F80 银行口径,不进未出账)。
     await seedEntry('on-d', 'c1', DateTime(2026, 2, 28), credit: 50000);
-    await seedEntry('cycle', 'c1', DateTime(2026, 3, 5), credit: 70000); // 本周期
+    await seedEntry('cycle', 'c1', DateTime(2026, 3, 5), credit: 70000); // 未出账
 
     final due = await CreditCardStatementDue.compute(
       db: database,
@@ -196,8 +196,8 @@ void main() {
       billingDay: 31,
       clock: clock,
     );
-    // Δ = 70000+50000(02-28 当天属本期,拍板 A)→ 应还 380000。
-    expect(due, 380000);
+    // 未出账 S = 70000(02-28 当天归 02-28 账单)→ 应还 430000。
+    expect(due, 430000);
   });
 
   test('跨年:1 月账单日未过 → 取上年 12 月账单日', () async {
@@ -217,7 +217,7 @@ void main() {
     expect(due, 140000);
   });
 
-  test('账单日当天消费归本期:F61 拍板 A(当天进新区间)', () async {
+  test('账单日当天消费算应还,不算未出账(F80 银行口径)', () async {
     await seedCard('c1', balanceCents: 400000, billingDay: 15);
     await seedEntry('on-d', 'c1', DateTime(2026, 9, 15), credit: 60000);
     await seedEntry('after', 'c1', DateTime(2026, 9, 16), credit: 50000);
@@ -230,8 +230,8 @@ void main() {
       billingDay: 15,
       clock: clock,
     );
-    // Δ = 60000+50000(09-15 当天属本期,拍板 A)→ 应还 290000。
-    expect(due, 290000);
+    // 未出账 S = 50000(09-15 当天归 09-15 账单)→ 应还 350000。
+    expect(due, 350000);
   });
 
   test('空交易(纯手工余额):Δ = 0 → 应还 = 当前欠款', () async {
@@ -497,11 +497,11 @@ void main() {
           );
     }
 
-    test('命中:当期 = [cycleStart, nextBillingDate),上期账单已还清 → 应还 0',
+    test('命中:当期 = (cycleStart, nextBillingDate],上期账单已还清 → 应还 0',
         () async {
       await seedCard('gf', balanceCents: 300000, billingDay: 6);
-      // 广发实证形状:9 月账单([cycleStart 前消费 50000)已由 9/19 还款结清;
-      // 9/19 起为新周期(拍板 A:起点当天归本周期)。余额 = 50000+300000−50000。
+      // 广发实证形状:9 月账单(8/19 后至 9/19)已由 9/19 还款结清;
+      // 9/20 起为未出账(银行口径:起点当天归 9/19 账单,次日起进未出账)。
       await seedEntry('pre', 'gf', DateTime(2026, 9, 10), credit: 50000);
       await seedEntry('repay', 'gf', DateTime(2026, 9, 19), debit: 50000);
       await seedEntry('s1', 'gf', DateTime(2026, 9, 20), credit: 200000);
@@ -516,10 +516,60 @@ void main() {
       );
       expect(b!.billingDate, DateTime(2026, 9, 19),
           reason: '过渡窗口起点 = 上一张真实账单日,非固定日 10/06');
-      expect(b.cycleNewCents, 300000, reason: '本期 = 9/19 起全部消费');
+      expect(b.cycleNewCents, 300000, reason: '本期 = 9/19 之后全部消费');
       expect(b.repaidSinceCents, 50000, reason: '9/19 还款(起点当天)归 R');
       expect(b.statementCents, 50000, reason: '还原 = 已还清的 9 月账单原额');
       expect(b.remainingCents, 0, reason: '过渡期无上期账单应还(银行同口径)');
+    });
+
+    test('命中起点当天(RF-5):cycleStart 当天消费与退款算进旧账单,还款仍进上期已还',
+        () async {
+      // 9 月账单 = 50000 + 40000 − 10000 = 80000;9/19 还 50000 剩 30000;
+      // 9/20、10/19 新消费 300000 → current = 330000。
+      await seedCard('gf', balanceCents: 330000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 9, 10), credit: 50000);
+      await seedEntry('on-start', 'gf', DateTime(2026, 9, 19), credit: 40000);
+      await seedEntry('on-start-refund', 'gf', DateTime(2026, 9, 19),
+          debit: 10000, description: '商户退款');
+      await seedEntry('repay', 'gf', DateTime(2026, 9, 19), debit: 50000);
+      await seedEntry('s1', 'gf', DateTime(2026, 9, 20), credit: 200000);
+      await seedEntry('s2', 'gf', DateTime(2026, 10, 19), credit: 100000);
+      await seedOverride('gf',
+          start: DateTime.utc(2026, 9, 19), next: DateTime.utc(2026, 11, 6));
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 330000,
+        billingDay: 6,
+        clock: () => DateTime(2026, 10, 20, 10),
+      ))!;
+      expect(b.billingDate, DateTime(2026, 9, 19));
+      expect(b.cycleNewCents, 300000);
+      expect(b.repaidSinceCents, 50000);
+      expect(b.statementCents, 80000);
+      expect(b.remainingCents, 30000);
+    });
+
+    test('过期边界日(RF-5):today == nextBillingDate → 回落固定日推导', () async {
+      await seedCard('gf', balanceCents: 90000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 11, 3), credit: 40000);
+      await seedEntry('on-bill', 'gf', DateTime(2026, 11, 6), credit: 50000);
+      await seedOverride('gf',
+          start: DateTime.utc(2026, 9, 19), next: DateTime.utc(2026, 11, 6));
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 90000,
+        billingDay: 6,
+        clock: () => DateTime(2026, 11, 6, 10),
+      ))!;
+      expect(b.billingDate, DateTime(2026, 11, 6));
+      expect(b.cycleNewCents, 0);
+      expect(b.remainingCents, 90000);
     });
 
     test('过期:今天 ≥ nextBillingDate → 回落固定日推导', () async {
@@ -537,7 +587,221 @@ void main() {
       expect(b!.billingDate, DateTime(2026, 11, 6),
           reason: '11/6 账单已出,周期回落固定日(账单日 6)');
       expect(b.remainingCents, 20000,
-          reason: '11/6 前消费属上期账单,之后为本期(S=50000)');
+          reason: '11/6 及之前消费属上期账单,之后为本期(S=50000)');
+    });
+  });
+
+  // ───── F80 银行口径规格场景(FR-2 / FR-3 / RF-1 / RF-2 / RF-3) ─────
+  group('F80 银行口径拆解场景', () {
+    DateTime gfClock() => DateTime(2026, 12, 8, 10);
+
+    test('FR-2 账单日当天消费算应还,不算未出账(广发 12-08)', () async {
+      await seedCard('gf', balanceCents: 300000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 11, 20), credit: 150000);
+      await seedEntry('on-bill', 'gf', DateTime(2026, 12, 6), credit: 50000);
+      await seedEntry('after', 'gf', DateTime(2026, 12, 7), credit: 100000);
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 300000,
+        billingDay: 6,
+        clock: gfClock,
+      ))!;
+      final due = await CreditCardStatementDue.compute(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 300000,
+        billingDay: 6,
+        clock: gfClock,
+      );
+
+      expect(b.billingDate, DateTime(2026, 12, 6));
+      expect(b.cycleNewCents, 100000);
+      expect(b.remainingCents, 200000);
+      expect(b.statementCents, 200000);
+      expect(b.repaidSinceCents, 0);
+      expect(due, 200000);
+    });
+
+    test('FR-2 今天就是账单日(广发 12-06)', () async {
+      await seedCard('gf', balanceCents: 200000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 11, 20), credit: 150000);
+      await seedEntry('today', 'gf', DateTime(2026, 12, 6), credit: 50000);
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 200000,
+        billingDay: 6,
+        clock: () => DateTime(2026, 12, 6, 10),
+      ))!;
+
+      expect(b.billingDate, DateTime(2026, 12, 6));
+      expect(b.cycleNewCents, 0);
+      expect(b.remainingCents, 200000);
+      expect(b.statementCents, 200000);
+      expect(b.repaidSinceCents, 0);
+    });
+
+    test('FR-2 账单日当天退款冲减当天账单,不进未出账也不进已还(广发 12-08,RF-1)',
+        () async {
+      await seedCard('gf', balanceCents: 240000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 11, 20), credit: 150000);
+      await seedEntry('on-bill', 'gf', DateTime(2026, 12, 6), credit: 50000);
+      await seedEntry('on-bill-refund', 'gf', DateTime(2026, 12, 6),
+          debit: 10000, description: '商户退款');
+      await seedEntry('after', 'gf', DateTime(2026, 12, 7), credit: 50000);
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 240000,
+        billingDay: 6,
+        clock: gfClock,
+      ))!;
+
+      expect(b.cycleNewCents, 50000);
+      expect(b.remainingCents, 190000);
+      expect(b.statementCents, 190000);
+      expect(b.repaidSinceCents, 0, reason: 'RF-1:账单日当天退款不得落入上期已还');
+    });
+
+    test('FR-2 账单日之后的退款照旧冲减未出账(广发 12-08)', () async {
+      await seedCard('gf', balanceCents: 190000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 11, 20), credit: 150000);
+      await seedEntry('after', 'gf', DateTime(2026, 12, 7), credit: 50000);
+      await seedEntry('after-refund', 'gf', DateTime(2026, 12, 7),
+          debit: 10000, description: '商户退款');
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 190000,
+        billingDay: 6,
+        clock: gfClock,
+      ))!;
+
+      expect(b.cycleNewCents, 40000);
+      expect(b.remainingCents, 150000);
+      expect(b.repaidSinceCents, 0);
+    });
+
+    test('FR-3 账单日之后还款(广发 12-08)', () async {
+      await seedCard('gf', balanceCents: 140000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 11, 20), credit: 150000);
+      await seedEntry('on-bill', 'gf', DateTime(2026, 12, 6), credit: 50000);
+      await seedEntry('after', 'gf', DateTime(2026, 12, 7), credit: 100000);
+      await seedEntry('repay', 'gf', DateTime(2026, 12, 8), debit: 160000);
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 140000,
+        billingDay: 6,
+        clock: gfClock,
+      ))!;
+
+      expect(b.cycleNewCents, 100000);
+      expect(b.statementCents, 200000);
+      expect(b.repaidSinceCents, 160000);
+      expect(b.remainingCents, 40000);
+    });
+
+    test('FR-3 账单日当天还款算上期已还(广发 12-08)', () async {
+      await seedCard('gf', balanceCents: 120000, billingDay: 6);
+      await seedEntry('pre', 'gf', DateTime(2026, 11, 20), credit: 50000);
+      await seedEntry('repay', 'gf', DateTime(2026, 12, 6), debit: 80000);
+      await seedEntry('on-bill', 'gf', DateTime(2026, 12, 6), credit: 50000);
+      await seedEntry('after', 'gf', DateTime(2026, 12, 7), credit: 100000);
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 120000,
+        billingDay: 6,
+        clock: gfClock,
+      ))!;
+
+      expect(b.cycleNewCents, 100000);
+      expect(b.statementCents, 100000);
+      expect(b.repaidSinceCents, 80000);
+      expect(b.remainingCents, 20000);
+    });
+
+    test('FR-3 应还不会是负数(广发 12-08)', () async {
+      await seedCard('gf', balanceCents: 10000, billingDay: 6);
+      await seedEntry('after', 'gf', DateTime(2026, 12, 7), credit: 30000);
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 10000,
+        billingDay: 6,
+        clock: gfClock,
+      ))!;
+
+      expect(b.cycleNewCents, 30000);
+      expect(b.remainingCents, 0);
+    });
+
+    test('RF-2 账单日当天带时分秒的消费退款还款按日历日归属', () async {
+      await seedCard('gf', balanceCents: 200000, billingDay: 6);
+      await seedEntry('on-d-spend', 'gf', DateTime(2026, 12, 6, 23, 59, 59),
+          credit: 50000);
+      await seedEntry('on-d-refund', 'gf', DateTime(2026, 12, 6, 18, 30),
+          debit: 10000, description: '商户退款');
+      await seedEntry('on-d-repay', 'gf', DateTime(2026, 12, 6, 22),
+          debit: 30000, description: '信用卡还款');
+      await seedEntry('next-spend', 'gf', DateTime(2026, 12, 7, 0, 0, 1),
+          credit: 40000);
+
+      final b = (await CreditCardStatementDue.breakdown(
+        db: database,
+        accountId: 'gf',
+        accountType: 2,
+        currentBalanceCents: 200000,
+        billingDay: 6,
+        clock: () => DateTime(2026, 12, 8, 21),
+      ))!;
+
+      expect(b.billingDate, DateTime(2026, 12, 6));
+      expect(b.cycleNewCents, 40000);
+      expect(b.repaidSinceCents, 30000);
+      expect(b.remainingCents, 160000);
+      expect(b.statementCents, 190000);
+    });
+
+    test('RF-3 越界账单日(0/32)安全降级返回 null', () async {
+      await seedCard('gf', balanceCents: 500000, billingDay: 6);
+      for (final badDay in [0, -1, 32]) {
+        final b = await CreditCardStatementDue.breakdown(
+          db: database,
+          accountId: 'gf',
+          accountType: 2,
+          currentBalanceCents: 500000,
+          billingDay: badDay,
+          clock: gfClock,
+        );
+        final due = await CreditCardStatementDue.compute(
+          db: database,
+          accountId: 'gf',
+          accountType: 2,
+          currentBalanceCents: 500000,
+          billingDay: badDay,
+          clock: gfClock,
+        );
+        expect(b, isNull, reason: 'billingDay=$badDay breakdown 须返回 null');
+        expect(due, 500000, reason: 'billingDay=$badDay compute 须回退当前欠款');
+      }
     });
   });
 

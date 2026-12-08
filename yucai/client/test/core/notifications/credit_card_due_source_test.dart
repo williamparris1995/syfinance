@@ -248,4 +248,26 @@ void main() {
     // overdue 候选金额与 advance 候选同一口径 = 应还 420000。
     expect(overdue.single.totalCents, 420000);
   });
+
+  test('F80/FR-2 账单日当天消费进应还,触发还款提醒', () async {
+    // 广发卡:账单日 6、还款日 26,时钟 2026-12-23(在 3 天提前窗口内)。
+    // 欠款 300000 = 11-20 消费 150000 + 12-06 消费 50000 + 12-07 消费 100000;
+    // 银行口径下 12-06 归 12-06 账单 → 应还 200000,触发提醒。
+    DateTime clock() => DateTime(2026, 12, 23, 10);
+    await seedAccount('gf',
+        category: 2, repaymentDay: 26, billingDay: 6, balance: 300000);
+    await seedSpend('s-pre', 'gf', DateTime(2026, 11, 20), cents: 150000);
+    await seedSpend('s-bill', 'gf', DateTime(2026, 12, 6), cents: 50000);
+    await seedSpend('s-after', 'gf', DateTime(2026, 12, 7), cents: 100000);
+    // 对照卡(NFR-3):欠款全部来自账单日之后消费 → 应还 0 不产候选。
+    await seedAccount('unbilled-only',
+        category: 2, repaymentDay: 26, billingDay: 6, balance: 100000);
+    await seedSpend('u-after', 'unbilled-only', DateTime(2026, 12, 7),
+        cents: 100000);
+
+    final out = await CreditCardDueSource(database, clock: clock)
+        .unpaidDueCandidates();
+    expect(out.map((e) => e.debtName), ['gf']);
+    expect(out.single.totalCents, 200000);
+  });
 }
