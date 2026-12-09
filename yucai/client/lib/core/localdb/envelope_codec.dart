@@ -121,6 +121,8 @@ Map<String, dynamic> debtRowToEnvelope(
       // 卡贷(F48):账单日锚点 + 每期固定手续费(旧 envelope 缺键 → 0 旧行为)。
       'BillingDay': d.billingDay,
       'FlatFeeCents': d.flatFeeCents,
+      // F76 计息规则(0 按期 / 1 按日计息):本机备份往返带上;导入时缺键不覆盖。
+      'InterestRule': d.interestRule,
       'InterestWaivedCents': d.interestWaivedCents,
       'StartDate': envelopeTimestamp(d.startDate),
       'DueDate': envelopeTimestamp(d.dueDate),

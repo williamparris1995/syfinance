@@ -147,7 +147,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 16;
+  int get schemaVersion => 17;
 
   /// 幂等加列:先查 PRAGMA table_info,列已存在则跳过。
   /// 背景:库文件可能被不同版本的 App 触碰(安装版/调试版/手工恢复备份),
@@ -301,6 +301,11 @@ class AppDatabase extends _$AppDatabase {
           if (from < 16) {
             await m.createTable(agentAudits);
             await _createIndexIfAbsent(agentAuditCreatedMillisIdx);
+          }
+          // v16→v17(F76 按日计息规则):Debts 加 interest_rule(0 = 按期,
+          // NOT NULL DEFAULT 0,存量行 = 按期,行为零变化)。仅加列,无损。
+          if (from < 17) {
+            await _addColumnIfAbsent(debts, debts.interestRule);
           }
         },
         // SQLite ships with foreign keys off; cascade deletes (design LLD)

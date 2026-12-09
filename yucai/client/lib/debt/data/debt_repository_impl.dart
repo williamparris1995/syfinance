@@ -12,6 +12,7 @@ import 'package:yucai_client/debt/data/debt_local_ds.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
 import 'package:yucai_client/debt/data/debt_remote_ds.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 
@@ -110,6 +111,9 @@ class DebtRepositoryImpl implements DebtRepository {
     // proto CreateDebtRequest 无对应字段(照 billingDay/flatFeeCents 先例),
     // bound 在线创建卡贷沿用 guest-local v1 已知限制(退化为次月锚定)。
     bool firstPeriodFromDisbursement = false,
+    // F76 计息规则(本地私有列):仅透传本地 DS;remote 不透传 —— proto
+    // CreateDebtRequest 无对应字段,bound 在线创建按「按期」排期。
+    InterestRule interestRule = InterestRule.period,
   }) =>
       _routedWrite(MirrorModule.debt,
           // 卡贷 billingDay/flatFeeCents 不透传 remote:proto CreateDebtRequest
@@ -169,6 +173,7 @@ class DebtRepositoryImpl implements DebtRepository {
             countsTowardCardLimit: countsTowardCardLimit,
             restructureOnly: restructureOnly,
             firstPeriodFromDisbursement: firstPeriodFromDisbursement,
+            interestRule: interestRule,
           ));
 
   @override
@@ -203,6 +208,9 @@ class DebtRepositoryImpl implements DebtRepository {
     // F50 债级开关(本地私有列):仅透传本地 DS;remote 不透传 —— bound
     // 在线编辑经 RPC 改不到该列,镜像重建 keep-existing 保留本地值。
     bool countsTowardCardLimit = true,
+    // F76 计息规则(本地私有列):仅透传本地 DS;remote 不透传 —— bound
+    // 在线编辑经 RPC 改不到该列,镜像重建 keep-existing 保留本地值。
+    InterestRule? interestRule,
   }) =>
       _routedWrite(MirrorModule.debt,
           () => _remote.update(
@@ -250,6 +258,7 @@ class DebtRepositoryImpl implements DebtRepository {
             totalPrincipalCents: totalPrincipalCents,
             billingDay: billingDay,
             countsTowardCardLimit: countsTowardCardLimit,
+            interestRule: interestRule,
           ));
 
   @override

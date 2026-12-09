@@ -26,7 +26,9 @@ import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/debt/data/contract_attachment_store.dart';
+import 'package:yucai_client/debt/domain/amortization_schedule.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repayment_day.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
@@ -34,6 +36,7 @@ import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_state.dart';
 import 'package:yucai_client/debt/presentation/widgets/debt_guarantor_contract_fields.dart';
 import 'package:yucai_client/debt/presentation/widgets/filtered_account_picker.dart';
+import 'package:yucai_client/debt/presentation/widgets/interest_rule_field.dart';
 import 'package:yucai_client/debt/presentation/widgets/product_scenario_picker.dart';
 import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
@@ -144,6 +147,9 @@ class _DebtFormPageState extends State<DebtFormPage> {
   // F75 独立还款日(每月 1-31 日;留空 = 跟起始日同一天)。编辑时从实体回显;
   // 表单内部的周期规则始终不带固定日(见 initState)。
   final _repaymentDayCtrl = TextEditingController();
+  // F76 计息规则:按期(默认)/ 按日计息。编辑时从实体回显;只在适用的周期与分类
+  // 下生效(见 _interestRuleApplies),不适用时预览与保存都按期。
+  InterestRule _interestRule = InterestRule.period;
 
   List<Account> _accounts = const [];
   // 借入到账账户(资产侧,可选):选择后创建时自动双记现金入账。
@@ -206,6 +212,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
           .replaceFirst(RegExp(r'0+$'), '')
           .replaceFirst(RegExp(r'\.$'), '');
       _amortization = e.amortization;
+      // F76 计息规则:库里存的是什么就回显什么(不适用的周期下显示成按期)。
+      _interestRule = e.interestRule;
       _startDate = e.startDate;
       _dueDate = e.dueDate;
       // F75 独立还款日:规则里不带固定日,还款日单独回显到输入框;卡贷的固定日
@@ -398,12 +406,21 @@ class _DebtFormPageState extends State<DebtFormPage> {
       ? (parseRepaymentDay(_repaymentDayCtrl.text) ?? 0)
       : 0;
 
-  /// 登录账号且在线时保存走服务端,服务端不认识还款日 → 输入框灰显并写明原因。
-  /// 没注册会话模式判定器时(测试环境)按可编辑处理。
-  bool get _repaymentDayLocked =>
+  /// 登录账号且在线时保存走服务端,服务端不认识还款日与计息规则 → 输入框灰显、
+  /// 选择卡不可点,并写明原因。没注册会话模式判定器时(测试环境)按可编辑处理。
+  bool get _localFieldLocked =>
       GetIt.instance.isRegistered<SessionModeTracker>() &&
       GetIt.instance<SessionModeTracker>().resolveDataRoute() ==
           DataRoute.boundRemote;
+
+  /// F76 计息规则:这笔债务能否指定计息规则(周期是每月按日期、不是信用卡分期、
+  /// 不是卡贷)。
+  bool get _interestRuleApplies =>
+      interestRuleApplies(subtype: _subtypeKey, rule: _rule);
+
+  /// 生效的计息规则:适用时取选中的值,否则按期。预览与提交参数都用它。
+  InterestRule get _effectiveInterestRule =>
+      _interestRuleApplies ? _interestRule : InterestRule.period;
 
   /// 卡贷生效规则:月度按日,锚放款日(起始日日号);其余路径沿用 [_rule] 并带上
   /// 生效的还款日(F75)。
@@ -725,144 +742,92 @@ class _DebtFormPageState extends State<DebtFormPage> {
       );
     }
     final rate = annualRate / 100;
-    // 期利率 = 年利率 × 周期年化长度(月度单间隔 = rate/12,与旧口径一致)。
-    final r = rate * periodYears(_effectiveRule);
-    final waiver = _waiverCents();
     final monthly = _effectiveRule.cycle == RecurrenceCycle.monthly;
+    // F76:逐期金额来自领域层的共用计算(与保存后的期表同一个来源),单位是分;
+    // 新建表单没有已还期次。减免只减利息、不动本金:先取各期利息,再逐期扣减。
+    final rows = amortizationRows(
+      method: _amortization,
+      dates: dates,
+      principalCents: (p * 100).round(),
+      annualRate: rate,
+      rule: _effectiveRule,
+      interestRule: _effectiveInterestRule,
+      startDate: _startDate!,
+      lastPaidDate: null,
+    );
+    final rawInterests = [for (final r in rows) r.interestCents];
+    final interests = waiveInterest(rawInterests, _waiverCents());
+    final totalInterest = interests.fold(0, (a, b) => a + b);
+    double yuan(int cents) => cents / 100.0;
+    final totalPayment = p + yuan(totalInterest);
+    // 前 5 行;[interestOf] 决定行里显示减免前还是减免后的利息。
+    List<AmortizationPreviewRow> previewRows(List<int> interestOf) => [
+          for (var i = 0; i < (n < 5 ? n : 5); i++)
+            AmortizationPreviewRow(
+              index: i + 1,
+              date: dates[i],
+              principal: yuan(rows[i].principalCents),
+              interest: yuan(interestOf[i]),
+            ),
+        ];
 
     switch (_amortization) {
       case AmortizationMethod.equalPrincipalInterest:
-        final pow = _pow(1 + r, n);
-        final per = r > 0 ? p * r * pow / (pow - 1) : p / n;
-        // 全序列利息 → 减免 → 行渲染/合计。
-        final interests = <double>[];
-        var bal = p;
-        for (var i = 0; i < n; i++) {
-          interests.add(bal * r);
-          bal -= (per - interests[i]);
-        }
-        _applyWaiver(interests, waiver.toDouble());
-        final rows = <AmortizationPreviewRow>[
-          for (var i = 0; i < (n < 5 ? n : 5); i++)
-            AmortizationPreviewRow(
-              index: i + 1,
-              date: dates[i],
-              principal: per - interests[i],
-              interest: interests[i],
-            ),
-        ];
-        final totalInterestAll = interests.fold(0.0, (a, b) => a + b);
+        // 标题是减免前的每期还款额;行里利息是减免后的,本金是算出来的本金
+        // (与保存后的期表同一做法:减免只减利息)。
+        final per = rows.first.principalCents + rawInterests.first;
         return AmortizationPreviewData(
           label: monthly ? '月供' : '每期还款',
-          headlineAmount: per,
-          rows: rows,
+          headlineAmount: yuan(per),
+          rows: previewRows(interests),
           n: n,
-          totalInterest: totalInterestAll,
-          totalPayment: p + totalInterestAll,
+          totalInterest: yuan(totalInterest),
+          totalPayment: totalPayment,
           annualRate: annualRate,
         );
       case AmortizationMethod.equalPrincipal:
-        final perPrincipal = p / n;
-        final interests = <double>[];
-        var b = p;
-        for (var i = 0; i < n; i++) {
-          interests.add(b * r);
-          b -= perPrincipal;
-        }
-        _applyWaiver(interests, waiver.toDouble());
-        final rows = <AmortizationPreviewRow>[
-          for (var i = 0; i < (n < 5 ? n : 5); i++)
-            AmortizationPreviewRow(
-              index: i + 1,
-              date: dates[i],
-              principal: perPrincipal,
-              interest: interests[i],
-            ),
-        ];
-        final totalInterest = interests.fold(0.0, (a, b) => a + b);
-        final first = perPrincipal + interests.first;
+        final first = rows.first.principalCents + interests.first;
         return AmortizationPreviewData(
           label: monthly ? '首月供' : '首期还款',
-          headlineAmount: first,
-          rows: rows,
+          headlineAmount: yuan(first),
+          rows: previewRows(interests),
           n: n,
-          totalInterest: totalInterest,
-          totalPayment: p + totalInterest,
+          totalInterest: yuan(totalInterest),
+          totalPayment: totalPayment,
           annualRate: annualRate,
         );
       case AmortizationMethod.interestFirst:
-        // 先息后本:每期利息 = 全本金 × 期利率;末期还本。
-        final perInterest = p * r;
-        final interestsIf = [for (var i = 0; i < n; i++) perInterest];
-        _applyWaiver(interestsIf, waiver / 100);
-        final rowsIf = <AmortizationPreviewRow>[
-          for (var i = 0; i < (n < 5 ? n : 5); i++)
-            AmortizationPreviewRow(
-              index: i + 1,
-              date: dates[i],
-              principal: i == n - 1 ? p : 0,
-              interest: interestsIf[i],
-            ),
-        ];
-        final totalInterestIf = interestsIf.fold(0.0, (a, b) => a + b);
+        // 先息后本:标题是减免前的每期利息;末期一次还本。
         return AmortizationPreviewData(
           label: '每期利息',
-          headlineAmount: perInterest,
-          rows: rowsIf,
+          headlineAmount: yuan(rawInterests.first),
+          rows: previewRows(interests),
           n: n,
-          totalInterest: totalInterestIf,
-          totalPayment: p + totalInterestIf,
+          totalInterest: yuan(totalInterest),
+          totalPayment: totalPayment,
           annualRate: annualRate,
         );
       case AmortizationMethod.lumpSum:
-        // 月度沿用旧 months/12;其余周期按实际天数 /365(镜像 server)。
-        final last = dates.last;
-        double years;
-        if (monthly) {
-          years = monthsBetween(_startDate!, last) / 12.0;
-        } else {
-          years = last.difference(_startDate!).inDays / 365;
-          if (years <= 0) years = periodYears(_rule) * n;
-        }
-        final interest = (p * rate * years - waiver / 100).clamp(0.0, double.maxFinite);
-        final rows = <AmortizationPreviewRow>[
-          AmortizationPreviewRow(
-            index: 1,
-            date: last,
-            principal: p,
-            interest: interest,
-            isDue: true,
-          ),
-        ];
+        // 一次性还本付息只有一行,落在末个日期上。
+        final interest = interests.single;
         return AmortizationPreviewData(
           label: '到期总额',
-          headlineAmount: p + interest,
-          rows: rows,
+          headlineAmount: p + yuan(interest),
+          rows: [
+            AmortizationPreviewRow(
+              index: 1,
+              date: dates.last,
+              principal: p,
+              interest: yuan(interest),
+              isDue: true,
+            ),
+          ],
           n: n,
-          totalInterest: interest,
-          totalPayment: p + interest,
+          totalInterest: yuan(interest),
+          totalPayment: p + yuan(interest),
           annualRate: annualRate,
         );
     }
-  }
-
-  /// 一次性减免 → 最早几期依次扣减(元序列;镜像 server earliest-first)。
-  void _applyWaiver(List<double> interests, double waiver) {
-    if (waiver <= 0) return;
-    var left = waiver;
-    for (var i = 0; i < interests.length && left > 0; i++) {
-      final take = interests[i] > left ? left : interests[i];
-      interests[i] -= take;
-      left -= take;
-    }
-  }
-
-  double _pow(double base, int exp) {
-    var r = 1.0;
-    for (var i = 0; i < exp; i++) {
-      r *= base;
-    }
-    return r;
   }
 
   // ===================== 提交 =====================
@@ -1007,6 +972,11 @@ class _DebtFormPageState extends State<DebtFormPage> {
         billingDay: _isCardLoan
             ? (e.subtype == DebtSubtypes.cardLoan ? null : 0)
             : _effectiveBillingDay,
+        // F76 计息规则照还款日的「原来的分类 → 现在的分类」定:卡贷 → 卡贷不传
+        // (不动这一列);普通债务改成卡贷传按期;其余传生效值。
+        interestRule: _isCardLoan
+            ? (e.subtype == DebtSubtypes.cardLoan ? null : InterestRule.period)
+            : _effectiveInterestRule,
         // F50 债级开关随保存写入(编辑回填值或切换后的新值)。
         countsTowardCardLimit: _countsTowardCardLimit,
       )));
@@ -1114,6 +1084,8 @@ class _DebtFormPageState extends State<DebtFormPage> {
         countsTowardCardLimit: _countsTowardCardLimit,
         // F57 首期锚点随创建透传(默认 false = 放款次月;独立模式恒 false)。
         firstPeriodFromDisbursement: _firstPeriodFromDisbursement,
+        // F76 计息规则:卡贷与不适用的周期下,生效值恒为按期。
+        interestRule: _effectiveInterestRule,
       )));
     }
   }
@@ -1650,7 +1622,7 @@ class _DebtFormPageState extends State<DebtFormPage> {
   /// F75 还款日输入:标签「还款日」,右侧后缀「日」,下方提示随状态变化;登录在线
   /// 时输入框灰显(原因句保持正常亮度,读得清)。
   Widget _repaymentDayField() {
-    final locked = _repaymentDayLocked;
+    final locked = _localFieldLocked;
     final hint = locked
         ? kRepaymentDayOnlineNote
         : repaymentDayHint(
@@ -1667,6 +1639,41 @@ class _DebtFormPageState extends State<DebtFormPage> {
       label: '还款日',
       hint: hint.isEmpty ? null : hint,
       child: locked ? Opacity(opacity: 0.55, child: input) : input,
+    );
+  }
+
+  /// F76 计息规则选择:两张单选卡。周期不是「每月按日期」时不适用 —— 两张卡
+  /// 灰显、按「按期」显示选中、写明原因;登录在线时同样灰显并写明原因,但显示
+  /// 已有的值。原因句保持正常亮度,读得清。卡贷与信用卡分期由调用处不渲染。
+  Widget _interestRuleField() {
+    final applies = _interestRuleApplies;
+    final locked = _localFieldLocked;
+    final editable = applies && !locked;
+    final cards = _ResponsiveRadioRow(
+      children: [
+        for (final o in kInterestRuleOptions)
+          _RadioCard(
+            key: ValueKey('interestRule-${o.rule.name}'),
+            icon: o.icon,
+            label: o.label,
+            desc: o.desc,
+            selected: (applies ? _interestRule : InterestRule.period) == o.rule,
+            onTap: !editable
+                ? null
+                : () {
+                    _markDirty(); // F59 FR-5
+                    setState(() => _interestRule = o.rule);
+                  },
+          ),
+      ],
+    );
+    return _ODField(
+      label: '计息规则',
+      required: true,
+      hint: !applies
+          ? kInterestRuleNotApplyNote
+          : (locked ? kInterestRuleOnlineNote : null),
+      child: editable ? cards : Opacity(opacity: 0.55, child: cards),
     );
   }
 
@@ -1866,7 +1873,11 @@ class _DebtFormPageState extends State<DebtFormPage> {
         _ODField(
           label: '年利率',
           required: true,
-          hint: '亲友无息借款可填 0',
+          // F76:按日计息生效时,提示换成日息。
+          hint: interestRateHint(
+              daily: _effectiveInterestRule == InterestRule.daily,
+              rateText: _rateCtrl.text,
+              fallbackHint: '亲友无息借款可填 0'),
           child: TextFormField(
             key: const ValueKey('rateField'),
             controller: _rateCtrl,
@@ -1879,6 +1890,9 @@ class _DebtFormPageState extends State<DebtFormPage> {
             validator: (v) => _required(v, '年利率'),
           ),
         ),
+        // F76 计息规则:年利率之后、摊还方法之前。信用卡消费分期不适用,不渲染;
+        // 周期不适用时渲染成灰显并写明原因(见 _interestRuleField)。
+        if (!_isCreditCard) _interestRuleField(),
         _ODField(
           label: '摊还方法',
           required: true,
@@ -2248,9 +2262,10 @@ class _StepIndicator extends StatelessWidget {
   }
 }
 
-/// 单选卡(摊还方法/出账方式/首期锚点)。对齐 OD .radio:32px icon tile(选中金实心)
+/// 单选卡(摊还方法/出账方式/首期锚点/计息规则)。对齐 OD .radio:32px icon tile(选中金实心)
 /// + label + 可选 desc。复用 TypeTabs 金选中态视觉。
-/// [onTap] == null → 禁用态视觉(当前无调用方传 null,保留通用禁用样式)。
+/// [onTap] == null → 禁用态视觉(F76 计息规则在周期不适用或登录在线时传 null,
+/// 调用处再套一层半透明)。
 class _RadioCard extends StatelessWidget {
   const _RadioCard({
     super.key,

@@ -106,6 +106,8 @@ class DebtBloc extends Bloc<DebtEvent, DebtState> {
         countsTowardCardLimit: p.countsTowardCardLimit,
         // F57 首期锚点随创建透传(默认 false = 放款次月,现状不变)。
         firstPeriodFromDisbursement: p.firstPeriodFromDisbursement,
+        // F76 计息规则随创建透传(默认按期,现状不变)。
+        interestRule: p.interestRule,
       );
     result.fold(
       (failure) => emit(DebtError(failure.displayMessage, last: _last)),
@@ -144,8 +146,10 @@ class DebtBloc extends Bloc<DebtEvent, DebtState> {
       interestWaivedCents: p.interestWaivedCents,
       // F75 还款日随编辑透传(表单按分类决定传不传;空 = 不修改)。
       billingDay: p.billingDay,
-      // F50 债级开关随编辑透传(表单回填原值或切换后的新值)。
-      countsTowardCardLimit: p.countsTowardCardLimit,
+        // F50 债级开关随编辑透传(表单回填原值或切换后的新值)。
+        countsTowardCardLimit: p.countsTowardCardLimit,
+        // F76 计息规则随编辑透传(表单按分类决定传不传;空 = 不修改)。
+        interestRule: p.interestRule,
     );
     result.fold(
       (failure) => emit(DebtError(failure.displayMessage, last: _last)),

@@ -2,6 +2,7 @@ import 'package:dartz/dartz.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 
 abstract class DebtRepository {
@@ -47,6 +48,9 @@ abstract class DebtRepository {
     // local DS 消费(物化进期表日期,不持久化,零 drift 列/零 proto;remote
     // 不透传,见 DebtRepositoryImpl 注)。
     bool firstPeriodFromDisbursement = false,
+    // F76 计息规则:按期(默认)/ 按日计息。本地私有列,remote 不透传(见
+    // DebtRepositoryImpl 注)。
+    InterestRule interestRule = InterestRule.period,
   });
   Future<Either<Failure, Debt>> update({
     required String id,
@@ -75,6 +79,8 @@ abstract class DebtRepository {
     // F50 债级开关:编辑保存写入(默认 true;表单加载已回填既有值,非
     // 卡贷路径恒原值)。本地私有列,remote 不透传。
     bool countsTowardCardLimit = true,
+    // F76 计息规则:空 = 不修改;非空 = 写入。本地私有列,remote 不透传。
+    InterestRule? interestRule,
   });
   Future<Either<Failure, void>> delete(String id);
 

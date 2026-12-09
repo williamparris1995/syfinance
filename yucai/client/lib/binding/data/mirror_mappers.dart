@@ -8,6 +8,7 @@ import 'package:yucai_client/core/localdb/app_database.dart' as db;
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/budget/domain/entities/budget_entity.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/goal/domain/entities/goal_entity.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
@@ -91,17 +92,19 @@ db.TransactionEntriesCompanion mirrorEntryToRow(
 
 /// 债务实体 → drift 行(mirror 重建用)。
 ///
-/// 三个**本地私有列**,不在 proto 契约:[countsTowardCardLimit](F50 债级开关)、
+/// 四个**本地私有列**,不在 proto 契约:[countsTowardCardLimit](F50 债级开关)、
 /// [billingDay](F75 还款日;卡贷这一列是账单日)、[flatFeeCents](F48 卡贷固定
-/// 手续费)。proto 重建的实体只带缺省值(true / 0 / 0),直接落库会覆写本地用户
-/// 已置的值。调用方(BoundMirror._refreshDebts)须把重建前快照的本地现值显式
-/// 透传进来(keep-existing);本地不存在的服务端新行透传列缺省(true / 0 / 0)。
+/// 手续费)、[interestRule](F76 计息规则)。proto 重建的实体只带缺省值(true /
+/// 0 / 0 / 按期),直接落库会覆写本地用户已置的值。调用方
+/// (BoundMirror._refreshDebts)须把重建前快照的本地现值显式透传进来
+/// (keep-existing);本地不存在的服务端新行透传列缺省(true / 0 / 0 / 0)。
 /// 这些字段 proto 化后相应参数与快照逻辑一并移除。
 db.DebtsCompanion mirrorDebtToRow(
   Debt d, {
   bool? countsTowardCardLimit,
   int? billingDay,
   int? flatFeeCents,
+  InterestRule? interestRule,
 }) =>
     db.DebtsCompanion.insert(
       id: d.id,
@@ -133,6 +136,10 @@ db.DebtsCompanion mirrorDebtToRow(
       billingDay: Value(billingDay ?? d.billingDay),
       // 实体上没有固定手续费这一项;不传就是列缺省 0。
       flatFeeCents: Value(flatFeeCents ?? 0),
+      // F76:本机没有的行不传(不设这一列 = 列缺省 0,按期)。
+      interestRule: interestRule == null
+          ? const Value<int>.absent()
+          : Value(interestRule.code),
     );
 
 db.PaymentScheduleEntriesCompanion mirrorScheduleToRow(

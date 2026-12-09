@@ -23,13 +23,16 @@ import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/debt/data/contract_attachment_store.dart';
+import 'package:yucai_client/debt/domain/amortization_schedule.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repayment_day.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_state.dart';
 import 'package:yucai_client/debt/presentation/widgets/debt_guarantor_contract_fields.dart';
+import 'package:yucai_client/debt/presentation/widgets/interest_rule_field.dart';
 import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
 
@@ -121,6 +124,9 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
   // F75 独立还款日(每月 1-31 日;留空 = 跟借出日同一天)。编辑时从实体回显;
   // 表单内部的周期规则始终不带固定日(见 initState)。
   final _repaymentDayCtrl = TextEditingController();
+  // F76 计息规则:按期(默认)/ 按日计息。编辑时从实体回显;只在适用的周期下生效
+  // (见 _interestRuleApplies),不适用时预览与保存都按期。
+  InterestRule _interestRule = InterestRule.period;
 
   /// 应收账户候选（AccountRepository.list filter category == otherAsset）。
   List<Account> _accounts = const [];
@@ -181,6 +187,8 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
             .replaceFirst(RegExp(r'0+$'), '')
             .replaceFirst(RegExp(r'\.$'), '');
       _amortization = e.amortization;
+      // F76 计息规则:库里存的是什么就回显什么(不适用的周期下显示成按期)。
+      _interestRule = e.interestRule;
       _startDate = e.startDate;
       _dueDate = e.dueDate;
       // F75 独立还款日:规则里不带固定日,还款日单独回显到输入框(借出款没有
@@ -308,12 +316,21 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
       ? (parseRepaymentDay(_repaymentDayCtrl.text) ?? 0)
       : 0;
 
-  /// 登录账号且在线时保存走服务端,服务端不认识还款日 → 输入框灰显并写明原因。
-  /// 没注册会话模式判定器时(测试环境)按可编辑处理。
-  bool get _repaymentDayLocked =>
+  /// 登录账号且在线时保存走服务端,服务端不认识还款日与计息规则 → 输入框灰显、
+  /// 选择卡不可点,并写明原因。没注册会话模式判定器时(测试环境)按可编辑处理。
+  bool get _localFieldLocked =>
       GetIt.instance.isRegistered<SessionModeTracker>() &&
       GetIt.instance<SessionModeTracker>().resolveDataRoute() ==
           DataRoute.boundRemote;
+
+  /// F76 计息规则:这笔借出款能否指定计息规则(周期是每月按日期;借出款的分类
+  /// 不会是卡贷或信用卡分期)。判断与借款表单同一个函数。
+  bool get _interestRuleApplies =>
+      interestRuleApplies(subtype: _subtypeKey, rule: _rule);
+
+  /// 生效的计息规则:适用时取选中的值,否则按期。预览与提交参数都用它。
+  InterestRule get _effectiveInterestRule =>
+      _interestRuleApplies ? _interestRule : InterestRule.period;
 
   /// 表单规则带上生效的还款日(F75):预览、周期入口文字、提交参数都用它。
   RecurrenceRule get _effectiveRule =>
@@ -355,127 +372,85 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
     if (dates.isEmpty) return null;
     final n = dates.length;
     final rate = annualRate / 100;
-    // 期利率 = 年利率 × 周期年化长度(月度单间隔 = rate/12,与旧口径一致)。
-    final r = rate * periodYears(_rule);
-
-    switch (_amortization) {
-      case AmortizationMethod.equalPrincipalInterest:
-        final pow = _pow(1 + r, n);
-        final per = r > 0 ? p * r * pow / (pow - 1) : p / n;
-        final rows = <AmortizationPreviewRow>[];
-        var bal = p;
-        for (var i = 1; i <= (n < 5 ? n : 5); i++) {
-          final interest = bal * r;
-          final principal = per - interest;
-          bal -= principal;
-          rows.add(AmortizationPreviewRow(
-            index: i,
-            date: dates[i - 1],
-            principal: principal,
-            interest: interest,
-          ));
-        }
-        final totalInterestAll = per * n - p;
-        return AmortizationPreviewData(
-          label: '每期收款',
-          headlineAmount: per,
-          rows: rows,
-          n: n,
-          totalInterest: totalInterestAll,
-          totalPayment: p + totalInterestAll,
-          annualRate: annualRate,
-        );
-      case AmortizationMethod.equalPrincipal:
-        final perPrincipal = p / n;
-        final rows = <AmortizationPreviewRow>[];
-        var bal = p;
-        for (var i = 1; i <= (n < 5 ? n : 5); i++) {
-          final interest = bal * r;
-          bal -= perPrincipal;
-          rows.add(AmortizationPreviewRow(
-            index: i,
-            date: dates[i - 1],
-            principal: perPrincipal,
-            interest: interest,
-          ));
-        }
-        var b = p;
-        var totalInterest = 0.0;
-        for (var i = 0; i < n; i++) {
-          totalInterest += b * r;
-          b -= perPrincipal;
-        }
-        final first = perPrincipal + p * r;
-        return AmortizationPreviewData(
-          label: '首期收款',
-          headlineAmount: first,
-          rows: rows,
-          n: n,
-          totalInterest: totalInterest,
-          totalPayment: p + totalInterest,
-          annualRate: annualRate,
-        );
-      case AmortizationMethod.interestFirst:
-        // 先息后本:每期利息 = 全本金 × 期利率;末期还本。
-        final perInterest = p * r;
-        final interestsIf = [for (var i = 0; i < n; i++) perInterest];
-        final rowsIf = <AmortizationPreviewRow>[
+    // F76:逐期金额来自领域层的共用计算(与保存后的期表同一个来源),单位是分;
+    // 新建表单没有已还期次,借出款没有利息减免。
+    final rows = amortizationRows(
+      method: _amortization,
+      dates: dates,
+      principalCents: (p * 100).round(),
+      annualRate: rate,
+      rule: _effectiveRule,
+      interestRule: _effectiveInterestRule,
+      startDate: _startDate!,
+      lastPaidDate: null,
+    );
+    double yuan(int cents) => cents / 100.0;
+    final totalInterest = rows.fold(0, (a, r) => a + r.interestCents);
+    final totalPayment = p + yuan(totalInterest);
+    final firstPayment = yuan(rows.first.principalCents + rows.first.interestCents);
+    // 前 5 行。一次性还本付息只有一行,不走这里(按分支调用)。
+    List<AmortizationPreviewRow> previewRows() => [
           for (var i = 0; i < (n < 5 ? n : 5); i++)
             AmortizationPreviewRow(
               index: i + 1,
               date: dates[i],
-              principal: i == n - 1 ? p : 0,
-              interest: interestsIf[i],
+              principal: yuan(rows[i].principalCents),
+              interest: yuan(rows[i].interestCents),
             ),
         ];
-        final totalInterestIf = interestsIf.fold(0.0, (a, b) => a + b);
+
+    switch (_amortization) {
+      case AmortizationMethod.equalPrincipalInterest:
+        return AmortizationPreviewData(
+          label: '每期收款',
+          headlineAmount: firstPayment,
+          rows: previewRows(),
+          n: n,
+          totalInterest: yuan(totalInterest),
+          totalPayment: totalPayment,
+          annualRate: annualRate,
+        );
+      case AmortizationMethod.equalPrincipal:
+        return AmortizationPreviewData(
+          label: '首期收款',
+          headlineAmount: firstPayment,
+          rows: previewRows(),
+          n: n,
+          totalInterest: yuan(totalInterest),
+          totalPayment: totalPayment,
+          annualRate: annualRate,
+        );
+      case AmortizationMethod.interestFirst:
+        // 先息后本:标题是每期利息;末期一次还本。
         return AmortizationPreviewData(
           label: '每期利息',
-          headlineAmount: perInterest,
-          rows: rowsIf,
+          headlineAmount: yuan(rows.first.interestCents),
+          rows: previewRows(),
           n: n,
-          totalInterest: totalInterestIf,
-          totalPayment: p + totalInterestIf,
+          totalInterest: yuan(totalInterest),
+          totalPayment: totalPayment,
           annualRate: annualRate,
         );
       case AmortizationMethod.lumpSum:
-        // 月度沿用旧 months/12;其余周期按实际天数 /365(镜像 server)。
-        final last = dates.last;
-        double years;
-        if (_rule.cycle == RecurrenceCycle.monthly) {
-          years = monthsBetween(_startDate!, last) / 12.0;
-        } else {
-          years = last.difference(_startDate!).inDays / 365;
-          if (years <= 0) years = periodYears(_rule) * n;
-        }
-        final interest = p * rate * years;
-        final rows = <AmortizationPreviewRow>[
-          AmortizationPreviewRow(
-            index: 1,
-            date: last,
-            principal: p,
-            interest: interest,
-            isDue: true,
-          ),
-        ];
+        // 一次性还本付息只有一行,落在末个日期上。
         return AmortizationPreviewData(
           label: '到期总额',
-          headlineAmount: p + interest,
-          rows: rows,
+          headlineAmount: p + yuan(totalInterest),
+          rows: [
+            AmortizationPreviewRow(
+              index: 1,
+              date: dates.last,
+              principal: p,
+              interest: yuan(totalInterest),
+              isDue: true,
+            ),
+          ],
           n: n,
-          totalInterest: interest,
-          totalPayment: p + interest,
+          totalInterest: yuan(totalInterest),
+          totalPayment: p + yuan(totalInterest),
           annualRate: annualRate,
         );
     }
-  }
-
-  double _pow(double base, int exp) {
-    var r = 1.0;
-    for (var i = 0; i < exp; i++) {
-      r *= base;
-    }
-    return r;
   }
 
   // ===================== 提交 =====================
@@ -541,6 +516,8 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
             nth: _rule.nth,
             // F75 还款日:新建和编辑都传生效值(不适用时为 0)。
             billingDay: _effectiveBillingDay,
+            // F76 计息规则:新建和编辑都传生效值(不适用时为按期)。
+            interestRule: _effectiveInterestRule,
           )));
     } else {
       // 创建模式：type 显式 borrowedOut（Task 6 的 CreateDebtParams.type）。
@@ -571,6 +548,8 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
             nth: _rule.nth,
             termPeriods: _byPeriods ? dates.length : 0,
             billingDay: _effectiveBillingDay,
+            // F76 计息规则:新建和编辑都传生效值(不适用时为按期)。
+            interestRule: _effectiveInterestRule,
           )));
     }
   }
@@ -1089,7 +1068,11 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
         _ODField(
           label: '年利率',
           required: true,
-          hint: '亲友无息借款可填 0',
+          // F76:按日计息生效时,提示换成日息。
+          hint: interestRateHint(
+              daily: _effectiveInterestRule == InterestRule.daily,
+              rateText: _rateCtrl.text,
+              fallbackHint: '亲友无息借款可填 0'),
           child: TextFormField(
             key: const ValueKey('rateField'),
             controller: _rateCtrl,
@@ -1103,6 +1086,8 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
           ),
         ),
       ]),
+      // F76 计息规则:「借出本金 / 年利率」那一行下面、摊还方法上面,单独一行。
+      _interestRuleField(),
       // 摊还方法(3 卡 + desc):OD .radio-row.c3。
       _ODField(
         label: '摊还方法',
@@ -1223,7 +1208,7 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
   /// F75 还款日输入(单独一行):标签「还款日」,右侧后缀「日」,下方提示随状态
   /// 变化;登录在线时输入框灰显(原因句保持正常亮度,读得清)。
   Widget _repaymentDayField() {
-    final locked = _repaymentDayLocked;
+    final locked = _localFieldLocked;
     final hint = locked
         ? kRepaymentDayOnlineNote
         : repaymentDayHint(
@@ -1240,6 +1225,41 @@ class _ReceivableFormPageState extends State<ReceivableFormPage> {
       label: '还款日',
       hint: hint.isEmpty ? null : hint,
       child: locked ? Opacity(opacity: 0.55, child: input) : input,
+    );
+  }
+
+  /// F76 计息规则选择:两张单选卡。周期不是「每月按日期」时不适用 —— 两张卡
+  /// 灰显、按「按期」显示选中、写明原因;登录在线时同样灰显并写明原因,但显示
+  /// 已有的值。原因句保持正常亮度,读得清。
+  Widget _interestRuleField() {
+    final applies = _interestRuleApplies;
+    final locked = _localFieldLocked;
+    final editable = applies && !locked;
+    final cards = _ResponsiveRadioRow(
+      children: [
+        for (final o in kInterestRuleOptions)
+          _RadioCard(
+            key: ValueKey('interestRule-${o.rule.name}'),
+            icon: o.icon,
+            label: o.label,
+            desc: o.desc,
+            selected: (applies ? _interestRule : InterestRule.period) == o.rule,
+            onTap: !editable
+                ? null
+                : () {
+                    _markDirty(); // F59 FR-5
+                    setState(() => _interestRule = o.rule);
+                  },
+          ),
+      ],
+    );
+    return _ODField(
+      label: '计息规则',
+      required: true,
+      hint: !applies
+          ? kInterestRuleNotApplyNote
+          : (locked ? kInterestRuleOnlineNote : null),
+      child: editable ? cards : Opacity(opacity: 0.55, child: cards),
     );
   }
 
@@ -1353,6 +1373,8 @@ class _StepIndicator extends StatelessWidget {
 /// 与旧 `_RadioChip` 的差异:加 32px icon tile(选中 gold 实心,未选 gold-soft
 /// 描边),可选 desc(摊还方法用),卡内纵向居中。类型 4 卡 desc == null(仅 icon +
 /// label),摊还 3 卡 desc 非空(等额本息「每期合计相同」等)。
+/// [onTap] 传空 = 禁用态视觉(F76 计息规则在周期不适用或登录在线时传空,调用处
+/// 再套一层半透明;与借款表单的单选卡同一约定)。
 class _RadioCard extends StatelessWidget {
   const _RadioCard({
     super.key,
@@ -1367,10 +1389,11 @@ class _RadioCard extends StatelessWidget {
   final String label;
   final String? desc;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final disabled = onTap == null;
     final cardBg = selected ? context.yucai.accentSoft : context.yucai.surface;
     final cardBorder = selected ? context.yucai.accent : context.yucai.border;
     // icon tile:选中金实心(白图标),未选 gold-soft 底 + gold-press 图标。
@@ -1378,7 +1401,9 @@ class _RadioCard extends StatelessWidget {
         selected ? context.yucai.accent : context.yucai.accentSoft;
     // F27 FR-1①:选中 icon tile 为 accent 面 → onAccent(暗=金底深墨)。
     final tileFg = selected ? context.yucai.onAccent : context.yucai.accentDeep;
-    final labelColor = selected ? context.yucai.accentDeep : context.yucai.fg;
+    final labelColor = disabled
+        ? context.yucai.muted.withValues(alpha: 0.7)
+        : (selected ? context.yucai.accentDeep : context.yucai.fg);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(11),

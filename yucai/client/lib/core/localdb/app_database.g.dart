@@ -4632,6 +4632,18 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _interestRuleMeta = const VerificationMeta(
+    'interestRule',
+  );
+  @override
+  late final GeneratedColumn<int> interestRule = GeneratedColumn<int>(
+    'interest_rule',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
   static const VerificationMeta _countsTowardCardLimitMeta =
       const VerificationMeta('countsTowardCardLimit');
   @override
@@ -4828,6 +4840,7 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
     nth,
     billingDay,
     flatFeeCents,
+    interestRule,
     countsTowardCardLimit,
     interestWaivedCents,
     startDate,
@@ -4951,6 +4964,15 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
         flatFeeCents.isAcceptableOrUnknown(
           data['flat_fee_cents']!,
           _flatFeeCentsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('interest_rule')) {
+      context.handle(
+        _interestRuleMeta,
+        interestRule.isAcceptableOrUnknown(
+          data['interest_rule']!,
+          _interestRuleMeta,
         ),
       );
     }
@@ -5148,6 +5170,10 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
         DriftSqlType.int,
         data['${effectivePrefix}flat_fee_cents'],
       )!,
+      interestRule: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}interest_rule'],
+      )!,
       countsTowardCardLimit: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}counts_toward_card_limit'],
@@ -5234,6 +5260,7 @@ class Debt extends DataClass implements Insertable<Debt> {
   final int nth;
   final int billingDay;
   final int flatFeeCents;
+  final int interestRule;
   final bool countsTowardCardLimit;
   final int interestWaivedCents;
   final DateTime startDate;
@@ -5265,6 +5292,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     required this.nth,
     required this.billingDay,
     required this.flatFeeCents,
+    required this.interestRule,
     required this.countsTowardCardLimit,
     required this.interestWaivedCents,
     required this.startDate,
@@ -5297,6 +5325,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     map['nth'] = Variable<int>(nth);
     map['billing_day'] = Variable<int>(billingDay);
     map['flat_fee_cents'] = Variable<int>(flatFeeCents);
+    map['interest_rule'] = Variable<int>(interestRule);
     map['counts_toward_card_limit'] = Variable<bool>(countsTowardCardLimit);
     map['interest_waived_cents'] = Variable<int>(interestWaivedCents);
     map['start_date'] = Variable<DateTime>(startDate);
@@ -5332,6 +5361,7 @@ class Debt extends DataClass implements Insertable<Debt> {
       nth: Value(nth),
       billingDay: Value(billingDay),
       flatFeeCents: Value(flatFeeCents),
+      interestRule: Value(interestRule),
       countsTowardCardLimit: Value(countsTowardCardLimit),
       interestWaivedCents: Value(interestWaivedCents),
       startDate: Value(startDate),
@@ -5371,6 +5401,7 @@ class Debt extends DataClass implements Insertable<Debt> {
       nth: serializer.fromJson<int>(json['nth']),
       billingDay: serializer.fromJson<int>(json['billingDay']),
       flatFeeCents: serializer.fromJson<int>(json['flatFeeCents']),
+      interestRule: serializer.fromJson<int>(json['interestRule']),
       countsTowardCardLimit: serializer.fromJson<bool>(
         json['countsTowardCardLimit'],
       ),
@@ -5413,6 +5444,7 @@ class Debt extends DataClass implements Insertable<Debt> {
       'nth': serializer.toJson<int>(nth),
       'billingDay': serializer.toJson<int>(billingDay),
       'flatFeeCents': serializer.toJson<int>(flatFeeCents),
+      'interestRule': serializer.toJson<int>(interestRule),
       'countsTowardCardLimit': serializer.toJson<bool>(countsTowardCardLimit),
       'interestWaivedCents': serializer.toJson<int>(interestWaivedCents),
       'startDate': serializer.toJson<DateTime>(startDate),
@@ -5445,6 +5477,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     int? nth,
     int? billingDay,
     int? flatFeeCents,
+    int? interestRule,
     bool? countsTowardCardLimit,
     int? interestWaivedCents,
     DateTime? startDate,
@@ -5474,6 +5507,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     nth: nth ?? this.nth,
     billingDay: billingDay ?? this.billingDay,
     flatFeeCents: flatFeeCents ?? this.flatFeeCents,
+    interestRule: interestRule ?? this.interestRule,
     countsTowardCardLimit: countsTowardCardLimit ?? this.countsTowardCardLimit,
     interestWaivedCents: interestWaivedCents ?? this.interestWaivedCents,
     startDate: startDate ?? this.startDate,
@@ -5521,6 +5555,9 @@ class Debt extends DataClass implements Insertable<Debt> {
       flatFeeCents: data.flatFeeCents.present
           ? data.flatFeeCents.value
           : this.flatFeeCents,
+      interestRule: data.interestRule.present
+          ? data.interestRule.value
+          : this.interestRule,
       countsTowardCardLimit: data.countsTowardCardLimit.present
           ? data.countsTowardCardLimit.value
           : this.countsTowardCardLimit,
@@ -5569,6 +5606,7 @@ class Debt extends DataClass implements Insertable<Debt> {
           ..write('nth: $nth, ')
           ..write('billingDay: $billingDay, ')
           ..write('flatFeeCents: $flatFeeCents, ')
+          ..write('interestRule: $interestRule, ')
           ..write('countsTowardCardLimit: $countsTowardCardLimit, ')
           ..write('interestWaivedCents: $interestWaivedCents, ')
           ..write('startDate: $startDate, ')
@@ -5603,6 +5641,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     nth,
     billingDay,
     flatFeeCents,
+    interestRule,
     countsTowardCardLimit,
     interestWaivedCents,
     startDate,
@@ -5636,6 +5675,7 @@ class Debt extends DataClass implements Insertable<Debt> {
           other.nth == this.nth &&
           other.billingDay == this.billingDay &&
           other.flatFeeCents == this.flatFeeCents &&
+          other.interestRule == this.interestRule &&
           other.countsTowardCardLimit == this.countsTowardCardLimit &&
           other.interestWaivedCents == this.interestWaivedCents &&
           other.startDate == this.startDate &&
@@ -5667,6 +5707,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
   final Value<int> nth;
   final Value<int> billingDay;
   final Value<int> flatFeeCents;
+  final Value<int> interestRule;
   final Value<bool> countsTowardCardLimit;
   final Value<int> interestWaivedCents;
   final Value<DateTime> startDate;
@@ -5697,6 +5738,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     this.nth = const Value.absent(),
     this.billingDay = const Value.absent(),
     this.flatFeeCents = const Value.absent(),
+    this.interestRule = const Value.absent(),
     this.countsTowardCardLimit = const Value.absent(),
     this.interestWaivedCents = const Value.absent(),
     this.startDate = const Value.absent(),
@@ -5728,6 +5770,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     this.nth = const Value.absent(),
     this.billingDay = const Value.absent(),
     this.flatFeeCents = const Value.absent(),
+    this.interestRule = const Value.absent(),
     this.countsTowardCardLimit = const Value.absent(),
     this.interestWaivedCents = const Value.absent(),
     required DateTime startDate,
@@ -5773,6 +5816,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     Expression<int>? nth,
     Expression<int>? billingDay,
     Expression<int>? flatFeeCents,
+    Expression<int>? interestRule,
     Expression<bool>? countsTowardCardLimit,
     Expression<int>? interestWaivedCents,
     Expression<DateTime>? startDate,
@@ -5804,6 +5848,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
       if (nth != null) 'nth': nth,
       if (billingDay != null) 'billing_day': billingDay,
       if (flatFeeCents != null) 'flat_fee_cents': flatFeeCents,
+      if (interestRule != null) 'interest_rule': interestRule,
       if (countsTowardCardLimit != null)
         'counts_toward_card_limit': countsTowardCardLimit,
       if (interestWaivedCents != null)
@@ -5841,6 +5886,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     Value<int>? nth,
     Value<int>? billingDay,
     Value<int>? flatFeeCents,
+    Value<int>? interestRule,
     Value<bool>? countsTowardCardLimit,
     Value<int>? interestWaivedCents,
     Value<DateTime>? startDate,
@@ -5872,6 +5918,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
       nth: nth ?? this.nth,
       billingDay: billingDay ?? this.billingDay,
       flatFeeCents: flatFeeCents ?? this.flatFeeCents,
+      interestRule: interestRule ?? this.interestRule,
       countsTowardCardLimit:
           countsTowardCardLimit ?? this.countsTowardCardLimit,
       interestWaivedCents: interestWaivedCents ?? this.interestWaivedCents,
@@ -5931,6 +5978,9 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     }
     if (flatFeeCents.present) {
       map['flat_fee_cents'] = Variable<int>(flatFeeCents.value);
+    }
+    if (interestRule.present) {
+      map['interest_rule'] = Variable<int>(interestRule.value);
     }
     if (countsTowardCardLimit.present) {
       map['counts_toward_card_limit'] = Variable<bool>(
@@ -6005,6 +6055,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
           ..write('nth: $nth, ')
           ..write('billingDay: $billingDay, ')
           ..write('flatFeeCents: $flatFeeCents, ')
+          ..write('interestRule: $interestRule, ')
           ..write('countsTowardCardLimit: $countsTowardCardLimit, ')
           ..write('interestWaivedCents: $interestWaivedCents, ')
           ..write('startDate: $startDate, ')
@@ -21464,6 +21515,7 @@ typedef $$DebtsTableCreateCompanionBuilder =
       Value<int> nth,
       Value<int> billingDay,
       Value<int> flatFeeCents,
+      Value<int> interestRule,
       Value<bool> countsTowardCardLimit,
       Value<int> interestWaivedCents,
       required DateTime startDate,
@@ -21496,6 +21548,7 @@ typedef $$DebtsTableUpdateCompanionBuilder =
       Value<int> nth,
       Value<int> billingDay,
       Value<int> flatFeeCents,
+      Value<int> interestRule,
       Value<bool> countsTowardCardLimit,
       Value<int> interestWaivedCents,
       Value<DateTime> startDate,
@@ -21613,6 +21666,11 @@ class $$DebtsTableFilterComposer extends Composer<_$AppDatabase, $DebtsTable> {
 
   ColumnFilters<int> get flatFeeCents => $composableBuilder(
     column: $table.flatFeeCents,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get interestRule => $composableBuilder(
+    column: $table.interestRule,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -21792,6 +21850,11 @@ class $$DebtsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get interestRule => $composableBuilder(
+    column: $table.interestRule,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get countsTowardCardLimit => $composableBuilder(
     column: $table.countsTowardCardLimit,
     builder: (column) => ColumnOrderings(column),
@@ -21932,6 +21995,11 @@ class $$DebtsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get interestRule => $composableBuilder(
+    column: $table.interestRule,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<bool> get countsTowardCardLimit => $composableBuilder(
     column: $table.countsTowardCardLimit,
     builder: (column) => column,
@@ -22061,6 +22129,7 @@ class $$DebtsTableTableManager
                 Value<int> nth = const Value.absent(),
                 Value<int> billingDay = const Value.absent(),
                 Value<int> flatFeeCents = const Value.absent(),
+                Value<int> interestRule = const Value.absent(),
                 Value<bool> countsTowardCardLimit = const Value.absent(),
                 Value<int> interestWaivedCents = const Value.absent(),
                 Value<DateTime> startDate = const Value.absent(),
@@ -22091,6 +22160,7 @@ class $$DebtsTableTableManager
                 nth: nth,
                 billingDay: billingDay,
                 flatFeeCents: flatFeeCents,
+                interestRule: interestRule,
                 countsTowardCardLimit: countsTowardCardLimit,
                 interestWaivedCents: interestWaivedCents,
                 startDate: startDate,
@@ -22123,6 +22193,7 @@ class $$DebtsTableTableManager
                 Value<int> nth = const Value.absent(),
                 Value<int> billingDay = const Value.absent(),
                 Value<int> flatFeeCents = const Value.absent(),
+                Value<int> interestRule = const Value.absent(),
                 Value<bool> countsTowardCardLimit = const Value.absent(),
                 Value<int> interestWaivedCents = const Value.absent(),
                 required DateTime startDate,
@@ -22153,6 +22224,7 @@ class $$DebtsTableTableManager
                 nth: nth,
                 billingDay: billingDay,
                 flatFeeCents: flatFeeCents,
+                interestRule: interestRule,
                 countsTowardCardLimit: countsTowardCardLimit,
                 interestWaivedCents: interestWaivedCents,
                 startDate: startDate,

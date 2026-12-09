@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 
 abstract class DebtEvent extends Equatable {
@@ -58,6 +59,9 @@ class CreateDebtParams extends Equatable {
     // 放款日当天);false(默认)= 放款次月(现状)。生成期参数,物化进
     // 期表日期,不持久化为债字段(仅 local DS 消费,remote 不透传)。
     this.firstPeriodFromDisbursement = false,
+    // F76 计息规则:按期(默认)/ 按日计息。表单选择卡随保存携带;本机
+    // 私有列,remote 不透传。
+    this.interestRule = InterestRule.period,
   });
   final String accountId;
   final String counterparty;
@@ -106,6 +110,9 @@ class CreateDebtParams extends Equatable {
   /// 放款当期(平安口径,首期 = 放款日当天)。生成期参数,随创建携带;
   /// 独立账单模式不渲染选项,恒 false。
   final bool firstPeriodFromDisbursement;
+  /// F76 计息规则(FR-1):按期 = 年利率 ÷ 12 每期相同;按日计息 = 年利率
+  /// ÷ 360 按实际天数。缺省按期 → 既有调用点行为不变。
+  final InterestRule interestRule;
 
   @override
   List<Object?> get props => [
@@ -135,6 +142,7 @@ class CreateDebtParams extends Equatable {
         flatFeeCents,
         countsTowardCardLimit,
         firstPeriodFromDisbursement,
+        interestRule,
       ];
 }
 
@@ -169,6 +177,9 @@ class UpdateDebtParams extends Equatable {
     // F75 独立还款日:空 = 不修改;非空 = 写入(0 = 清掉)。表单按分类与
     // 适用规则决定传不传(卡贷编辑不传)。
     this.billingDay,
+    // F76 计息规则:空 = 不修改;非空 = 写入(按期也是显式的值,用户从按日
+    // 改回来时要传)。表单按分类决定传不传。
+    this.interestRule,
     // F50 债级开关:编辑保存写入(表单加载已回填既有值;非卡贷路径恒
     // 默认 true,既有调用点编译/行为不变)。
     this.countsTowardCardLimit = true,
@@ -209,10 +220,12 @@ class UpdateDebtParams extends Equatable {
   /// F50 债级开关:剩余本金是否计入挂接卡额度占用。表单编辑随保存携带
   /// (回填值或切换后的新值);本地私有列,remote 不透传。
   final bool countsTowardCardLimit;
+  /// F76 计息规则:null = 不修改;非空 = 写入。本地私有列,remote 不透传。
+  final InterestRule? interestRule;
 
   @override
   List<Object?> get props =>
-      [id, counterparty, interestRate, version, subtype, contact, contractRef, guarantorName, guarantorContact, collectionAccountId, amortizationIndex, dueDate, termPeriods, cycle, interval, weekdayMask, monthlyMode, nth, interestWaivedCents, billingDay, countsTowardCardLimit];
+      [id, counterparty, interestRate, version, subtype, contact, contractRef, guarantorName, guarantorContact, collectionAccountId, amortizationIndex, dueDate, termPeriods, cycle, interval, weekdayMask, monthlyMode, nth, interestWaivedCents, billingDay, countsTowardCardLimit, interestRule];
 }
 
 class UpdateDebtRequested extends DebtEvent {
