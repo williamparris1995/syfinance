@@ -1747,6 +1747,24 @@ void main() {
       await t.pumpAndSettle();
     }
 
+    /// 把周期改成某个预设(打开周期编辑器,选预设,确定;做法同借款表单的测试)。
+    Future<void> setPreset(WidgetTester t, String preset) async {
+      await t.ensureVisible(find.byKey(const ValueKey('receivableRuleEntry')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('receivableRuleEntry')));
+      await t.pumpAndSettle();
+      final presetDropdown = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byWidgetPredicate(
+              (w) => w is DropdownButtonFormField<dynamic>)).first;
+      await t.tap(presetDropdown);
+      await t.pumpAndSettle();
+      await t.tap(find.text(preset).last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('确定'));
+      await t.pumpAndSettle();
+    }
+
     testWidgets('新建借出款:计息规则在「借出本金 / 年利率」那一行下面、摊还方法上面,默认按期',
         (t) async {
       final debtRepo = _MockDebtRepo();
@@ -1784,6 +1802,27 @@ void main() {
       expect(find.text('亲友无息借款可填 0'), findsNothing);
       expect(preview(t).headlineAmount, moreOrLessEquals(483.76));
       expect(preview(t).rows.first.interest, moreOrLessEquals(140.00));
+      expect(preview(t).n, 24);
+    });
+
+    testWidgets('按日计息、还款日留空(期次落在每月 5 日,首期 30 天):预览每期 482.81,首期利息 120.00',
+        (t) async {
+      // F75 FR-3 的修订里的场景:按日计息时金额随还款日变。这里的 482.81 既不是
+      // 按期的 482.02,也不是还款日 10 的 483.76。
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo,
+          startDate: DateTime(2026, 12, 5), dueDate: DateTime(2028, 12, 5));
+      await fillBasics(t);
+      expect(dayField, findsOneWidget);
+
+      await pick(t, dailyCard);
+      expect(selected(t, dailyCard), isTrue);
+      expect(find.text(dailyHint), findsOneWidget);
+      expect(preview(t).label, '每期收款');
+      expect(preview(t).headlineAmount, moreOrLessEquals(482.81));
+      expect(preview(t).rows.first.interest, moreOrLessEquals(120.00));
       expect(preview(t).n, 24);
     });
 
@@ -1826,6 +1865,38 @@ void main() {
       await tapSubmit(t);
       expect(s.done(), isTrue);
       expect(s.args()[#interestRule], InterestRule.period);
+    });
+
+    testWidgets('先选按日计息再把周期改成每周:两张卡灰显、按「按期」显示选中,预览回到按期;保存传按期',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await pick(t, dailyCard);
+      expect(find.text(dailyHint), findsOneWidget);
+      final dailyHeadline = preview(t).headlineAmount;
+
+      await setPreset(t, '每周');
+      expect(find.text(dailyHint), findsNothing);
+      expect(tappable(t, periodCard), isFalse);
+      expect(tappable(t, dailyCard), isFalse);
+      expect(selected(t, periodCard), isTrue);
+      expect(selected(t, dailyCard), isFalse);
+      expect(find.text(kInterestRuleNotApplyNote), findsOneWidget);
+      // 预览回到按期:每周一期、首期利息 = 10000 × 14.4% × 7 ÷ 365 = 27.62
+      //(按日计息会是 7 ÷ 360 = 28.00)。
+      expect(preview(t).rows.first.interest, moreOrLessEquals(27.62));
+      expect(preview(t).headlineAmount, isNot(moreOrLessEquals(dailyHeadline)));
+
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.period);
+      expect(s.args()[#billingDay], 0);
+      expect(s.args()[#cycle], RecurrenceCycle.weekly.index + 1);
     });
 
     testWidgets('编辑回显按日计息;改回按期并保存:repo.update 收到按期', (t) async {
