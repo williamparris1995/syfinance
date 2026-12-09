@@ -291,6 +291,73 @@ void main() {
       }
     });
 
+    test('每 3 个月一期(设计「边界情形一览」):天数照两期还款日的实际差', () {
+      // 借 2026-12-05、每 3 个月一期、先息后本、14.4%(每天 4.00)。起息日 12-06。
+      // 还款日留空(与起始日同一天):12-06 → 03-05 是 89 天,其后 92、92、91 天。
+      List<int> interest(List<DateTime> ds, RecurrenceRule r) =>
+          amortizationRows(
+                  method: ifirst,
+                  dates: ds,
+                  principalCents: 1000000,
+                  annualRate: 0.144,
+                  rule: r,
+                  interestRule: InterestRule.daily,
+                  startDate: start,
+                  lastPaidDate: null)
+              .take(4)
+              .map((e) => e.interestCents)
+              .toList();
+      final every3 = rule(interval: 3);
+      final same = scheduleDatesFrom(every3, start, start, 4);
+      expect(same, [d('2027-03-05'), d('2027-06-05'), d('2027-09-05'), d('2027-12-05')]);
+      expect(interest(same, every3), [35600, 36800, 36800, 36400]);
+      // 还款日 10:12-06 → 03-10 是 94 天,其后 92、92、91 天。要是按「周期年化长度」
+      // 算(每 3 个月一期、每期 36,000 分)就不是这些数。
+      final tenthRule = rule(interval: 3, billingDay: 10);
+      final tenth = scheduleDatesFrom(tenthRule, start, start, 4);
+      expect(tenth, [d('2027-03-10'), d('2027-06-10'), d('2027-09-10'), d('2027-12-10')]);
+      expect(interest(tenth, tenthRule), [37600, 36800, 36800, 36400]);
+    });
+
+    test('各期天数碰巧全相同(设计「边界情形一览」):固定还款额走闭式公式,与显式公式同值', () {
+      // 每个月的周期里天数不会全相同(28 到 31 天),这里直接给一组等间隔的还款日:
+      // 起息 2026-12-06,之后每 30 天一期,共 3 期。每期利率 = 14.4% × 30 ÷ 360 = 1.2%。
+      final ds = [d('2027-01-05'), d('2027-02-04'), d('2027-03-06')];
+      final r = amortizationRows(
+          method: ei,
+          dates: ds,
+          principalCents: 1000000,
+          annualRate: 0.144,
+          rule: rule(),
+          interestRule: InterestRule.daily,
+          startDate: start,
+          lastPaidDate: null);
+      // 闭式公式(手写):本金 × 利率 × (1 + 利率)^期数 ÷ ((1 + 利率)^期数 − 1),幂用连乘。
+      const p = 1000000.0;
+      const first = 0.144 * (30 / 360);
+      var factor = 1.0;
+      for (var i = 0; i < 3; i++) {
+        factor *= 1 + first;
+      }
+      final closedForm = p * first * factor / (factor - 1);
+      // 显式公式(手写):本金 ÷ 各期折现因子之和(逐期累乘 1 ÷ (1 + 每期利率))。
+      var factors = 0.0;
+      var f = 1.0;
+      for (var i = 0; i < 3; i++) {
+        f *= 1 / (1 + first);
+        factors += f;
+      }
+      final explicitForm = p / factors;
+      expect(closedForm.round(), 341365);
+      expect(explicitForm.round(), closedForm.round());
+      // 首期利息 1,000,000 × 1.2% = 12,000;末期吸收舍入差,本金合计仍是 1,000,000。
+      expect(r, const [
+        AmortizationRow(principalCents: 329365, interestCents: 12000),
+        AmortizationRow(principalCents: 333317, interestCents: 8048),
+        AmortizationRow(principalCents: 337318, interestCents: 4048),
+      ]);
+    });
+
     test('空日期返回空表', () {
       for (final m in AmortizationMethod.values) {
         for (final ir in InterestRule.values) {
@@ -376,6 +443,37 @@ void main() {
             startDate: start,
             lastPaidDate: anchor == start ? null : anchor);
         expect(now.map((e) => (e.principalCents, e.interestCents)), old);
+      }
+    });
+
+    test('到期一次还本付息:每月周期、锚是最后一个已还期次的还款日,与改动前相同', () {
+      // 比如一笔贷款还过几期后,编辑改成到期一次还本付息:剩下的本金合成一期,整段
+      // 月数从最后一个已还期次的还款日数到到期日。上面的对照网格锚恒是起始日,这里
+      // 补上「锚不是起始日」的每月周期。
+      final anchor = d('2027-03-10');
+      final due = d('2028-12-10');
+      List<Row> now(DateTime a, DateTime last, int principal, double rate) =>
+          amortizationRows(
+                  method: AmortizationMethod.lumpSum,
+                  dates: [last],
+                  principalCents: principal,
+                  annualRate: rate,
+                  rule: rule(),
+                  interestRule: InterestRule.period,
+                  startDate: start,
+                  lastPaidDate: a)
+              .map((e) => (e.principalCents, e.interestCents))
+              .toList();
+      // 2027-03-10 到 2028-12-10 是 21 个月:1,000,000 × 14.4% × 21 ÷ 12 = 252,000 分
+      expect(now(anchor, due, 1000000, 0.144).single, (1000000, 252000));
+      expect(now(anchor, due, 1000000, 0.144), oldRows(AmortizationMethod.lumpSum, anchor, [due], 1000000, 0.144, rule()));
+      // 不足一个月(至少算 1 个月)、月末对闰年月末、恰好 22 个月:都与改动前逐位相同
+      for (final (a, last) in [
+        (d('2027-06-10'), d('2027-06-25')),
+        (d('2027-03-31'), d('2028-02-29')),
+        (d('2027-01-10'), d('2028-11-10')),
+      ]) {
+        expect(now(a, last, 999999, 0.036), oldRows(AmortizationMethod.lumpSum, a, [last], 999999, 0.036, rule()), reason: '$a → $last');
       }
     });
 
