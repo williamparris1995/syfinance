@@ -24,6 +24,8 @@ import 'package:yucai_client/core/form_leave_gate.dart';
 import 'package:yucai_client/core/recurrence/recurrence_rule.dart';
 import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
+import 'package:yucai_client/core/theme/app_design.dart';
+import 'package:yucai_client/core/widgets/amortization_preview.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
@@ -32,12 +34,14 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 // CreateDebtParams / UpdateDebtParams lives in debt_event.dart.
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/receivable_form_page.dart';
+import 'package:yucai_client/debt/presentation/widgets/interest_rule_field.dart';
 import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart';
 
 class _MockDebtRepo extends Mock implements DebtRepository {}
@@ -139,6 +143,8 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(DebtType.borrowedIn);
+    // F76:计息规则枚举在替身里用 any() 通配时要有兜底值。
+    registerFallbackValue(InterestRule.period);
   });
 
   tearDown(() {
@@ -506,6 +512,7 @@ void main() {
               termPeriods: any(named: 'termPeriods'),
               interestWaivedCents: any(named: 'interestWaivedCents'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               flatFeeCents: any(named: 'flatFeeCents'),
               countsTowardCardLimit: any(named: 'countsTowardCardLimit'))).thenAnswer((inv) {
         capturedSource = inv.namedArguments[#sourceAccountId] as String?;
@@ -650,6 +657,7 @@ void main() {
               monthlyMode: any(named: 'monthlyMode'),
               // F75 后表单每次保存都带 billingDay → any() 通配。
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               nth: any(named: 'nth'))).thenAnswer((_) {
         updated = true;
         return Future.value(dartz.Right(existingDebt(counterparty: '已改')));
@@ -1043,6 +1051,7 @@ void main() {
               nth: any(named: 'nth'),
               interestWaivedCents: any(named: 'interestWaivedCents'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               flatFeeCents: any(named: 'flatFeeCents'),
               countsTowardCardLimit: any(named: 'countsTowardCardLimit'))).thenAnswer((_) {
         createCalled = true;
@@ -1291,6 +1300,7 @@ void main() {
             nth: any(named: 'nth'),
             termPeriods: any(named: 'termPeriods'),
             billingDay: any(named: 'billingDay'),
+            interestRule: any(named: 'interestRule'),
           )).thenAnswer((inv) {
         created = true;
         captured = Map<Symbol, dynamic>.of(inv.namedArguments);
@@ -1325,6 +1335,7 @@ void main() {
             nth: any(named: 'nth'),
             interestWaivedCents: any(named: 'interestWaivedCents'),
             billingDay: any(named: 'billingDay'),
+            interestRule: any(named: 'interestRule'),
           )).thenAnswer((inv) {
         updated = true;
         captured = Map<Symbol, dynamic>.of(inv.namedArguments);
@@ -1541,6 +1552,316 @@ void main() {
         expect(find.text(kRepaymentDayOnlineNote), findsNothing);
       });
     }
+  });
+
+  // F76 按日计息规则:借出款表单里的计息规则选择。做法与借款表单相同(design.md 的
+  // L5 与 ADR-5),没有卡贷分支,预览不过减免。夹具照 F75 那一组;预览金额读预览卡
+  // 的数据(单位是元)。
+  group('F76 计息规则', () {
+    final rateField = find.byKey(const ValueKey('rateField'));
+    final ruleLabel = find.text('计息规则 *');
+    final periodCard = find.byKey(const ValueKey('interestRule-period'));
+    final dailyCard = find.byKey(const ValueKey('interestRule-daily'));
+    final amortCard =
+        find.byKey(const ValueKey('amortization-equalPrincipalInterest'));
+    final dayField = find.byKey(const ValueKey('repaymentDayField'));
+    final submit = find.byKey(const ValueKey('submitButton'));
+    const dailyHint = '日息 0.04% · 年利率 ÷ 360';
+
+    /// 一笔借出款(借出日 2027-01-15、到期 2029-01-20、年利率 14.4%)。
+    Debt receivable({
+      int billingDay = 0,
+      InterestRule interestRule = InterestRule.period,
+      int cycle = 2,
+      int weekdayMask = 0,
+    }) =>
+        Debt(
+          id: 'r-ir',
+          accountId: 'recv-1',
+          counterparty: '王五',
+          interestRate: 0.144,
+          amortization: AmortizationMethod.equalPrincipalInterest,
+          startDate: DateTime(2027, 1, 15),
+          dueDate: DateTime(2029, 1, 20),
+          totalPrincipalCents: 1000000,
+          remainingPrincipalCents: 1000000,
+          version: 2,
+          cycle: cycle,
+          weekdayMask: weekdayMask,
+          billingDay: billingDay,
+          interestRule: interestRule,
+          type: DebtType.borrowedOut,
+          subtype: ReceivableSubtypes.business,
+          createdAt: DateTime(2027, 1, 15),
+          updatedAt: DateTime(2027, 1, 15),
+        );
+
+    void stubCommon(_MockDebtRepo debtRepo, _MockAccountRepo accountRepo) {
+      when(() => accountRepo.list()).thenAnswer((_) async => dartz
+          .Right([_receivableAccount(id: 'recv-1'), _sourceAccount(id: 'src-1')]));
+      when(() => debtRepo.list(typeFilter: any(named: 'typeFilter')))
+          .thenAnswer((_) async => const dartz.Right([]));
+    }
+
+    /// create 的全命名参数通配 stub;返回「是否已提交」与命名参数的读取器。
+    ({bool Function() done, Map<Symbol, dynamic> Function() args})
+        stubCreate(_MockDebtRepo debtRepo) {
+      var created = false;
+      var captured = <Symbol, dynamic>{};
+      when(() => debtRepo.create(
+            accountId: any(named: 'accountId'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            startDate: any(named: 'startDate'),
+            dueDate: any(named: 'dueDate'),
+            totalPrincipalCents: any(named: 'totalPrincipalCents'),
+            type: any(named: 'type'),
+            subtype: any(named: 'subtype'),
+            sourceAccountId: any(named: 'sourceAccountId'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            guarantorName: any(named: 'guarantorName'),
+            guarantorContact: any(named: 'guarantorContact'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            cycle: any(named: 'cycle'),
+            interval: any(named: 'interval'),
+            weekdayMask: any(named: 'weekdayMask'),
+            monthlyMode: any(named: 'monthlyMode'),
+            nth: any(named: 'nth'),
+            termPeriods: any(named: 'termPeriods'),
+            billingDay: any(named: 'billingDay'),
+            interestRule: any(named: 'interestRule'),
+          )).thenAnswer((inv) {
+        created = true;
+        captured = Map<Symbol, dynamic>.of(inv.namedArguments);
+        return Future.value(dartz.Right(_emptyDetail().debt));
+      });
+      return (done: () => created, args: () => captured);
+    }
+
+    /// update 的全命名参数通配 stub;返回「是否已提交」与命名参数的读取器。
+    ({bool Function() done, Map<Symbol, dynamic> Function() args})
+        stubUpdate(_MockDebtRepo debtRepo, Debt existing) {
+      var updated = false;
+      var captured = <Symbol, dynamic>{};
+      when(() => debtRepo.update(
+            id: any(named: 'id'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            version: any(named: 'version'),
+            subtype: any(named: 'subtype'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            guarantorName: any(named: 'guarantorName'),
+            guarantorContact: any(named: 'guarantorContact'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            dueDate: any(named: 'dueDate'),
+            termPeriods: any(named: 'termPeriods'),
+            cycle: any(named: 'cycle'),
+            interval: any(named: 'interval'),
+            weekdayMask: any(named: 'weekdayMask'),
+            monthlyMode: any(named: 'monthlyMode'),
+            nth: any(named: 'nth'),
+            interestWaivedCents: any(named: 'interestWaivedCents'),
+            billingDay: any(named: 'billingDay'),
+            interestRule: any(named: 'interestRule'),
+          )).thenAnswer((inv) {
+        updated = true;
+        captured = Map<Symbol, dynamic>.of(inv.namedArguments);
+        return Future.value(dartz.Right(existing));
+      });
+      return (done: () => updated, args: () => captured);
+    }
+
+    /// 起一张表单:预置应收户与来源户;新建时借出日与到期日可指定(默认照
+    /// 2027-01-15、2029-01-20)。
+    Future<void> pumpForm(WidgetTester t, _MockDebtRepo debtRepo,
+        _MockAccountRepo accountRepo,
+        {Debt? existing, DateTime? startDate, DateTime? dueDate}) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(_harness(
+        debtRepo: debtRepo,
+        accountRepo: accountRepo,
+        existing: existing,
+        startDate: startDate ?? DateTime(2027, 1, 15),
+        dueDate: dueDate ?? DateTime(2029, 1, 20),
+        accountId: 'recv-1',
+        sourceAccountId: 'src-1',
+      ));
+      await t.pumpAndSettle();
+    }
+
+    /// 填全新建表单的其余必填项:债务人、借出本金、年利率(默认 14.4)。
+    Future<void> fillBasics(WidgetTester t) async {
+      await t.enterText(
+          find.byKey(const ValueKey('counterpartyField')), '王五');
+      await t.enterText(find.byKey(const ValueKey('principalField')), '10000');
+      await t.enterText(rateField, '14.4');
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tapSubmit(WidgetTester t) async {
+      await t.ensureVisible(submit);
+      await t.pumpAndSettle();
+      t.widget<FilledButton>(submit).onPressed!();
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+    }
+
+    /// 点一张计息规则卡(先滚到可见)。
+    Future<void> pick(WidgetTester t, Finder card) async {
+      await t.ensureVisible(card);
+      await t.pumpAndSettle();
+      await t.tap(card);
+      await t.pumpAndSettle();
+    }
+
+    /// 一张计息规则卡此刻能不能点(灰显时不能)。
+    bool tappable(WidgetTester t, Finder card) => t
+            .widget<InkWell>(
+                find.descendant(of: card, matching: find.byType(InkWell)))
+            .onTap !=
+        null;
+
+    /// 一张计息规则卡此刻是不是选中态(选中卡的描边是强调色)。
+    bool selected(WidgetTester t, Finder card) {
+      final box = t.widget<AnimatedContainer>(
+          find.descendant(of: card, matching: find.byType(AnimatedContainer)));
+      final border = (box.decoration as BoxDecoration).border as Border;
+      return border.top.color == t.element(card).yucai.accent;
+    }
+
+    AmortizationPreviewData preview(WidgetTester t) => t
+        .widget<AmortizationPreview>(find.byType(AmortizationPreview))
+        .preview!;
+
+    Future<void> typeDay(WidgetTester t, String text) async {
+      await t.enterText(dayField, text);
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('新建借出款:计息规则在「借出本金 / 年利率」那一行下面、摊还方法上面,默认按期',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      expect(ruleLabel, findsOneWidget);
+      expect(periodCard, findsOneWidget);
+      expect(dailyCard, findsOneWidget);
+      expect(t.getTopLeft(ruleLabel).dy, greaterThan(t.getTopLeft(rateField).dy));
+      expect(t.getTopLeft(ruleLabel).dy, lessThan(t.getTopLeft(amortCard).dy));
+      expect(selected(t, periodCard), isTrue);
+      expect(selected(t, dailyCard), isFalse);
+      expect(find.text('亲友无息借款可填 0'), findsOneWidget);
+    });
+
+    testWidgets('选按日计息:日息提示出现,预览跟着变', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo,
+          startDate: DateTime(2026, 12, 5), dueDate: DateTime(2028, 12, 5));
+      await fillBasics(t);
+      await typeDay(t, '10');
+
+      // 按期:每期收款 482.02(还款日只改日期,不改金额)。
+      expect(preview(t).label, '每期收款');
+      expect(preview(t).headlineAmount, moreOrLessEquals(482.02, epsilon: 0.01));
+      expect(find.text(dailyHint), findsNothing);
+
+      await pick(t, dailyCard);
+      expect(selected(t, dailyCard), isTrue);
+      expect(find.text(dailyHint), findsOneWidget);
+      expect(find.text('亲友无息借款可填 0'), findsNothing);
+      expect(preview(t).headlineAmount, moreOrLessEquals(483.76));
+      expect(preview(t).rows.first.interest, moreOrLessEquals(140.00));
+      expect(preview(t).n, 24);
+    });
+
+    testWidgets('保存:interestRule 传按日计息', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await pick(t, dailyCard);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#type], DebtType.borrowedOut);
+      expect(s.args()[#interestRule], InterestRule.daily);
+    });
+
+    testWidgets('周期是每周(编辑态):两张卡灰显、按「按期」显示选中、原因句出现;保存传按期',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      // 库里存的是按日计息,但周期是每周 —— 周期不适用时按「按期」显示与保存。
+      final existing = receivable(
+          interestRule: InterestRule.daily,
+          cycle: RecurrenceCycle.weekly.index + 1,
+          weekdayMask: 1);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+
+      expect(ruleLabel, findsOneWidget);
+      expect(tappable(t, periodCard), isFalse);
+      expect(tappable(t, dailyCard), isFalse);
+      expect(selected(t, periodCard), isTrue);
+      expect(selected(t, dailyCard), isFalse);
+      expect(find.text(kInterestRuleNotApplyNote), findsOneWidget);
+      expect(find.text(dailyHint), findsNothing);
+
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.period);
+    });
+
+    testWidgets('编辑回显按日计息;改回按期并保存:repo.update 收到按期', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final existing = receivable(interestRule: InterestRule.daily);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+
+      expect(selected(t, dailyCard), isTrue);
+      expect(selected(t, periodCard), isFalse);
+      expect(find.text(dailyHint), findsOneWidget);
+
+      await pick(t, periodCard);
+      expect(selected(t, periodCard), isTrue);
+      expect(find.text('亲友无息借款可填 0'), findsOneWidget);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.period);
+    });
+
+    testWidgets('登录在线:灰显并写明原因', (t) async {
+      GetIt.instance.registerSingleton<SessionModeTracker>(
+          SessionModeTracker()..isGuest = false);
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo,
+          existing: receivable(interestRule: InterestRule.daily));
+
+      expect(tappable(t, periodCard), isFalse);
+      expect(tappable(t, dailyCard), isFalse);
+      expect(selected(t, dailyCard), isTrue, reason: '登录在线时显示已有的值');
+      expect(find.text(kInterestRuleOnlineNote), findsOneWidget);
+    });
   });
 }
 
