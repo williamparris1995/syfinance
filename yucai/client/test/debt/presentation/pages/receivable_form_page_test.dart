@@ -1826,6 +1826,53 @@ void main() {
       expect(preview(t).n, 24);
     });
 
+    testWidgets('等额本金与先息后本的预览:各行金额按计息规则来', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo,
+          startDate: DateTime(2026, 12, 5), dueDate: DateTime(2028, 12, 5));
+      await fillBasics(t);
+      await typeDay(t, '10');
+      await pick(t, dailyCard);
+
+      // 等额本金(按日计息、还款日 10):每期本金 416.67,首期收款 = 416.67 + 140.00;
+      // 第 2 期利息 118.83、第 3 期 102.67;利息合计 1,537.66。
+      await t.ensureVisible(find.byKey(const ValueKey('amortization-equalPrincipal')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('amortization-equalPrincipal')));
+      await t.pumpAndSettle();
+      expect(preview(t).label, '首期收款');
+      expect(preview(t).headlineAmount, moreOrLessEquals(556.67));
+      expect(preview(t).rows.first.principal, moreOrLessEquals(416.67));
+      expect(
+          preview(t).rows.take(3).map((r) => r.interest),
+          [
+            moreOrLessEquals(140.00),
+            moreOrLessEquals(118.83),
+            moreOrLessEquals(102.67),
+          ]);
+      expect(preview(t).n, 24);
+      expect(preview(t).totalInterest, moreOrLessEquals(1537.66));
+
+      // 先息后本:每期利息 140.00、124.00、112.00、124.00、120.00;利息合计 2,940.00。
+      await t.ensureVisible(find.byKey(const ValueKey('amortization-interestFirst')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('amortization-interestFirst')));
+      await t.pumpAndSettle();
+      expect(preview(t).label, '每期利息');
+      expect(preview(t).headlineAmount, moreOrLessEquals(140.00));
+      expect(
+          preview(t).rows.take(3).map((r) => r.interest),
+          [
+            moreOrLessEquals(140.00),
+            moreOrLessEquals(124.00),
+            moreOrLessEquals(112.00),
+          ]);
+      expect(preview(t).rows.first.principal, moreOrLessEquals(0.00));
+      expect(preview(t).totalInterest, moreOrLessEquals(2940.00));
+    });
+
     testWidgets('保存:interestRule 传按日计息', (t) async {
       final debtRepo = _MockDebtRepo();
       final accountRepo = _MockAccountRepo();

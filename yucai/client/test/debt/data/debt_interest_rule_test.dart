@@ -390,4 +390,70 @@ void main() {
       expect(snapshot(await debts.get(d.id)), snapshot(before));
     });
   });
+
+  // F76(NFR-3):利息减免的行为不变。数据层的 applyInterestWaiver 这次改成调用
+  // 共用的 waiveInterest;减免金额大于 0 的路径原先没有测试走到,这里钉住两条:
+  // 创建时扣一次,编辑重排后再扣一次。期望值手写(单位:分)。
+  group('F76 利息减免(NFR-3)', () {
+    /// 先息后本、6 期、本金 10,000.00 的借款;[billingDay] 为 0 时期次落在每月 5 日。
+    Future<Debt> interestFirstLoan({
+      InterestRule interestRule = InterestRule.period,
+      int billingDay = 0,
+      double rate = 0.144,
+      required int interestWaivedCents,
+    }) =>
+        debts.create(
+          accountId: 'acc-loan',
+          counterparty: '微粒贷',
+          interestRate: rate,
+          amortizationIndex: 3, // interestFirst
+          startDate: DateTime.utc(2026, 12, 5),
+          dueDate: DateTime.utc(2027, 6, billingDay == 0 ? 5 : 10),
+          totalPrincipalCents: 1000000,
+          type: DebtType.borrowedIn,
+          subtype: DebtSubtypes.creditLoan,
+          billingDay: billingDay,
+          interestRule: interestRule,
+          interestWaivedCents: interestWaivedCents,
+        );
+
+    test('创建时扣减免(按期):每期利息 120.00,减免 250.00 后是 0、0、110.00、120.00…', () async {
+      final d = await interestFirstLoan(interestWaivedCents: 25000);
+      final s = (await debts.get(d.id)).schedule;
+      expect(s, hasLength(6));
+      // 减免从最早一期依次扣:120 + 120 = 240,第三期再扣 10。
+      expect(s.map((e) => e.interestCents), [0, 0, 11000, 12000, 12000, 12000]);
+      // 只减利息:前 5 期本金 0,末期一次还本 10,000.00。
+      expect(s.take(5).map((e) => e.principalCents), everyElement(0));
+      expect(s.last.principalCents, 1000000);
+      expect(s.map((e) => e.totalCents), [0, 0, 11000, 12000, 12000, 1012000]);
+      expect(d.interestWaivedCents, 25000);
+    });
+
+    test('创建时扣减免(按日计息、还款日 10):利息 140.00、124.00、112.00…,减免 200.00 后是 0、64.00、112.00…', () async {
+      final d = await interestFirstLoan(
+          interestRule: InterestRule.daily,
+          billingDay: 10,
+          interestWaivedCents: 20000);
+      final s = (await debts.get(d.id)).schedule;
+      expect(iso(s.first), '2027-01-10');
+      // 140 全扣,第二期再扣 60(124 剩 64);其后各期不动。
+      expect(s.map((e) => e.interestCents), [0, 6400, 11200, 12400, 12000, 12400]);
+      expect(s.last.principalCents, 1000000);
+    });
+
+    test('改利率重排后减免照旧生效:年利率改成 10.8%(每天 3.00)', () async {
+      final d = await interestFirstLoan(
+          interestRule: InterestRule.daily,
+          billingDay: 10,
+          interestWaivedCents: 20000);
+      final updated = await save(d, interestRate: 0.108);
+      final s = (await debts.get(d.id)).schedule;
+      // 每期利息 105、93、84、93、90、93;105 + 93 = 198,第三期再扣 2。
+      expect(s.map((e) => e.interestCents), [0, 0, 8200, 9300, 9000, 9300]);
+      expect(s.take(5).map((e) => e.principalCents), everyElement(0));
+      expect(s.last.principalCents, 1000000);
+      expect(updated.interestWaivedCents, 20000);
+    });
+  });
 }

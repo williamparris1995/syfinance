@@ -4338,6 +4338,37 @@ void main() {
       expect(selected(t, dailyCard), isTrue);
     });
 
+    testWidgets('先息后本的预览:标题是每期利息,各行利息按计息规则来', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+      await typeDay(t, '10');
+      await scrollTo(t, find.byKey(const ValueKey('amortization-interestFirst')));
+      await t.tap(find.byKey(const ValueKey('amortization-interestFirst')));
+      await t.pumpAndSettle();
+
+      // 按期:每期利息 10,000 × 14.4% ÷ 12 = 120.00。
+      expect(preview(t).label, '每期利息');
+      expect(preview(t).headlineAmount, moreOrLessEquals(120.00));
+      expect(preview(t).n, 24);
+
+      // 按日计息、还款日 10:35 天 140.00、31 天 124.00、28 天 112.00;利息合计 2,940.00。
+      await pick(t, dailyCard);
+      expect(preview(t).headlineAmount, moreOrLessEquals(140.00));
+      expect(
+          preview(t).rows.map((r) => r.interest),
+          [
+            moreOrLessEquals(140.00),
+            moreOrLessEquals(124.00),
+            moreOrLessEquals(112.00),
+            moreOrLessEquals(124.00),
+            moreOrLessEquals(120.00),
+          ]);
+      expect(preview(t).totalInterest, moreOrLessEquals(2940.00));
+    });
+
     testWidgets('利息减免:预览只减利息、不动本金,与保存后的期表同一做法', (t) async {
       final debtRepo = _MockDebtRepo();
       final accountRepo = _MockAccountRepo();
