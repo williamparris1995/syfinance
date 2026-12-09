@@ -20,6 +20,10 @@ class Debts extends Table {
   // (分,0 = 常规摊销口径)。普通债务恒 0,行为不变。
   IntColumn get billingDay => integer().withDefault(const Constant(0))();
   IntColumn get flatFeeCents => integer().withDefault(const Constant(0))();
+  // F76 计息规则:0 = 按期(默认,存量行),1 = 按日计息(InterestRule.code)。
+  // 本地私有列 —— 不在 proto 契约;备份 envelope 带键(缺键不覆盖)、镜像
+  // 重建回填(与 billing_day 同一套做法)。NOT NULL DEFAULT 0,存量行 = 按期。
+  IntColumn get interestRule => integer().withDefault(const Constant(0))();
   // F50 卡贷额度占用债级开关:剩余本金是否计入挂接卡可用额度(true = 计入,
   // 备用金类独立额度置 false)。本地私有列 —— 不在 proto/envelope 契约,
   // sync 重建 keep-existing(见 mirror_mappers / envelope_row_codec 注释)。

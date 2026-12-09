@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:yucai_client/core/recurrence/recurrence_rule.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 
 class Debt extends Equatable {
@@ -23,6 +24,7 @@ class Debt extends Equatable {
     this.monthlyMode = 0,
     this.nth = 0,
     this.billingDay = 0,
+    this.interestRule = InterestRule.period,
     this.interestWaivedCents = 0,
     this.unpaidInterestCents = 0,
     this.subtype = '',
@@ -69,6 +71,10 @@ class Debt extends Equatable {
   /// 借贷是「还款日」(F75 独立还款日,0 = 跟起始日同一天)。只在本机生效
   /// (服务端不认识它;远端映射保持缺省 0)。
   final int billingDay;
+
+  /// 计息规则(F76):每一期的利息怎么从年利率换算出来。默认「按期」(存量
+  /// 债务与远端映射都是它);只在本机生效(服务端不认识它)。
+  final InterestRule interestRule;
 
   /// 一次性利息减免(分;银行优惠):生成计划时从最早几期利息依次扣减。
   final int interestWaivedCents;
@@ -142,6 +148,7 @@ class Debt extends Equatable {
         monthlyMode,
         nth,
         billingDay,
+        interestRule,
         interestWaivedCents,
         unpaidInterestCents,
         subtype,

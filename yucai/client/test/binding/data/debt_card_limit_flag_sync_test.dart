@@ -59,6 +59,7 @@ Future<void> _seedDebt(
   String subtype = DebtSubtypes.cardLoan,
   int billingDay = 0,
   int flatFeeCents = 0,
+  int interestRule = 0,
 }) =>
     database.debtDao.insertDebt(db.DebtsCompanion.insert(
       id: id,
@@ -77,6 +78,7 @@ Future<void> _seedDebt(
       countsTowardCardLimit: Value(countsTowardCardLimit),
       billingDay: Value(billingDay),
       flatFeeCents: Value(flatFeeCents),
+      interestRule: Value(interestRule),
       version: 1,
       createdAt: DateTime.utc(2026, 9, 1),
       updatedAt: DateTime.utc(2026, 9, 1),
@@ -151,6 +153,31 @@ void main() {
       expect(fresh.billingDay, 0);
       expect(fresh.flatFeeCents, 0);
     });
+
+    // F76:计息规则(interest_rule)同样是本地私有列,镜像重建 keep-existing;
+    // 服务端新行取列默认 0(按期)。
+    test('F76:重建行保留本机的计息规则;服务端新行是 0', () async {
+      await _seedDebt(database, 'd-daily',
+          countsTowardCardLimit: true,
+          subtype: DebtSubtypes.creditLoan,
+          interestRule: 1);
+      final serverIds = ['d-daily', 'd-server-new'];
+      final repo = _MockDebtRepo();
+      when(() => repo.list()).thenAnswer(
+          (_) async => dz.Right([for (final id in serverIds) _serverDebt(id)]));
+      when(() => repo.get(any())).thenAnswer((inv) async =>
+          dz.Right(DebtDetail(
+              debt: _serverDebt(inv.positionalArguments[0] as String),
+              schedule: const [])));
+      getIt.registerSingleton<DebtRepository>(repo);
+
+      await BoundMirror(database).refreshModule(MirrorModule.debt);
+
+      final kept = (await database.debtDao.getDebtById('d-daily'))!;
+      expect(kept.interestRule, 1, reason: '镜像重建不得抹掉本机选的按日计息');
+      final fresh = (await database.debtDao.getDebtById('d-server-new'))!;
+      expect(fresh.interestRule, 0);
+    });
   });
 
   group('PullApplier(增量 upsert)keep-existing', () {
@@ -174,6 +201,7 @@ void main() {
             nth: 0,
             billingDay: 0,
             flatFeeCents: 0,
+            interestRule: 0,
             countsTowardCardLimit: true, // 服务端行无此列概念;envelope 不透出
             interestWaivedCents: 0,
             startDate: DateTime.utc(2026, 9, 1),

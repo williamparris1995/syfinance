@@ -240,6 +240,7 @@ void main() {
         nth: 0,
         billingDay: 0,
         flatFeeCents: 0,
+        interestRule: 0,
         countsTowardCardLimit: true,
         interestWaivedCents: 0,
         startDate: DateTime.utc(2026, 9, 1),
@@ -290,6 +291,51 @@ void main() {
       expect(nested.single['Paid'], isFalse);
       expect(carriesNoLocalKeys(out), isTrue);
       expect(jsonEncode(out), isA<String>());
+    });
+
+    // F76:计息规则(interest_rule)是本地私有列。本机备份的数据包带上它;导入
+    // 有键就写入,没有键(旧备份、服务端下发的行)不设这一列 —— 本机现值保留,
+    // 新行走列默认 0(与「是否占用卡额度」同一做法)。
+    test('F76:债务行带 InterestRule,往返保留;导入有键写值、没键不设这一列', () {
+      final row = db.Debt(
+        id: 'debt-daily',
+        accountId: 'acc-1',
+        counterparty: '银行',
+        interestRate: 0.144,
+        amortizationMethod: 1,
+        cycle: 2,
+        interval: 1,
+        weekdayMask: 0,
+        monthlyMode: 0,
+        nth: 0,
+        billingDay: 10,
+        flatFeeCents: 0,
+        interestRule: 1,
+        countsTowardCardLimit: true,
+        interestWaivedCents: 0,
+        startDate: DateTime.utc(2026, 12, 5),
+        dueDate: DateTime.utc(2028, 12, 10),
+        totalPrincipalCents: 1000000,
+        debtType: 1,
+        subtype: 'credit_loan',
+        contact: '',
+        contractRef: '',
+        guarantorName: '',
+        guarantorContact: '',
+        collectionAccountId: null,
+        version: 1,
+        createdAt: DateTime.utc(2026, 12, 5),
+        updatedAt: DateTime.utc(2026, 12, 5),
+        syncState: SyncState.pending,
+      );
+
+      final env = debtRowToEnvelope(row, const []);
+      expect(env['InterestRule'], 1);
+      final back = debtRowFromEnvelope(env);
+      expect(back.interestRule.value, 1);
+      // 旧备份、服务端下发的行:没有这个键 → 不设这一列。
+      final legacy = Map<dynamic, dynamic>.of(env)..remove('InterestRule');
+      expect(debtRowFromEnvelope(legacy).interestRule.present, isFalse);
     });
   });
 

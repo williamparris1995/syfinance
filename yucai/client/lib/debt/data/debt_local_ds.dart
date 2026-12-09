@@ -16,6 +16,7 @@ import 'package:yucai_client/core/localdb/sync_state.dart';
 import 'package:yucai_client/debt/domain/debt_query.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
@@ -1446,6 +1447,8 @@ class DebtLocalDataSource {
       nth: r.nth,
       // F75 还款日(卡贷这一列是账单日,F48):本地列直传;远端映射保持 0。
       billingDay: r.billingDay,
+      // F76 计息规则:本地列直传(越界编码当按期);远端映射保持缺省按期。
+      interestRule: interestRuleFromCode(r.interestRule),
       interestWaivedCents: r.interestWaivedCents,
       unpaidInterestCents: unpaidInterest,
       subtype: r.subtype,

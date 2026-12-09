@@ -110,6 +110,10 @@ db.TransactionEntriesCompanion entryRowFromEnvelope(
 /// PullApplier 的 insertOnConflictUpdate 不会把它写进 DO UPDATE SET(同 id
 /// 覆盖 = 本地现值保留),新行走列 DEFAULT 1 = true。proto 化前不得在此
 /// 补键(补了即覆写本地开关)。
+///
+/// F76:interest_rule(计息规则)导出时带键('InterestRule'),导入时有键写值、
+/// 没键(旧备份、服务端下发的行)不设这一列 —— 同 id 覆盖时本机现值保留,新行
+/// 走列 DEFAULT 0(按期)。
 db.DebtsCompanion debtRowFromEnvelope(Map<dynamic, dynamic> d) =>
     db.DebtsCompanion.insert(
       id: d['ID'] as String,
@@ -125,6 +129,9 @@ db.DebtsCompanion debtRowFromEnvelope(Map<dynamic, dynamic> d) =>
       // 卡贷(F48):旧 envelope 缺键 → 0(锚起始日/常规摊销,旧行为)。
       billingDay: Value(d['BillingDay'] as int? ?? 0),
       flatFeeCents: Value(d['FlatFeeCents'] as int? ?? 0),
+      interestRule: d.containsKey('InterestRule')
+          ? Value(d['InterestRule'] as int? ?? 0)
+          : const Value<int>.absent(),
       interestWaivedCents: Value(d['InterestWaivedCents'] as int? ?? 0),
       startDate: envelopeTimestampOf(d['StartDate']) ?? DateTime.now().toUtc(),
       dueDate: envelopeTimestampOf(d['DueDate']) ?? DateTime.now().toUtc(),

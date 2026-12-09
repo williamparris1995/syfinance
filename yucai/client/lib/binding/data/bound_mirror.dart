@@ -8,6 +8,7 @@ import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
 import 'package:yucai_client/binding/data/mirror_mappers.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/goal/domain/repositories/goal_repository.dart';
 import 'package:yucai_client/holding/domain/repositories/holding_repository.dart';
@@ -162,6 +163,7 @@ class BoundMirror {
         // 无)取列 DEFAULT 1 = true。proto 化后本快照与透传一并移除。
         // F75:同一处的快照扩到三列 —— 再加 billing_day(还款日;卡贷是账单日)
         // 与 flat_fee_cents(卡贷固定手续费,F48),同样是本地私有列。
+        // F76:再加 interest_rule(计息规则)。
         final localRows = {
           for (final r in await _db.select(_db.debts).get()) r.id: r
         };
@@ -173,12 +175,14 @@ class BoundMirror {
             .toSet();
         for (final detail in details) {
           if (pendingIds.contains(detail.debt.id)) continue;
-          // 本机已有的行带上三个本机值;服务端新行取列缺省(true / 0 / 0)。
+          // 本机已有的行带上四个本机值;服务端新行取列缺省(true / 0 / 0 / 0)。
           final local = localRows[detail.debt.id];
           await _db.debtDao.insertDebt(mirrorDebtToRow(detail.debt,
               countsTowardCardLimit: local?.countsTowardCardLimit ?? true,
               billingDay: local?.billingDay ?? 0,
-              flatFeeCents: local?.flatFeeCents ?? 0));
+              flatFeeCents: local?.flatFeeCents ?? 0,
+              interestRule:
+                  local == null ? null : interestRuleFromCode(local.interestRule)));
           for (final s in detail.schedule) {
             await _db.debtDao
                 .insertScheduleEntry(mirrorScheduleToRow(detail.debt.id, s));
