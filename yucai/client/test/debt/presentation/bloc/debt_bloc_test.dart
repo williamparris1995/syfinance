@@ -5,6 +5,7 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
@@ -61,6 +62,8 @@ void main() {
     repo = _MockRepo();
     registerFallbackValue(createParams);
     registerFallbackValue(DebtType.borrowedIn);
+    // F76:计息规则枚举在替身里用 any() 通配时要有兜底值。
+    registerFallbackValue(InterestRule.period);
   });
 
   blocTest<DebtBloc, DebtState>(
@@ -330,6 +333,88 @@ void main() {
             interestRate: 6.0,
             version: 1,
             billingDay: 15,
+          )).called(1);
+    },
+  );
+
+  // F76:计息规则随创建与编辑保存透传(本机私有列;表单选了什么就原样交给
+  // 仓库)。编辑这边连「按期」也要原样传 —— 它是用户从按日改回来的结果,
+  // 不能被当成「没改」折成空。
+  blocTest<DebtBloc, DebtState>(
+    'CreateDebtRequested / UpdateDebtRequested 带的 interestRule 原样传给仓库',
+    build: () {
+      when(() => repo.create(
+            accountId: any(named: 'accountId'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            startDate: any(named: 'startDate'),
+            dueDate: any(named: 'dueDate'),
+            totalPrincipalCents: any(named: 'totalPrincipalCents'),
+            type: any(named: 'type'),
+            subtype: any(named: 'subtype'),
+            sourceAccountId: any(named: 'sourceAccountId'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            interestRule: InterestRule.daily,
+          )).thenAnswer((_) async => Right(sample));
+      when(() => repo.update(
+            id: any(named: 'id'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            version: any(named: 'version'),
+            billingDay: any(named: 'billingDay'),
+            interestRule: InterestRule.period,
+          )).thenAnswer((_) async => Right(sample));
+      when(() => repo.list(typeFilter: any(named: 'typeFilter')))
+          .thenAnswer((_) async => Right([sample]));
+      return DebtBloc(repo);
+    },
+    act: (b) => b
+      ..add(CreateDebtRequested(CreateDebtParams(
+            accountId: 'a1',
+            counterparty: 'Bank A',
+            interestRate: 5.0,
+            amortizationIndex: 0,
+            startDateOption: DateTime(2026, 1, 1),
+            dueDateOption: DateTime(2027, 1, 1),
+            totalPrincipalCents: 1000000,
+            interestRule: InterestRule.daily,
+          )))
+      ..add(const UpdateDebtRequested(
+            UpdateDebtParams(
+              id: 'd1',
+              counterparty: 'B',
+              interestRate: 6.0,
+              version: 1,
+              interestRule: InterestRule.period,
+            ),
+          )),
+    wait: const Duration(milliseconds: 300),
+    verify: (_) {
+      verify(() => repo.create(
+            accountId: any(named: 'accountId'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            startDate: any(named: 'startDate'),
+            dueDate: any(named: 'dueDate'),
+            totalPrincipalCents: any(named: 'totalPrincipalCents'),
+            type: any(named: 'type'),
+            subtype: any(named: 'subtype'),
+            sourceAccountId: any(named: 'sourceAccountId'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            interestRule: InterestRule.daily,
+          )).called(1);
+      verify(() => repo.update(
+            id: 'd1',
+            counterparty: 'B',
+            interestRate: 6.0,
+            version: 1,
+            interestRule: InterestRule.period,
           )).called(1);
     },
   );

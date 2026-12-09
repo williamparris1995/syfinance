@@ -15,6 +15,7 @@ import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/debt/data/debt_remote_ds.dart';
 import 'package:yucai_client/debt/data/debt_repository_impl.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 
 class _MockRemote extends Mock implements DebtRemoteDataSource {}
@@ -330,6 +331,114 @@ void main() {
           counterparty: '微粒贷',
           interestRate: 0,
           version: 2,
+        )).called(1);
+    verifyNoMoreInteractions(remote);
+  });
+
+  test('F76:create / update 的 interestRule 只透传到本地 DS(remote 不透传)',
+      () async {
+    tracker.isGuest = true; // guest → 本地路由,零远端调用。
+    await db.accountDao.insertAccount(AccountsCompanion.insert(
+      id: 'a1',
+      name: 'loan',
+      accountType: 2, // liability
+      category: 9,
+      currencyCode: 'CNY',
+      initialBalanceCents: 0,
+      currentBalanceCents: 0,
+      ownership: 1,
+      icon: '',
+      color: '',
+      chartCode: '',
+      isSystem: false,
+      sortOrder: 0,
+      institution: '',
+      cardNumberTail: '',
+      notes: '',
+      goldProductType: '',
+      status: 1,
+      version: 1,
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    ));
+    final created = await repo.create(
+      accountId: 'a1',
+      counterparty: '微粒贷',
+      interestRate: 0.144,
+      amortizationIndex: 0,
+      startDate: DateTime(2026, 12, 5),
+      dueDate: DateTime(2028, 12, 10),
+      totalPrincipalCents: 1000000,
+      type: DebtType.borrowedIn,
+      subtype: DebtSubtypes.creditLoan,
+      billingDay: 10,
+      interestRule: InterestRule.daily,
+    );
+    final debtId = created.fold((_) => '', (d) => d.id);
+    expect(created.isRight(), isTrue);
+    expect((await db.debtDao.getDebtById(debtId))!.interestRule, 1,
+        reason: 'create 透传计息规则须落本机列');
+
+    // 没传 = 不改这一列。
+    final kept = await repo.update(
+      id: debtId,
+      counterparty: '微粒贷',
+      interestRate: 0.144,
+      version: 1,
+    );
+    expect(kept.isRight(), isTrue);
+    expect((await db.debtDao.getDebtById(debtId))!.interestRule, 1,
+        reason: 'update 不传计息规则时这一列不变');
+
+    final result = await repo.update(
+      id: debtId,
+      counterparty: '微粒贷',
+      interestRate: 0.144,
+      version: 2,
+      interestRule: InterestRule.period,
+    );
+    expect(result.isRight(), isTrue);
+    expect((await db.debtDao.getDebtById(debtId))!.interestRule, 0,
+        reason: 'update 透传新规则须落本机列');
+
+    // 绑定且在线:只调远端一次(上面游客路由的 create/update 没碰远端)。远端
+    // 数据源的 update 没有 interestRule 参数,签名上就传不过去 —— 计息规则
+    // 不经 RPC,列里的值由镜像重建按本机现值保留。
+    tracker.isGuest = false;
+    when(() => remote.update(
+          id: any(named: 'id'),
+          counterparty: any(named: 'counterparty'),
+          interestRate: any(named: 'interestRate'),
+          version: any(named: 'version'),
+          subtype: any(named: 'subtype'),
+          contact: any(named: 'contact'),
+          contractRef: any(named: 'contractRef'),
+          guarantorName: any(named: 'guarantorName'),
+          guarantorContact: any(named: 'guarantorContact'),
+          collectionAccountId: any(named: 'collectionAccountId'),
+          amortizationIndex: any(named: 'amortizationIndex'),
+          dueDate: any(named: 'dueDate'),
+          termPeriods: any(named: 'termPeriods'),
+          cycle: any(named: 'cycle'),
+          interval: any(named: 'interval'),
+          weekdayMask: any(named: 'weekdayMask'),
+          monthlyMode: any(named: 'monthlyMode'),
+          nth: any(named: 'nth'),
+          interestWaivedCents: any(named: 'interestWaivedCents'),
+        )).thenAnswer((_) async => sample);
+    final online = await repo.update(
+      id: debtId,
+      counterparty: '微粒贷',
+      interestRate: 0.144,
+      version: 3,
+      interestRule: InterestRule.daily,
+    );
+    expect(online.isRight(), isTrue);
+    verify(() => remote.update(
+          id: debtId,
+          counterparty: '微粒贷',
+          interestRate: 0.144,
+          version: 3,
         )).called(1);
     verifyNoMoreInteractions(remote);
   });

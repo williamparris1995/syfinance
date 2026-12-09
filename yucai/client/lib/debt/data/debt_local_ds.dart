@@ -15,6 +15,7 @@ import 'package:yucai_client/core/localdb/daos/debt_dao.dart';
 import 'package:yucai_client/core/localdb/sync_state.dart';
 import 'package:yucai_client/debt/domain/debt_query.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
+import 'package:yucai_client/debt/domain/amortization_schedule.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
@@ -34,19 +35,18 @@ const Set<String> _kPostDateMergeCardPrefixes = {'广发', '平安'};
 
 /// 一次性利息减免(镜像 server domain.ApplyInterestWaiver):
 /// 最早几期依次扣减、逐期触底、余量后移;total 重建保持本息一致。
+/// F76:逐期扣减的算法收进领域层的 [waiveInterest](按分计算的纯函数,表单
+/// 预览同源);这里的名字、参数、结果都不变。
 void applyInterestWaiver(
     List<db.PaymentScheduleEntriesCompanion> entries, int waiver) {
   if (waiver <= 0) return;
-  var left = waiver;
-  for (var i = 0; i < entries.length && left > 0; i++) {
-    final cur = entries[i].interestCents.value;
-    final take = cur > left ? left : cur;
-    final newInterest = cur - take;
+  final waived = waiveInterest(
+      [for (final e in entries) e.interestCents.value], waiver);
+  for (var i = 0; i < entries.length; i++) {
     entries[i] = entries[i].copyWith(
-      interestCents: Value(newInterest),
-      totalCents: Value(entries[i].principalCents.value + newInterest),
+      interestCents: Value(waived[i]),
+      totalCents: Value(entries[i].principalCents.value + waived[i]),
     );
-    left -= take;
   }
 }
 
@@ -154,6 +154,9 @@ class DebtLocalDataSource {
     // 首期 = 放款日当天);false(默认)= 放款次月(现状)。生成期参数,
     // 物化进期表日期,不持久化为债字段(编辑不重排守卫既有)。
     bool firstPeriodFromDisbursement = false,
+    // F76 计息规则:按期(默认,既有调用点行为不变)或按日计息。本机私有列,
+    // 不透传 remote;生成期表时交给共用计算。
+    InterestRule interestRule = InterestRule.period,
   }) async {
     final id = _uuid.v4();
     final now = DateTime.now().toUtc();
@@ -190,6 +193,7 @@ class DebtLocalDataSource {
         nth: Value(nth),
         billingDay: Value(billingDay),
         flatFeeCents: Value(flatFeeCents),
+        interestRule: Value(interestRule.code),
         // F50 债级开关随创建落本地私有列(列带 DEFAULT 1,显式写保持透传一致)。
         countsTowardCardLimit: Value(countsTowardCardLimit),
         interestWaivedCents: Value(interestWaivedCents),
@@ -213,6 +217,24 @@ class DebtLocalDataSource {
       // 月度 interval=1 与旧算法逐位一致)。卡贷(flatFeeCents>0)走银行
       // 现金分期口径:每期 = 本金/N(末期吸收余数)+ 固定手续费,与银行
       // 账单逐分一致,忽略摊销方法。
+      // F76:金额改由领域层的 amortizationRows 计算(四种还款方式 × 两种计息
+      // 规则,与表单预览同一个来源);创建时没有已还期次。
+      List<db.PaymentScheduleEntriesCompanion> amortized() {
+        final dates = scheduleDatesFrom(rule, start, due, termPeriods);
+        return _entries(
+            id,
+            dates,
+            amortizationRows(
+                method: _methodOf(amortizationIndex),
+                dates: dates,
+                principalCents: totalPrincipalCents,
+                annualRate: interestRate,
+                rule: rule,
+                interestRule: interestRule,
+                startDate: start,
+                lastPaidDate: null));
+      }
+
       final generated = flatFeeCents > 0
           ? _flatFeeSchedule(
               debtId: id,
@@ -222,16 +244,7 @@ class DebtLocalDataSource {
               totalPrincipalCents: totalPrincipalCents,
               flatFeeCents: flatFeeCents,
               currentPeriod: firstPeriodFromDisbursement)
-          : _generateSchedule(
-        debtId: id,
-        method: amortizationIndex,
-        rule: rule,
-        startDate: start,
-        dueDate: due,
-        termPeriods: termPeriods,
-        totalPrincipalCents: totalPrincipalCents,
-        interestRate: interestRate,
-      );
+          : amortized();
       // 一次性利息减免(镜像 server ApplyInterestWaiver):最早几期依次扣减。
       applyInterestWaiver(generated, interestWaivedCents);
       for (final e in generated) {
@@ -330,6 +343,9 @@ class DebtLocalDataSource {
     // F75 独立还款日:空 = 不改这一列(卡贷编辑与旧调用方都不传);非空 =
     // 写入,0 = 清掉。与周期规则参数走同一个重排判定(见下 scheduleChanged)。
     int? billingDay,
+    // F76 计息规则:空 = 不改这一列(卡贷编辑与旧调用方都不传);非空 =
+    // 写入。与周期规则参数走同一个重排判定(见下 scheduleChanged)。
+    InterestRule? interestRule,
     // F36 FR-2/ADR-5:改总额(null = 不修改,既有调用方零变化)。变化
     // Δ≠0 → 同事务调整分录(仅 borrowedIn;borrowedOut 维持现状)。
     int? totalPrincipalCents,
@@ -355,6 +371,8 @@ class DebtLocalDataSource {
     // F75 独立还款日:没传就用库中现值。新旧规则都带上固定日,「新旧规则不
     // 相等」于是把还款日的变化也算了进去(重排步骤不变)。
     final newBillingDay = billingDay ?? row.billingDay;
+    // F76 计息规则:没传就用库中现值;传了才写这一列(写库见下)。
+    final newInterestRule = interestRule ?? interestRuleFromCode(row.interestRule);
     final rule = RecurrenceRule.fromInts(
         cycle: newCycle,
         interval: newInterval,
@@ -378,7 +396,9 @@ class DebtLocalDataSource {
                     billingDay: row.billingDay) ||
             (dueDate != null && newDue != row.dueDate) ||
             termPeriods > 0 ||
-            newWaiver != row.interestWaivedCents);
+            newWaiver != row.interestWaivedCents ||
+            // F76:计息规则变了,未还期次按新规则重排。
+            newInterestRule != interestRuleFromCode(row.interestRule));
 
     var effectiveDue = newDue;
     // F36 FR-2:capture 旧 totalPrincipalCents(row 于 update 前);Δ = 新−旧。
@@ -405,15 +425,22 @@ class DebtLocalDataSource {
         final dates = scheduleDatesFrom(rule, anchor, newDue, termPeriods);
         effectiveDue = dates.last;
         // 删除未冻结期次,插入重排后的未来期次。
-        final futures = _generateFutureSchedule(
-          debtId: id,
-          method: newMethod,
-          rule: rule,
-          anchor: anchor,
-          dates: dates,
-          remainingPrincipalCents: remaining,
-          interestRate: interestRate,
-        );
+        // F76:按日计息的首期天数从最后一个已还期次的还款日算起(没有已还
+        // 期次时为空,共用计算退回起始日次日);按期的贷款不读这两个参数。
+        final futures = _entries(
+            id,
+            dates,
+            amortizationRows(
+                method: _methodOf(newMethod),
+                dates: dates,
+                principalCents: remaining,
+                annualRate: interestRate,
+                rule: rule,
+                interestRule: newInterestRule,
+                startDate: DateTime.utc(
+                    row.startDate.year, row.startDate.month, row.startDate.day),
+                lastPaidDate:
+                    frozen.isEmpty ? null : frozen.last.paymentDate));
         applyInterestWaiver(futures, newWaiver);
         // 减免超剩余期次利息总额 → 拒绝(镜像 server)。
         final totalInterest =
@@ -448,6 +475,10 @@ class DebtLocalDataSource {
         billingDay: billingDay == null
             ? const Value<int>.absent()
             : Value(billingDay),
+        // F76 计息规则:传了才写这一列(不传 = 不动,卡贷编辑由此保全)。
+        interestRule: interestRule == null
+            ? const Value<int>.absent()
+            : Value(interestRule.code),
         interestWaivedCents: Value(newWaiver),
         dueDate: Value(effectiveDue),
         // F36 FR-2:仅变化时触碰该列(不变则 Value.absent,与现状逐位一致)。
@@ -1114,26 +1145,32 @@ class DebtLocalDataSource {
 
   // ---- amortization(rule-driven;镜像 server 新 AmortizationCalculator) ----
 
-  List<db.PaymentScheduleEntriesCompanion> _generateSchedule({
-    required String debtId,
-    required int method, // AmortizationMethod.index
-    required RecurrenceRule rule,
-    required DateTime startDate,
-    required DateTime dueDate,
-    required int termPeriods,
-    required int totalPrincipalCents,
-    required double interestRate,
-  }) {
-    final dates = scheduleDatesFrom(rule, startDate, dueDate, termPeriods);
-    return _buildEntries(
-      debtId: debtId,
-      method: method,
-      rule: rule,
-      anchor: startDate,
-      dates: dates,
-      principalCents: totalPrincipalCents,
-      annualRate: interestRate,
-    );
+  /// 摊销方法下标(AmortizationMethod.index)→ 枚举;越界取值按等额本息(与
+  /// server 一致)。
+  AmortizationMethod _methodOf(int index) => index >= 0 &&
+          index < AmortizationMethod.values.length
+      ? AmortizationMethod.values[index]
+      : AmortizationMethod.equalPrincipalInterest;
+
+  /// 期次行 = [dates] 各期日期 + [rows] 逐期金额(共用计算 amortizationRows
+  /// 的输出,按分)。创建与编辑重排共用;一次性还本付息只有一行,落在末个
+  /// 日期上。
+  List<db.PaymentScheduleEntriesCompanion> _entries(
+      String debtId, List<DateTime> dates, List<AmortizationRow> rows) {
+    final out = <db.PaymentScheduleEntriesCompanion>[];
+    for (var i = 0; i < rows.length; i++) {
+      out.add(db.PaymentScheduleEntriesCompanion.insert(
+        id: _uuid.v4(),
+        debtId: debtId,
+        paymentDate: rows.length == 1 ? dates.last : dates[i],
+        principalCents: rows[i].principalCents,
+        interestCents: rows[i].interestCents,
+        totalCents: rows[i].principalCents + rows[i].interestCents,
+        paidCents: 0,
+        paid: false,
+      ));
+    }
+    return out;
   }
 
   /// 卡贷期次日期(F48):首期 = 起始日所在月若命中账单日(严格晚于起始日)
@@ -1206,162 +1243,6 @@ class DebtLocalDataSource {
       ));
     }
     return out;
-  }
-
-  /// 编辑重排:未来期次 = 剩余本金按新参数生成(冻结期次由调用方保留)。
-  List<db.PaymentScheduleEntriesCompanion> _generateFutureSchedule({
-    required String debtId,
-    required int method,
-    required RecurrenceRule rule,
-    required DateTime anchor,
-    required List<DateTime> dates,
-    required int remainingPrincipalCents,
-    required double interestRate,
-  }) =>
-      _buildEntries(
-        debtId: debtId,
-        method: method,
-        rule: rule,
-        anchor: anchor,
-        dates: dates,
-        principalCents: remainingPrincipalCents,
-        annualRate: interestRate,
-      );
-
-  List<db.PaymentScheduleEntriesCompanion> _buildEntries({
-    required String debtId,
-    required int method,
-    required RecurrenceRule rule,
-    required DateTime anchor,
-    required List<DateTime> dates,
-    required int principalCents,
-    required double annualRate,
-  }) {
-    switch (method) {
-      case 2: // lumpSum
-        return _lumpSum(debtId, anchor, dates, principalCents, annualRate, rule);
-      case 1: // equalPrincipal
-        return _equalPrincipal(debtId, dates, principalCents, annualRate, rule);
-      case 3: // interestFirst(先息后本)
-        return _interestFirst(debtId, dates, principalCents, annualRate, rule);
-      default: // equalPrincipalInterest(未知 → 默认,与 server 一致)
-        return _equalInstallment(debtId, dates, principalCents, annualRate, rule);
-    }
-  }
-
-  /// 先息后本:每期付全本金×期利率的利息,末期一次还本。
-  List<db.PaymentScheduleEntriesCompanion> _interestFirst(String debtId,
-      List<DateTime> dates, int principal, double rate, RecurrenceRule rule) {
-    final n = dates.length;
-    final periodRate = rate * periodYears(rule);
-    final interest = (principal * periodRate).round();
-    final out = <db.PaymentScheduleEntriesCompanion>[];
-    for (var i = 0; i < n; i++) {
-      final principalPart = i == n - 1 ? principal : 0;
-      out.add(db.PaymentScheduleEntriesCompanion.insert(
-        id: _uuid.v4(),
-        debtId: debtId,
-        paymentDate: dates[i],
-        principalCents: principalPart,
-        interestCents: interest,
-        totalCents: principalPart + interest,
-        paidCents: 0,
-        paid: false,
-      ));
-    }
-    return out;
-  }
-
-  List<db.PaymentScheduleEntriesCompanion> _lumpSum(String debtId,
-      DateTime anchor, List<DateTime> dates, int principal, double rate,
-      RecurrenceRule rule) {
-    final last = dates.last;
-    double years;
-    if (rule.cycle == RecurrenceCycle.monthly) {
-      years = monthsBetween(anchor, last) / 12.0;
-    } else {
-      years = last.difference(anchor).inDays / 365;
-      if (years <= 0) years = periodYears(rule) * dates.length;
-    }
-    final interest = (principal * rate * years).round();
-    return [
-      db.PaymentScheduleEntriesCompanion.insert(
-        id: _uuid.v4(),
-        debtId: debtId,
-        paymentDate: last,
-        principalCents: principal,
-        interestCents: interest,
-        totalCents: principal + interest,
-        paidCents: 0,
-        paid: false,
-      )
-    ];
-  }
-
-  List<db.PaymentScheduleEntriesCompanion> _equalPrincipal(String debtId,
-      List<DateTime> dates, int principal, double rate, RecurrenceRule rule) {
-    final n = dates.length;
-    final periodRate = rate * periodYears(rule);
-    final perPeriod = principal / n;
-    var remaining = principal.toDouble();
-    final out = <db.PaymentScheduleEntriesCompanion>[];
-    for (var i = 0; i < n; i++) {
-      final interest = (remaining * periodRate).round();
-      final principalPart = i == n - 1 ? remaining.round() : perPeriod.round();
-      out.add(db.PaymentScheduleEntriesCompanion.insert(
-        id: _uuid.v4(),
-        debtId: debtId,
-        paymentDate: dates[i],
-        principalCents: principalPart,
-        interestCents: interest,
-        totalCents: principalPart + interest,
-        paidCents: 0,
-        paid: false,
-      ));
-      remaining -= principalPart;
-    }
-    return out;
-  }
-
-  List<db.PaymentScheduleEntriesCompanion> _equalInstallment(String debtId,
-      List<DateTime> dates, int principal, double rate, RecurrenceRule rule) {
-    final n = dates.length;
-    final periodRate = rate * periodYears(rule);
-    final p = principal.toDouble();
-    double payment;
-    if (periodRate == 0) {
-      payment = p / n;
-    } else {
-      final factor = _pow(1 + periodRate, n);
-      payment = p * periodRate * factor / (factor - 1);
-    }
-    var remaining = p;
-    final out = <db.PaymentScheduleEntriesCompanion>[];
-    for (var i = 0; i < n; i++) {
-      final interest = (remaining * periodRate).round();
-      final principalPart =
-          i == n - 1 ? remaining.round() : payment.round() - interest;
-      out.add(db.PaymentScheduleEntriesCompanion.insert(
-        id: _uuid.v4(),
-        debtId: debtId,
-        paymentDate: dates[i],
-        principalCents: principalPart,
-        interestCents: interest,
-        totalCents: principalPart + interest,
-        paidCents: 0,
-        paid: false,
-      ));
-      remaining -= principalPart;
-    }
-    return out;
-  }
-
-  double _pow(double base, int exp) {
-    var r = 1.0;
-    for (var i = 0; i < exp; i++) {
-      r *= base;
-    }
-    return r;
   }
 
   Future<db.Debt> _require(String id) async {
