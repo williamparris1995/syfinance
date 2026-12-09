@@ -31,6 +31,8 @@ import 'package:yucai_client/core/form_leave_gate.dart';
 import 'package:yucai_client/core/recurrence/recurrence_rule.dart';
 import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
+import 'package:yucai_client/core/theme/app_design.dart';
+import 'package:yucai_client/core/widgets/amortization_preview.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
@@ -39,12 +41,14 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 // CreateDebtParams / UpdateDebtParams lives in debt_event.dart (re-exported implicitly via bloc).
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/debt_form_page.dart';
+import 'package:yucai_client/debt/presentation/widgets/interest_rule_field.dart';
 import 'package:yucai_client/debt/presentation/widgets/product_scenario_picker.dart';
 import 'package:yucai_client/debt/presentation/widgets/repayment_day_field.dart';
 
@@ -170,6 +174,8 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(DebtType.borrowedIn);
+    // F76:计息规则枚举在替身里用 any() 通配时要有兜底值。
+    registerFallbackValue(InterestRule.period);
   });
 
   tearDown(() {
@@ -624,6 +630,7 @@ void main() {
               nth: any(named: 'nth'),
               interestWaivedCents: any(named: 'interestWaivedCents'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               termPeriods: any(named: 'termPeriods'))).thenAnswer((_) {
         updated = true;
         return Future.value(dartz.Right(existingDebt(counterparty: '已改')));
@@ -694,6 +701,7 @@ void main() {
               nth: any(named: 'nth'),
               interestWaivedCents: any(named: 'interestWaivedCents'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               termPeriods: any(named: 'termPeriods'))).thenAnswer((inv) {
         capturedSubtype = inv.namedArguments[#subtype] as String?;
         updated = true;
@@ -1321,6 +1329,7 @@ void main() {
               nth: any(named: 'nth'),
               interestWaivedCents: any(named: 'interestWaivedCents'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               termPeriods: any(named: 'termPeriods'))).thenAnswer((inv) {
         capturedSubtype = inv.namedArguments[#subtype] as String?;
         updated = true;
@@ -1400,8 +1409,8 @@ void main() {
           _harness(debtRepo: debtRepo, accountRepo: accountRepo));
       await t.pumpAndSettle();
 
-      // 默认折叠:折叠头计数(普通贷款 = 年利率+摊还方法+利息减免+担保人合同 = 4 项)。
-      expect(find.text('已收起 4 项'), findsOneWidget,
+      // 默认折叠:折叠头计数(普通贷款 = 年利率+计息规则+摊还方法+利息减免+担保人合同 = 5 项)。
+      expect(find.text('已收起 5 项'), findsOneWidget,
           reason: '折叠头显「已收起 N 项」(FR-4)');
       expect(find.byKey(const ValueKey('rateField')), findsNothing,
           reason: '折叠时字段不可视(Offstage)');
@@ -1414,7 +1423,7 @@ void main() {
       // 收起恢复。
       await t.tap(find.byKey(const ValueKey('advancedFoldToggle')));
       await t.pumpAndSettle();
-      expect(find.text('已收起 4 项'), findsOneWidget);
+      expect(find.text('已收起 5 项'), findsOneWidget);
       expect(find.byKey(const ValueKey('rateField')), findsNothing);
     });
 
@@ -2250,6 +2259,7 @@ void main() {
               termPeriods: any(named: 'termPeriods'),
               // 卡贷创建 flatFeeCents 非默认(每期手续费)→ any() 通配。
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               flatFeeCents: any(named: 'flatFeeCents'),
               countsTowardCardLimit:
                   any(named: 'countsTowardCardLimit'))).thenAnswer((inv) {
@@ -2497,6 +2507,7 @@ void main() {
               nth: any(named: 'nth'),
               termPeriods: any(named: 'termPeriods'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               flatFeeCents: any(named: 'flatFeeCents'),
               countsTowardCardLimit: any(named: 'countsTowardCardLimit'),
               firstPeriodFromDisbursement:
@@ -2616,6 +2627,7 @@ void main() {
               nth: any(named: 'nth'),
               termPeriods: any(named: 'termPeriods'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               flatFeeCents: any(named: 'flatFeeCents'),
               countsTowardCardLimit: any(named: 'countsTowardCardLimit'),
               firstPeriodFromDisbursement:
@@ -2793,6 +2805,7 @@ void main() {
               // 字面默认 0,与真实 flatFeeCents≠0 失配 → stub 漏匹配)。
               interestWaivedCents: any(named: 'interestWaivedCents'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               flatFeeCents: any(named: 'flatFeeCents'))).thenAnswer((inv) {
         capturedDebtAccountId = inv.namedArguments[#accountId] as String?;
         created = true;
@@ -2908,6 +2921,7 @@ void main() {
               termPeriods: any(named: 'termPeriods'),
               interestWaivedCents: any(named: 'interestWaivedCents'),
               billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
               flatFeeCents: any(named: 'flatFeeCents'))).thenAnswer((inv) {
         capturedDebtAccountId = inv.namedArguments[#accountId] as String?;
         created = true;
@@ -3357,6 +3371,7 @@ void main() {
             nth: any(named: 'nth'),
             termPeriods: any(named: 'termPeriods'),
             billingDay: any(named: 'billingDay'),
+            interestRule: any(named: 'interestRule'),
           )).thenAnswer((inv) {
         created = true;
         captured = Map<Symbol, dynamic>.of(inv.namedArguments);
@@ -3391,6 +3406,7 @@ void main() {
             nth: any(named: 'nth'),
             interestWaivedCents: any(named: 'interestWaivedCents'),
             billingDay: any(named: 'billingDay'),
+            interestRule: any(named: 'interestRule'),
           )).thenAnswer((inv) {
         updated = true;
         captured = Map<Symbol, dynamic>.of(inv.namedArguments);
@@ -3749,6 +3765,602 @@ void main() {
       });
     }
   });
+
+  // F76 按日计息规则:借款表单里的计息规则选择 —— 何时出现、何时灰显、与年利率
+  // 提示和预览怎么联动、新建与编辑各传什么(design.md 的 L5 与 ADR-5、ADR-6、
+  // ADR-10)。夹具照 F75 那一组;预览金额读预览卡的数据(单位是元),不读界面上
+  // 取整后的文字。
+  group('F76 计息规则', () {
+    final rateField = find.byKey(const ValueKey('rateField'));
+    final ruleLabel = find.text('计息规则 *');
+    final periodCard = find.byKey(const ValueKey('interestRule-period'));
+    final dailyCard = find.byKey(const ValueKey('interestRule-daily'));
+    final amortCard =
+        find.byKey(const ValueKey('amortization-equalPrincipalInterest'));
+    final dayField = find.byKey(const ValueKey('repaymentDayField'));
+    final submit = find.byKey(const ValueKey('submitButton'));
+    const dailyHint = '日息 0.04% · 年利率 ÷ 360';
+
+    /// 一笔信用贷款(起始 2026-12-05、到期 2028-12-10、年利率 14.4%)。
+    Debt loan({
+      int billingDay = 0,
+      InterestRule interestRule = InterestRule.period,
+      int cycle = 2,
+      int weekdayMask = 0,
+      String subtype = DebtSubtypes.creditLoan,
+      String? collectionAccountId,
+    }) =>
+        Debt(
+          id: 'd-ir',
+          accountId: 'loan-1',
+          counterparty: '微粒贷',
+          interestRate: 0.144,
+          amortization: AmortizationMethod.equalPrincipalInterest,
+          startDate: DateTime(2026, 12, 5),
+          dueDate: DateTime(2028, 12, 10),
+          totalPrincipalCents: 1000000,
+          remainingPrincipalCents: 1000000,
+          version: 2,
+          cycle: cycle,
+          weekdayMask: weekdayMask,
+          billingDay: billingDay,
+          subtype: subtype,
+          collectionAccountId: collectionAccountId,
+          interestRule: interestRule,
+          createdAt: DateTime(2026, 12, 5),
+          updatedAt: DateTime(2026, 12, 5),
+        );
+
+    void stubCommon(_MockDebtRepo debtRepo, _MockAccountRepo accountRepo,
+        {List<Account>? accounts}) {
+      when(() => accountRepo.list()).thenAnswer((_) async =>
+          dartz.Right(accounts ?? [_loanAccount(), _cashAccount()]));
+      when(() => debtRepo.list(typeFilter: any(named: 'typeFilter')))
+          .thenAnswer((_) async => const dartz.Right([]));
+    }
+
+    /// create 的全命名参数通配 stub(卡贷的固定手续费一并通配);返回「是否已
+    /// 提交」与命名参数的读取器。
+    ({bool Function() done, Map<Symbol, dynamic> Function() args})
+        stubCreate(_MockDebtRepo debtRepo) {
+      var created = false;
+      var captured = <Symbol, dynamic>{};
+      when(() => debtRepo.create(
+            accountId: any(named: 'accountId'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            startDate: any(named: 'startDate'),
+            dueDate: any(named: 'dueDate'),
+            totalPrincipalCents: any(named: 'totalPrincipalCents'),
+            type: any(named: 'type'),
+            subtype: any(named: 'subtype'),
+            sourceAccountId: any(named: 'sourceAccountId'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            guarantorName: any(named: 'guarantorName'),
+            guarantorContact: any(named: 'guarantorContact'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            cycle: any(named: 'cycle'),
+            interval: any(named: 'interval'),
+            weekdayMask: any(named: 'weekdayMask'),
+            monthlyMode: any(named: 'monthlyMode'),
+            nth: any(named: 'nth'),
+            termPeriods: any(named: 'termPeriods'),
+            billingDay: any(named: 'billingDay'),
+            flatFeeCents: any(named: 'flatFeeCents'),
+            interestRule: any(named: 'interestRule'),
+          )).thenAnswer((inv) {
+        created = true;
+        captured = Map<Symbol, dynamic>.of(inv.namedArguments);
+        return Future.value(dartz.Right(_emptyDetail().debt));
+      });
+      return (done: () => created, args: () => captured);
+    }
+
+    /// update 的全命名参数通配 stub;返回「是否已提交」与命名参数的读取器。
+    ({bool Function() done, Map<Symbol, dynamic> Function() args})
+        stubUpdate(_MockDebtRepo debtRepo, Debt existing) {
+      var updated = false;
+      var captured = <Symbol, dynamic>{};
+      when(() => debtRepo.update(
+            id: any(named: 'id'),
+            counterparty: any(named: 'counterparty'),
+            interestRate: any(named: 'interestRate'),
+            version: any(named: 'version'),
+            subtype: any(named: 'subtype'),
+            contact: any(named: 'contact'),
+            contractRef: any(named: 'contractRef'),
+            guarantorName: any(named: 'guarantorName'),
+            guarantorContact: any(named: 'guarantorContact'),
+            collectionAccountId: any(named: 'collectionAccountId'),
+            amortizationIndex: any(named: 'amortizationIndex'),
+            dueDate: any(named: 'dueDate'),
+            termPeriods: any(named: 'termPeriods'),
+            cycle: any(named: 'cycle'),
+            interval: any(named: 'interval'),
+            weekdayMask: any(named: 'weekdayMask'),
+            monthlyMode: any(named: 'monthlyMode'),
+            nth: any(named: 'nth'),
+            interestWaivedCents: any(named: 'interestWaivedCents'),
+            billingDay: any(named: 'billingDay'),
+            interestRule: any(named: 'interestRule'),
+          )).thenAnswer((inv) {
+        updated = true;
+        captured = Map<Symbol, dynamic>.of(inv.namedArguments);
+        return Future.value(dartz.Right(existing));
+      });
+      return (done: () => updated, args: () => captured);
+    }
+
+    /// 起一张表单:新建时预置起始 2026-12-05、到期 2028-12-05、到账卡。
+    Future<void> pumpForm(WidgetTester t, _MockDebtRepo debtRepo,
+        _MockAccountRepo accountRepo,
+        {Debt? existing}) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(_harness(
+        debtRepo: debtRepo,
+        accountRepo: accountRepo,
+        existing: existing,
+        startDate: DateTime(2026, 12, 5),
+        dueDate: DateTime(2028, 12, 5),
+        accountId: 'loan-1',
+        disbursementAccountId: 'cash-1',
+      ));
+      await t.pumpAndSettle();
+    }
+
+    /// 填全新建表单的其余必填项:债权方、本金、年利率 14.4(微粒贷口径)。
+    Future<void> fillBasics(WidgetTester t) async {
+      await openAdvanced(t);
+      await t.enterText(
+          find.byKey(const ValueKey('counterpartyField')), '微粒贷');
+      await t.enterText(find.byKey(const ValueKey('principalField')), '10000');
+      await t.enterText(rateField, '14.4');
+      await t.pumpAndSettle();
+    }
+
+    Future<void> tapSubmit(WidgetTester t) async {
+      await scrollTo(t, submit);
+      await t.tap(submit);
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+    }
+
+    FilledButton submitButton(WidgetTester t) =>
+        t.widget<FilledButton>(submit);
+
+    /// 点一张计息规则卡(先滚到可见)。
+    Future<void> pick(WidgetTester t, Finder card) async {
+      await scrollTo(t, card);
+      await t.tap(card);
+      await t.pumpAndSettle();
+    }
+
+    /// 一张计息规则卡此刻能不能点(灰显时不能)。
+    bool tappable(WidgetTester t, Finder card) => t
+            .widget<InkWell>(
+                find.descendant(of: card, matching: find.byType(InkWell)))
+            .onTap !=
+        null;
+
+    /// 一张计息规则卡此刻是不是选中态(选中卡的描边是强调色)。
+    bool selected(WidgetTester t, Finder card) {
+      final box = t.widget<AnimatedContainer>(
+          find.descendant(of: card, matching: find.byType(AnimatedContainer)));
+      final border = (box.decoration as BoxDecoration).border as Border;
+      return border.top.color == t.element(card).yucai.accent;
+    }
+
+    AmortizationPreviewData preview(WidgetTester t) => t
+        .widget<AmortizationPreview>(find.byType(AmortizationPreview))
+        .preview!;
+
+    Future<void> typeDay(WidgetTester t, String text) async {
+      await t.enterText(dayField, text);
+      await t.pumpAndSettle();
+    }
+
+    /// 经周期入口打开规则编辑器,选一个预设(「每周」/「每月」)并确定。
+    Future<void> setPreset(WidgetTester t, String preset) async {
+      await scrollTo(t, find.byKey(const ValueKey('debtRuleEntry')));
+      await t.tap(find.byKey(const ValueKey('debtRuleEntry')));
+      await t.pumpAndSettle();
+      final presetDropdown = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byWidgetPredicate(
+              (w) => w is DropdownButtonFormField<dynamic>)).first;
+      await t.tap(presetDropdown);
+      await t.pumpAndSettle();
+      await t.tap(find.text(preset).last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('确定'));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('新建信用贷款:计息规则排在年利率与摊还方法之间,默认选「按期」,年利率提示是原文',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      await openAdvanced(t);
+      expect(ruleLabel, findsOneWidget);
+      expect(periodCard, findsOneWidget);
+      expect(dailyCard, findsOneWidget);
+      expect(t.getTopLeft(rateField).dy, lessThan(t.getTopLeft(ruleLabel).dy));
+      expect(t.getTopLeft(ruleLabel).dy, lessThan(t.getTopLeft(amortCard).dy));
+      expect(selected(t, periodCard), isTrue);
+      expect(selected(t, dailyCard), isFalse);
+      expect(find.text('亲友无息借款可填 0'), findsOneWidget);
+    });
+
+    testWidgets('选「按日计息」:年利率下出现「日息 0.04% · 年利率 ÷ 360」;利率改成 7.2 变 0.02%',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await pick(t, dailyCard);
+      expect(selected(t, dailyCard), isTrue);
+      expect(selected(t, periodCard), isFalse);
+      expect(find.text(dailyHint), findsOneWidget);
+      expect(find.text('亲友无息借款可填 0'), findsNothing);
+
+      await t.enterText(rateField, '7.2');
+      await t.pumpAndSettle();
+      expect(find.text('日息 0.02% · 年利率 ÷ 360'), findsOneWidget);
+      expect(find.text(dailyHint), findsNothing);
+    });
+
+    testWidgets('预览联动:按期月供 482;选按日计息并填还款日 10 → 月供 484、首期利息 140',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      expect(preview(t).label, '月供');
+      // 按期月供四舍五入到分是 482.02。
+      expect(preview(t).headlineAmount, moreOrLessEquals(482.02, epsilon: 0.01));
+      expect(preview(t).rows.first.interest,
+          moreOrLessEquals(120.00, epsilon: 0.01));
+
+      await pick(t, dailyCard);
+      await typeDay(t, '10');
+      expect(preview(t).headlineAmount, moreOrLessEquals(483.76));
+      expect(preview(t).rows.first.interest, moreOrLessEquals(140.00));
+      expect(preview(t).rows.first.principal, moreOrLessEquals(343.76));
+      expect(preview(t).n, 24);
+    });
+
+    testWidgets('保存:interestRule 传按日计息', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await pick(t, dailyCard);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.daily);
+    });
+
+    testWidgets('选卡贷或信用卡分期:不出现计息规则的选择', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await openAdvanced(t);
+
+      await tapScenario(t, 'cc');
+      expect(ruleLabel, findsNothing);
+      expect(periodCard, findsNothing);
+      expect(dailyCard, findsNothing);
+
+      await tapScenario(t, DebtScenarioCard.bank);
+      expect(ruleLabel, findsOneWidget);
+
+      await pickMore(t, DebtSubtypes.creditCard);
+      expect(ruleLabel, findsNothing);
+      expect(dailyCard, findsNothing);
+    });
+
+    testWidgets('周期是每周(编辑态):两张卡灰显、按「按期」显示选中、原因句出现;保存传按期',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      // 库里存的是按日计息,但周期是每周 —— 周期不适用时按「按期」显示与保存。
+      final existing = loan(
+          interestRule: InterestRule.daily,
+          cycle: RecurrenceCycle.weekly.index + 1,
+          weekdayMask: 1);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+
+      await openAdvanced(t);
+      expect(ruleLabel, findsOneWidget);
+      expect(tappable(t, periodCard), isFalse);
+      expect(tappable(t, dailyCard), isFalse);
+      expect(selected(t, periodCard), isTrue);
+      expect(selected(t, dailyCard), isFalse);
+      expect(find.text(kInterestRuleNotApplyNote), findsOneWidget);
+      expect(find.text(dailyHint), findsNothing,
+          reason: '按日计息不生效,年利率提示是原文');
+
+      expect(submitButton(t).onPressed, isNotNull);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.period);
+      expect(s.args()[#billingDay], 0);
+    });
+
+    testWidgets('先选按日计息再把周期改成每周:两张卡灰显、按「按期」显示选中、原因句出现,预览回到按期;保存传按期',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await pick(t, dailyCard);
+      expect(find.text(dailyHint), findsOneWidget);
+      final dailyHeadline = preview(t).headlineAmount;
+
+      await setPreset(t, '每周');
+      expect(find.text(dailyHint), findsNothing);
+      expect(tappable(t, periodCard), isFalse);
+      expect(tappable(t, dailyCard), isFalse);
+      expect(selected(t, periodCard), isTrue);
+      expect(selected(t, dailyCard), isFalse);
+      expect(find.text(kInterestRuleNotApplyNote), findsOneWidget);
+      // 预览回到按期:每周一期、首期利息 = 10000 × 14.4% × 7 ÷ 365 = 27.62
+      //(按日计息会是 7 ÷ 360 = 28.00)。
+      expect(preview(t).rows.first.interest, moreOrLessEquals(27.62));
+      expect(preview(t).headlineAmount, isNot(moreOrLessEquals(dailyHeadline)));
+
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.period);
+      expect(s.args()[#billingDay], 0);
+      expect(s.args()[#cycle], RecurrenceCycle.weekly.index + 1);
+    });
+
+    testWidgets('周期从每周改回每月:之前选的按日计息还在,预览也回来', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await pick(t, dailyCard);
+      final dailyHeadline = preview(t).headlineAmount;
+
+      await setPreset(t, '每周');
+      expect(selected(t, periodCard), isTrue);
+
+      await setPreset(t, '每月');
+      expect(tappable(t, dailyCard), isTrue);
+      expect(selected(t, dailyCard), isTrue);
+      expect(selected(t, periodCard), isFalse);
+      expect(find.text(kInterestRuleNotApplyNote), findsNothing);
+      expect(find.text(dailyHint), findsOneWidget);
+      expect(preview(t).headlineAmount, moreOrLessEquals(dailyHeadline));
+
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.daily);
+    });
+
+    testWidgets('先选按日计息再把分类改成卡贷:选择不出现,保存传按期', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo,
+          accounts: [_loanAccount(), _cashAccount(), _creditCardAccount()]);
+      registerFallbackValue(const CreateAccountParams(
+        name: '',
+        accountType: AccountType.liability,
+        category: AccountCategory.loan,
+        currencyCode: 'CNY',
+        initialBalanceCents: 0,
+        ownership: Ownership.personal,
+      ));
+      when(() => accountRepo.create(any()))
+          .thenAnswer((_) async => dartz.Right(_cardLoanCarrierAccount()));
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      await fillBasics(t);
+      await pick(t, dailyCard);
+      expect(selected(t, dailyCard), isTrue);
+
+      await tapScenario(t, 'cc');
+      expect(ruleLabel, findsNothing);
+      // 并入模式建卡贷:选挂接卡、填每期手续费。
+      await openDropdown(t, const ValueKey('cardLoanCardDropdown'));
+      await t.tap(find.text('招商银行信用卡').last);
+      await t.pumpAndSettle();
+      await openAdvanced(t);
+      await t.enterText(find.byKey(const ValueKey('cardLoanFeeField')), '50');
+      await tapSubmit(t);
+
+      expect(s.done(), isTrue);
+      expect(s.args()[#subtype], DebtSubtypes.cardLoan);
+      expect(s.args()[#interestRule], InterestRule.period);
+    });
+
+    testWidgets('编辑回显:库里是按日计息,打开就是选中状态,带日息提示', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo,
+          existing: loan(interestRule: InterestRule.daily, billingDay: 10));
+
+      await openAdvanced(t);
+      expect(selected(t, dailyCard), isTrue);
+      expect(selected(t, periodCard), isFalse);
+      expect(find.text(dailyHint), findsOneWidget);
+      expect(preview(t).rows.first.interest, moreOrLessEquals(140.00),
+          reason: '库里是按日计息(还款日 10,首期 36 天),预览按它算');
+    });
+
+    testWidgets('编辑:按期改成按日并保存 → repo.update 收到 interestRule 按日计息',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final existing = loan(billingDay: 10);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+
+      await openAdvanced(t);
+      await pick(t, dailyCard);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.daily);
+    });
+
+    testWidgets('编辑卡贷:不传 interestRule', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      final existing = loan(
+          subtype: DebtSubtypes.cardLoan,
+          billingDay: 5,
+          collectionAccountId: 'cc-1');
+      stubCommon(debtRepo, accountRepo,
+          accounts: [_loanAccount(), _creditCardAccount(id: 'cc-1')]);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+
+      expect(ruleLabel, findsNothing);
+      // 每期手续费编辑态必填(段③)。
+      await openAdvanced(t);
+      await t.enterText(find.byKey(const ValueKey('cardLoanFeeField')), '50');
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], isNull,
+          reason: '卡贷 → 卡贷不传 = 不动这一列');
+    });
+
+    testWidgets('编辑时把普通债务改成卡贷:interestRule 传按期', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final existing = loan(interestRule: InterestRule.daily);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+      await openAdvanced(t);
+      expect(selected(t, dailyCard), isTrue);
+
+      await tapScenario(t, 'cc');
+      expect(ruleLabel, findsNothing);
+      // 编辑态的并入模式必须选挂接卡才能提交;切到独立账单即可提交。
+      final independent = find.byKey(const ValueKey('cardLoanMode-independent'));
+      await scrollTo(t, independent);
+      await t.tap(independent);
+      await t.pumpAndSettle();
+      await openAdvanced(t);
+      await t.enterText(find.byKey(const ValueKey('cardLoanFeeField')), '50');
+      await tapSubmit(t);
+
+      expect(s.done(), isTrue);
+      expect(s.args()[#subtype], DebtSubtypes.cardLoan);
+      expect(s.args()[#interestRule], InterestRule.period,
+          reason: '普通债务改成卡贷:卡贷不按日计息,规则落成按期');
+    });
+
+    testWidgets('登录在线:两张卡灰显并写明原因;新建保存提交按期', (t) async {
+      GetIt.instance.registerSingleton<SessionModeTracker>(
+          SessionModeTracker()..isGuest = false);
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final s = stubCreate(debtRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      await openAdvanced(t);
+      expect(tappable(t, periodCard), isFalse);
+      expect(tappable(t, dailyCard), isFalse);
+      expect(find.text(kInterestRuleOnlineNote), findsOneWidget);
+      await fillBasics(t);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.period);
+    });
+
+    testWidgets('登录在线:编辑按日计息的贷款,已有的值原样提交', (t) async {
+      GetIt.instance.registerSingleton<SessionModeTracker>(
+          SessionModeTracker()..isGuest = false);
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      final existing = loan(interestRule: InterestRule.daily);
+      final s = stubUpdate(debtRepo, existing);
+      await pumpForm(t, debtRepo, accountRepo, existing: existing);
+
+      await openAdvanced(t);
+      expect(selected(t, dailyCard), isTrue,
+          reason: '登录在线时显示已有的值');
+      expect(tappable(t, dailyCard), isFalse);
+      expect(tappable(t, periodCard), isFalse);
+      expect(find.text(kInterestRuleOnlineNote), findsOneWidget);
+      await tapSubmit(t);
+      expect(s.done(), isTrue);
+      expect(s.args()[#interestRule], InterestRule.daily);
+    });
+
+    testWidgets('游客态:选择卡可点,不显示原因句', (t) async {
+      GetIt.instance.registerSingleton<SessionModeTracker>(
+          SessionModeTracker()..isGuest = true);
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+
+      await openAdvanced(t);
+      expect(find.text(kInterestRuleOnlineNote), findsNothing);
+      expect(tappable(t, dailyCard), isTrue);
+      await pick(t, dailyCard);
+      expect(selected(t, dailyCard), isTrue);
+    });
+
+    testWidgets('利息减免:预览只减利息、不动本金,与保存后的期表同一做法', (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      await t.enterText(find.byKey(const ValueKey('waiverField')), '200');
+      await t.pumpAndSettle();
+
+      // 减免 200 元:首期利息 120.00 全扣;第 2 期 115.66 扣掉剩下的 80 → 35.66;
+      // 第 3 期起不减。本金与月供不变。
+      final p = preview(t);
+      expect(p.rows[0].principal, moreOrLessEquals(362.02));
+      expect(p.rows[0].interest, 0);
+      expect(p.rows[1].principal, moreOrLessEquals(366.36));
+      expect(p.rows[1].interest, moreOrLessEquals(35.66));
+      expect(p.rows[2].interest, moreOrLessEquals(111.26));
+      expect(p.headlineAmount, moreOrLessEquals(482.02));
+      expect(p.totalInterest, moreOrLessEquals(1368.49));
+      expect(p.totalPayment, moreOrLessEquals(11368.49));
+    });
+  });
 }
 
 /// 复用 _emptyDetail 的 Debt 结构,counterparty/version/subtype 可指定。
@@ -3832,6 +4444,7 @@ bool Function() _stubDebtUpdate(_MockDebtRepo debtRepo) {
           nth: any(named: 'nth'),
           interestWaivedCents: any(named: 'interestWaivedCents'),
           billingDay: any(named: 'billingDay'),
+          interestRule: any(named: 'interestRule'),
           termPeriods: any(named: 'termPeriods')))
       .thenAnswer((_) {
     updated = true;
