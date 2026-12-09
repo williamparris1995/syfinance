@@ -21,6 +21,7 @@ import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/recurrence/recurrence_rule.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -30,6 +31,7 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
@@ -56,6 +58,10 @@ Debt _debt({
   DateTime? dueDate,
   int totalPrincipalCents = 280000000, // 280 万
   int remainingPrincipalCents = 210000000, // 剩 210 万 → 已还 25%
+  String subtype = '',
+  int cycle = 2,
+  int weekdayMask = 0,
+  InterestRule interestRule = InterestRule.period,
 }) =>
     Debt(
       id: id,
@@ -68,6 +74,10 @@ Debt _debt({
       totalPrincipalCents: totalPrincipalCents,
       remainingPrincipalCents: remainingPrincipalCents,
       version: 1,
+      subtype: subtype,
+      cycle: cycle,
+      weekdayMask: weekdayMask,
+      interestRule: interestRule,
       createdAt: DateTime(2021, 6, 15),
       updatedAt: DateTime(2026, 6, 1),
     );
@@ -1280,6 +1290,66 @@ void main() {
       // 错误态页面可见且标题 port 保持 null。
       expect(find.text('加载失败'), findsOneWidget);
       expect(GetIt.instance<ShellDetailTitle>().value, isNull);
+    });
+  });
+
+  // F76 计息规则:借款信息卡在「摊还方法」下面多一行(FR-13)。信用卡分期与卡贷
+  // 不适用,没有这一行;周期不是每月的普通贷款照常有这一行。
+  group('F76 计息规则', () {
+    final loanCard = find.byKey(const ValueKey('sideLoanCard'));
+    Finder inLoanCard(String text) =>
+        find.descendant(of: loanCard, matching: find.text(text));
+
+    Future<void> pumpDebt(WidgetTester t, Debt debt) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(_harness(detail: _detail(debt: debt)));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('信息栏在「摊还方法」下面显示「计息规则」:按日计息', (t) async {
+      await pumpDebt(t, _debt(
+          subtype: DebtSubtypes.creditLoan,
+          interestRule: InterestRule.daily));
+
+      expect(inLoanCard('计息规则'), findsOneWidget);
+      expect(inLoanCard('按日计息'), findsOneWidget);
+      expect(
+          t.getTopLeft(inLoanCard('摊还方法')).dy,
+          lessThan(t.getTopLeft(inLoanCard('计息规则')).dy),
+          reason: '计息规则排在摊还方法下面');
+    });
+
+    testWidgets('按期的贷款显示「按期」;周期是每周的普通贷款也显示「按期」',
+        (t) async {
+      await pumpDebt(t, _debt(subtype: DebtSubtypes.creditLoan));
+      expect(inLoanCard('计息规则'), findsOneWidget);
+      expect(inLoanCard('按期'), findsOneWidget);
+      expect(inLoanCard('按日计息'), findsNothing);
+
+      GetIt.instance.unregister<AccountRepository>();
+      await pumpDebt(t, _debt(
+          subtype: DebtSubtypes.creditLoan,
+          cycle: RecurrenceCycle.weekly.index + 1,
+          weekdayMask: 1));
+      expect(inLoanCard('计息规则'), findsOneWidget);
+      expect(inLoanCard('按期'), findsOneWidget);
+    });
+
+    testWidgets('信用卡分期和卡贷的详情页没有这一行', (t) async {
+      await pumpDebt(t, _debt(
+          subtype: DebtSubtypes.creditCard,
+          interestRule: InterestRule.daily));
+      expect(inLoanCard('计息规则'), findsNothing);
+      expect(inLoanCard('按日计息'), findsNothing);
+
+      GetIt.instance.unregister<AccountRepository>();
+      await pumpDebt(t, _debt(
+          subtype: DebtSubtypes.cardLoan,
+          interestRule: InterestRule.daily));
+      expect(inLoanCard('计息规则'), findsNothing);
+      expect(inLoanCard('按日计息'), findsNothing);
     });
   });
 }

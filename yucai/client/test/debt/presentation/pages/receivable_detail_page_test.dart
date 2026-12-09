@@ -30,6 +30,7 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
@@ -60,6 +61,8 @@ Debt _receivable({
   String contractRef = 'BO-2026-0215.pdf',
   String? collectionAccountId = 'acct-1',
   int remainingTrendCents = -869900, // 负 = 较上月减少(收回,绿)
+  String subtype = '',
+  InterestRule interestRule = InterestRule.period,
 }) =>
     Debt(
       id: id,
@@ -78,6 +81,8 @@ Debt _receivable({
       contractRef: contractRef,
       collectionAccountId: collectionAccountId,
       remainingTrendCents: remainingTrendCents,
+      subtype: subtype,
+      interestRule: interestRule,
     );
 
 PaymentEntry _entry({
@@ -390,11 +395,15 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       await t.pumpWidget(_harness(detail: _detail()));
       await t.pumpAndSettle();
-      // 滚到 schedule 区(segmented 在表上方)。
+      // 滚到 schedule 区(segmented 在表上方)。固定滚动量之后筛选段可能落在视口
+      // 外(页面高度随信息栏行数变),点按前先把它滚进来。
       final scrollable = pageScrollable();
       await t.drag(scrollable, const Offset(0, -600));
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('filterSegment-已收')));
+      final segment = find.byKey(const ValueKey('filterSegment-已收'));
+      await t.ensureVisible(segment);
+      await t.pumpAndSettle();
+      await t.tap(segment);
       await t.pumpAndSettle();
       // 已收 = e1/e2(2026-03-15/2026-04-15)2 期;待收/逾期期次日期不出现。
       expect(find.textContaining('2026-03-15', skipOffstage: false), findsWidgets);
@@ -413,7 +422,10 @@ void main() {
       final scrollable = pageScrollable();
       await t.drag(scrollable, const Offset(0, -600));
       await t.pumpAndSettle();
-      await t.tap(find.byKey(const ValueKey('filterSegment-逾期')));
+      final segment = find.byKey(const ValueKey('filterSegment-逾期'));
+      await t.ensureVisible(segment);
+      await t.pumpAndSettle();
+      await t.tap(segment);
       await t.pumpAndSettle();
       // 逾期 = e3(2026-06-15)1 期;其他期次日期不出现。
       expect(find.textContaining('2026-06-15', skipOffstage: false), findsWidgets);
@@ -1023,6 +1035,29 @@ void main() {
           reason: 'error:次级全禁用');
       expect(dock.muted.every((a) => a.onTap == null), isTrue,
           reason: 'error:淡显组全禁用');
+    });
+  });
+
+  // F76 计息规则:借出款详情页的借款信息卡同样有这一行(FR-13 的债权一侧)。
+  group('F76 计息规则', () {
+    testWidgets('借出款详情页同样有这一行(FR-13 的债权一侧)', (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(_harness(detail: _detail(debt: _receivable(
+          subtype: ReceivableSubtypes.business,
+          interestRule: InterestRule.daily))));
+      await t.pumpAndSettle();
+
+      final loanCard = find.byKey(const ValueKey('sideLoanCard'));
+      Finder inLoanCard(String text) =>
+          find.descendant(of: loanCard, matching: find.text(text));
+      expect(inLoanCard('计息规则'), findsOneWidget);
+      expect(inLoanCard('按日计息'), findsOneWidget);
+      expect(
+          t.getTopLeft(inLoanCard('摊还方法')).dy,
+          lessThan(t.getTopLeft(inLoanCard('计息规则')).dy),
+          reason: '计息规则排在摊还方法下面');
     });
   });
 }

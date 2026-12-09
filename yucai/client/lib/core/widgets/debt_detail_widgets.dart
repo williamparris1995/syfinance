@@ -12,6 +12,7 @@ import 'package:yucai_client/core/widgets/gold_amount.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/domain/debt_query.dart';
 
@@ -1539,6 +1540,11 @@ class DebtDetailSidePanel extends StatelessWidget {
       DebtSideRowData(k: sem.sideLentDateLabel, v: sharedFmtDate(debt.startDate), mono: true),
       DebtSideRowData(k: '到期日期', v: sharedFmtDate(debt.dueDate), mono: true),
       DebtSideRowData(k: '摊还方法', v: sharedAmortLabel(debt.amortization)),
+      // F76 计息规则(FR-13):信用卡分期与卡贷不适用,不显示这一行。
+      if (debt.subtype != DebtSubtypes.creditCard &&
+          debt.subtype != DebtSubtypes.cardLoan)
+        DebtSideRowData(
+            k: '计息规则', v: interestRuleLabel(debt.interestRule)),
       DebtSideRowData(
         k: '合同/借据',
         v: contractDisplay,
