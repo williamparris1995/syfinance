@@ -983,5 +983,70 @@ void main() {
       await tester.pumpAndSettle();
       verifyNever(() => txnRepo.delete(any()));
     });
+
+    // 评审修复 1(State 缓存错挂):_settlementLink 是「某一笔交易」的属性;
+    // ListView.builder 按下标复用元素,行不按交易 id 设 key 时,列表变动后
+    // 旧交易的关联会被带到占这个行位的另一笔交易上。
+    testWidgets('列表变动后行位复用,不把结清关联错挂到别的行(评审修复 1)',
+        (tester) async {
+      final getIt = GetIt.instance;
+      getIt.registerSingleton<SessionModeTracker>(
+          SessionModeTracker()..isGuest = false);
+      addTearDown(() => getIt.unregister<SessionModeTracker>());
+      final lookup = _FakeLookup();
+      getIt.registerSingleton<SettlementTransactionLookup>(lookup);
+      addTearDown(() => getIt.unregister<SettlementTransactionLookup>());
+      // 只有 t1 是结清交易;别的交易(含 t2)一律返回空。
+      when(() => lookup.settlementLinkFor(any()))
+          .thenAnswer((_) async => null);
+      when(() => lookup.settlementLinkFor('t1'))
+          .thenAnswer((_) async => _settlementLink);
+      when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
+          ListTransactionsResult(transactions: [
+            _txn('t1', DateTime(2026, 6, 19)),
+            _txn('t2', DateTime(2026, 6, 18)),
+          ], nextPageToken: '')));
+
+      await pumpPage(tester, const Size(1440, 900));
+
+      // 起始:第一行是结清交易 t1 → 「删除」置灰 + 说明行。
+      ContextMenuRegion regionOf(String desc) =>
+          tester.widget<ContextMenuRegion>(find.ancestor(
+              of: find.text(desc),
+              matching: find.byType(ContextMenuRegion)));
+      expect(regionOf('交易 t1').items[1].enabled, isFalse,
+          reason: '夹具自检:t1 查到结清关联,删除置灰');
+      expect(regionOf('交易 t1').items[2].label, kSettlementDeleteOnlineNote);
+
+      // 列表变动(换筛选重查):t1 退出列表,t2 占到第一个行位。
+      when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
+          ListTransactionsResult(transactions: [
+            _txn('t2', DateTime(2026, 6, 18)),
+          ], nextPageToken: '')));
+      await tester.tap(find.text('支出').first);
+      await tester.pumpAndSettle();
+
+      // 该行现在承载的是普通交易 t2:删除可点、没有说明行。
+      expect(regionOf('交易 t2').items[1].enabled, isTrue,
+          reason: 't2 不是结清交易,不能带着 t1 的关联被置灰');
+      expect(
+          regionOf('交易 t2')
+              .items
+              .any((i) => i.label == kSettlementDeleteOnlineNote),
+          isFalse,
+          reason: 't2 行不应有说明行');
+
+      // 右键删除 → 普通确认框(不是结清专用文案)。
+      await _rightClick(tester, find.text('交易 t2'));
+      expect(find.text(kSettlementDeleteOnlineNote), findsNothing);
+      await tester.tap(find.text('删除').last);
+      await tester.pumpAndSettle();
+      expect(find.text('删除交易'), findsOneWidget,
+          reason: '普通交易弹普通确认框');
+      expect(find.text('删除结清交易'), findsNothing);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      verifyNever(() => txnRepo.delete(any()));
+    });
   });
 }

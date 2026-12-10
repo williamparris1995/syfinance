@@ -468,6 +468,12 @@ class _ContentState extends State<_Content> {
             : ColoredBox(
                 color: context.yucai.surface,
                 child: _TxTableRow(
+                  // F77(评审修复 1):State 里缓存的是**这一笔交易**的结清
+                  // 关联;ListView.builder 按下标复用元素,不按交易 id 设 key
+                  // 的话,列表变动(删除回拉/换筛选/排序)后旧交易的关联会被
+                  // 错挂到占这个行位的另一笔交易上。key 保证一个 State 不换
+                  // 交易,无需 didUpdateWidget 重查。
+                  key: ValueKey('txn-${txn.id}'),
                   txn: txn,
                   accountNameOf: (id) => _accountNameOf(accounts, id),
                   accountOf: (id) => _accountOf(accounts, id),
@@ -1103,6 +1109,8 @@ class _DayRow extends StatelessWidget {
 /// 要弹结清专用确认框)。
 class _TxTableRow extends StatefulWidget {
   const _TxTableRow({
+    // F77(评审修复 1):实例化处按交易 id 传入,见其注释。
+    super.key,
     required this.txn,
     required this.accountNameOf,
     required this.accountOf,
