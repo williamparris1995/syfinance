@@ -47,6 +47,18 @@ class _ThrowingListener implements TransactionRemovalListener {
   }) async => throw StateError('revoker exploded');
 }
 
+/// 只数调用次数的假端口(FR-11:修改交易不得调回看端口)。
+class _CountingListener implements TransactionRemovalListener {
+  var calls = 0;
+
+  @override
+  Future<void> onTransactionRemoved(
+    String transactionId, {
+    required bool markPending,
+  }) async =>
+      calls++;
+}
+
 void main() {
   late db.AppDatabase database;
   late TransactionLocalDataSource txns;
@@ -311,5 +323,61 @@ void main() {
     expect(await lookup.settlementLinkFor('txn-other'), isNull);
     // 交易不存在 → 空。
     expect(await lookup.settlementLinkFor('nope'), isNull);
+  });
+
+  test('挂在结清交易上的期次当时未还:也一并解除关联(不要求已还)', () async {
+    await seedSettledFixture();
+    // 追加一行裁定 2 的形态:未还(paid=false、paid_cents=0)但挂着
+    // 'txn-settle'。既有 5 条测试的夹具不动,本测试单独补种这一行。
+    await debts.insertScheduleEntry(db.PaymentScheduleEntriesCompanion.insert(
+      id: 's5',
+      debtId: 'd1',
+      paymentDate: DateTime.utc(2027, 5, 5),
+      principalCents: 3600,
+      interestCents: 1200,
+      totalCents: 4800,
+      paidCents: 0,
+      paid: false,
+      transactionId: const Value('txn-settle'),
+    ));
+    await txns.delete('txn-settle');
+    // 未还的关联期次:交易关联解除成 NULL,paid/paid_cents 本就是未还值、
+    // 维持未还(「只处理已还期次」的突变在这里红在 transaction_id 上)。
+    final after = await debts.getScheduleByDebt('d1');
+    final byId = {for (final s in after) s.id: s};
+    expect(byId['s5']!.paid, isFalse);
+    expect(byId['s5']!.paidCents, 0);
+    expect(byId['s5']!.transactionId, isNull);
+    // 另外两行已还的关联期次照旧退回未还。
+    for (final id in ['s1', 's2']) {
+      expect(byId[id]!.paid, isFalse, reason: id);
+      expect(byId[id]!.paidCents, 0, reason: id);
+      expect(byId[id]!.transactionId, isNull, reason: id);
+    }
+  });
+
+  test('修改交易不调回看:期次和标记都不动', () async {
+    await seedSettledFixture();
+    // 只数调用次数的假端口(FR-11 在数据层的保证:改交易不动期次)。
+    final counting = _CountingListener();
+    final updating = TransactionLocalDataSource(
+      database,
+      BalanceLocalUpdater(database),
+      removalListener: counting,
+    );
+    final before = await debts.getScheduleByDebt('d1');
+    final t = await updating.getById('txn-settle');
+    await updating.update(UpdateTransactionParams(
+      id: t.id,
+      version: t.version,
+      description: '提前结清 银行(改备注)',
+      entries: t.entries,
+    ));
+    // 假端口一次都没被调。
+    expect(counting.calls, 0);
+    // 全部期次逐字段不变。
+    expect(await debts.getScheduleByDebt('d1'), before);
+    // 结清标记原样。
+    expect((await debts.getDebtById('d1'))!.settlementTxnId, 'txn-settle');
   });
 }
