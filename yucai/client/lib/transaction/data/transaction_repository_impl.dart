@@ -15,16 +15,22 @@ import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/data/transaction_remote_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
 @LazySingleton(as: TransactionRepository)
 class TransactionRepositoryImpl implements TransactionRepository {
-  TransactionRepositoryImpl(this._remote, this._local, this._tracker, [this._mirror]);
+  TransactionRepositoryImpl(this._remote, this._local, this._tracker,
+      [this._mirror, this.settlementLookup]);
 
   final TransactionRemoteDataSource _remote;
   final TransactionLocalDataSource _local;
   final SessionModeTracker _tracker;
   final BoundMirror? _mirror;
+
+  /// F77 结清关联查询端口(可空,缺省空):登录在线删除时先回看这笔交易
+  /// 是不是结清交易;替身仓库未注入时不查(行为逐位不变)。
+  final SettlementTransactionLookup? settlementLookup;
 
   /// F10 FR-1:三态数据路由(guestLocal / boundRemote / boundOfflineLocal)。
   /// guest 或 bound-offline(断网 / 离线冷启动)走本地 drift;仅绑定在线走
@@ -74,9 +80,20 @@ class TransactionRepositoryImpl implements TransactionRepository {
           (markPending) => _local.update(params, markPending: markPending));
 
   @override
-  Future<Either<Failure, void>> delete(String id) =>
-      _routedWrite(MirrorModule.transaction, () => _remote.delete(id),
-          (markPending) => _local.delete(id, writeTombstone: markPending));
+  Future<Either<Failure, void>> delete(String id) async {
+    // F77(ADR-7):登录在线删除结清交易被拒 —— 路由判定在线时先查回看
+    // 端口,是结清交易就直接拒绝,不碰远端也不碰本机(走不到 FR-1b 降级
+    // 那一步;判定离线时本来就走本机)。端口为空(替身仓库)不查。
+    if (_tracker.resolveDataRoute() == DataRoute.boundRemote &&
+        settlementLookup != null) {
+      final link = await settlementLookup!.settlementLinkFor(id);
+      if (link != null) {
+        return const Left(ServerFailure('登录在线模式下暂不支持撤销提前结清'));
+      }
+    }
+    return _routedWrite(MirrorModule.transaction, () => _remote.delete(id),
+        (markPending) => _local.delete(id, writeTombstone: markPending));
+  }
 
   /// 反馈⑦(表单历史填写票):描述建议恒读本地 drift —— 无对应服务端 RPC,
   /// 且 bound 在线时远端写成功后 [BoundMirror.refreshModule] 已同步本地镜像
