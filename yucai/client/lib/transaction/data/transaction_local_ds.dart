@@ -11,6 +11,7 @@ import 'package:yucai_client/core/localdb/daos/transaction_dao.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/transaction/data/balance_updater.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
@@ -25,12 +26,19 @@ import 'package:yucai_client/transaction/domain/value_objects.dart';
 ///    a single bucket — both leave dailyAvg 0).
 @LazySingleton()
 class TransactionLocalDataSource {
-  TransactionLocalDataSource(this._database, this._balances, {Uuid? uuid})
-      : _uuid = uuid ?? const Uuid();
+  TransactionLocalDataSource(this._database, this._balances,
+      {Uuid? uuid, TransactionRemovalListener? removalListener})
+      : _uuid = uuid ?? const Uuid(),
+        _removalListener = removalListener; // ignore: prefer_initializing_formals
 
   final db.AppDatabase _database;
   final BalanceLocalUpdater _balances;
   final Uuid _uuid;
+
+  /// F77 回看 port(跨模块:debt data 层实现,任务 5 getIt 注入)。null =
+  /// no-op(旧调用方/测试零变化);删除交易时在删除事务内回调 —— 结清
+  /// 交易则期次退回未还、债务行清标记,抛异常 = 整次删除回滚。
+  final TransactionRemovalListener? _removalListener;
 
   TransactionDao get _dao => _database.transactionDao;
   AccountDao get _accounts => _database.accountDao;
@@ -366,6 +374,13 @@ class TransactionLocalDataSource {
       final oldEntries = await _dao.watchEntriesByTransaction(id).first;
       await _balances.applyEntries(oldEntries, -1);
       await _dao.deleteTransactionById(id); // entries cascade via FK
+      // F77 回看端口:同事务内回调(实现持有同一 AppDatabase 实例)——
+      // 结清交易则期次退回未还、债务行清结清标记;抛异常 = 整次删除回滚;
+      // 非结清交易实现内部立刻返回。markPending 跟随 writeTombstone(写
+      // 墓碑 = 绑定离线路由,期次回看的本地事实同批待上行)。update 不调
+      // 端口(规格 FR-11:改交易不动期次)。
+      await _removalListener?.onTransactionRemoved(id,
+          markPending: writeTombstone);
       if (writeTombstone) {
         await _database.syncTombstoneDao.upsertTombstone(
             db.SyncTombstonesCompanion.insert(
