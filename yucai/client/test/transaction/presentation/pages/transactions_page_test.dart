@@ -76,9 +76,8 @@ Transaction _txn(String id, DateTime date, {int amount = 5000}) {
   );
 }
 
-Widget _harness({required Widget child, required Size size, ThemeData? theme}) {
+Widget _harness({required Widget child, required Size size}) {
   return MaterialApp(
-    theme: theme,
     home: MediaQuery(
       data: MediaQueryData(size: size),
       child: Scaffold(body: child),
@@ -125,10 +124,9 @@ void main() {
             )));
   });
 
-  Future<void> pumpPage(WidgetTester tester, Size size, {ThemeData? theme}) async {
+  Future<void> pumpPage(WidgetTester tester, Size size) async {
     await tester.pumpWidget(_harness(
       size: size,
-      theme: theme,
       child: BlocProvider<TransactionBloc>(
         create: (_) {
           final b = TransactionBloc(txnRepo);
@@ -932,23 +930,7 @@ void main() {
       when(() => lookup.settlementLinkFor('t1'))
           .thenAnswer((_) async => _settlementLink);
 
-      await pumpPage(
-        tester,
-        const Size(1440, 900),
-        // F77 说明行 17 字:项内 Row = 图标 15 + 间距 10 + 文字 17×(13.5+
-        // letterSpacing 0.1) = 256.2,恰好压在 Material 弹层默认最大宽 280
-        // (项内预算 256)之上 0.2px —— 字体无关(中日韩字宽=em)。产品里
-        // 同样溢出 0.2px(子像素,发布模式不可见)。仅在本测试宿主里把弹层
-        // 文字的 letterSpacing 置 0(字号/文案/图标/组件包均未动)让它可
-        // 断言;产品侧怎么收口(组件包换行或放宽弹层)见任务 7 报告疑虑。
-        theme: ThemeData(
-          popupMenuTheme: const PopupMenuThemeData(
-            labelTextStyle: WidgetStatePropertyAll(TextStyle(
-              letterSpacing: 0,
-            )),
-          ),
-        ),
-      );
+      await pumpPage(tester, const Size(1440, 900));
       // 在线:初始化每行查一次结清关联。
       verify(() => lookup.settlementLinkFor('t1')).called(1);
 
