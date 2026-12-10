@@ -378,4 +378,45 @@ void main() {
           utcOf(utc.unpaidPeriods[i].paymentDate));
     }
   });
+  test('还款日相同的期次:先按期表顺序排好(稳定排序)', () {
+    // 40 期、只有两个还款日:奇数序位(k1、k3、…、k39)都在 2027-01-10,偶数
+    // 序位(k2、k4、…、k40)都在 2027-02-10。期数刻意多于 Dart 排序的插入
+    // 排序阈值(32)——小表用插入排序,对相等的比较键本来就稳定,看不出决胜
+    // 代码在不在;大表走快速排序,去掉「再按期表顺序」的下标决胜就会打乱同
+    // 日期的期次,这条测试钉住它(design L2 头注、简报裁定 1)。
+    final schedule = [
+      for (var i = 1; i <= 40; i++)
+        p('k$i', i.isOdd ? d('2027-01-10') : d('2027-02-10'), 1000, 100),
+    ];
+    final e = estimateEarlySettlement(
+      schedule: schedule,
+      annualRatePercent: 14.4,
+      startDate: d('2026-12-05'),
+      settlementDate: d('2027-01-25'),
+      today: d('2027-01-25'),
+    );
+    expect(e.rejection, isNull);
+    expect(e.days, 15); // 起点 = 最后已到期 2027-01-10(无已还期次)
+    final odds = [for (var i = 1; i <= 40; i += 2) 'k$i'];
+    final evens = [for (var i = 2; i <= 40; i += 2) 'k$i'];
+    List<String> ids(List<PaymentEntry> entries) =>
+        [for (final entry in entries) entry.id];
+    // 已到期 20 期(k1…k39 奇数):还款日相同,按期表顺序。
+    expect(ids(e.duePeriods), odds);
+    // 未还 40 期:先已到期组、后未到期组,组内同样按期表顺序。
+    expect(ids(e.unpaidPeriods), [...odds, ...evens]);
+    // 摊分落点跟着这个顺序:余数 250 → 排好后的前三期 k1、k3、k5 依次取
+    // min(100, 余数) = 100、100、50,其余 0,合计 250。
+    final amounts = allocateSettlementInterest(
+        unpaidPeriods: e.unpaidPeriods,
+        settlementDate: d('2027-01-25'),
+        interestCents: 250);
+    expect(amounts, [100, 100, 50, ...List<int>.filled(37, 0)]);
+    final pairs = [
+      for (var i = 0; i < e.unpaidPeriods.length; i++)
+        (e.unpaidPeriods[i].id, amounts[i]),
+    ];
+    expect(pairs.take(3), [('k1', 100), ('k3', 100), ('k5', 50)]);
+    expect(pairs.skip(3).every((pair) => pair.$2 == 0), isTrue);
+  });
 }
