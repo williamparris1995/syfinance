@@ -8,6 +8,7 @@ import 'package:yucai_client/account/domain/account_visibility.dart';
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
+import 'package:yucai_client/core/session_mode/online_mode.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/core/widgets/current_route_selection_area.dart';
@@ -17,12 +18,14 @@ import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/settlement_delete_confirm.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_split_summary.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_view_calc.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
@@ -1095,7 +1098,10 @@ class _DayRow extends StatelessWidget {
   }
 }
 
-class _TxTableRow extends StatelessWidget {
+/// F77(7/10) 改有状态:登录在线时初始化查一次本行的结清关联(右键「删除」
+/// 置灰依据);本机模式不查,点「删除」时现查一次(离线允许删,但结清交易
+/// 要弹结清专用确认框)。
+class _TxTableRow extends StatefulWidget {
   const _TxTableRow({
     required this.txn,
     required this.accountNameOf,
@@ -1113,45 +1119,75 @@ class _TxTableRow extends StatelessWidget {
   /// 保留当前筛选 —— 与 didPopNext 回拉同语义)。
   final VoidCallback? onDeleted;
 
+  @override
+  State<_TxTableRow> createState() => _TxTableRowState();
+}
+
+class _TxTableRowState extends State<_TxTableRow> {
+  /// F77:初始化查到的结清关联(登录在线且查到才非空)。
+  SettlementLink? _settlementLink;
+
+  @override
+  void initState() {
+    super.initState();
+    _initSettlementLink();
+  }
+
+  /// F77:只有登录在线且端口已注册才查一次;本机模式(游客/登录离线)
+  /// 一条查询都不发。查到再 setState(先判 mounted);查询抛错按查不到处理。
+  Future<void> _initSettlementLink() async {
+    final lookup = settlementLookupOrNull();
+    if (!isBoundOnline() || lookup == null) return;
+    SettlementLink? link;
+    try {
+      link = await lookup.settlementLinkFor(widget.txn.id);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || link == null) return;
+    setState(() => _settlementLink = link);
+  }
+
   /// 反馈1b:右键「复制备注」—— Clipboard 直写(先例 feedback_launcher
   /// Clipboard.setData;本文件 TagRepository/TransactionRepository getIt
   /// 直取同款 widget 层先例)。
   void _copyNote(BuildContext context) {
-    Clipboard.setData(ClipboardData(text: txn.description));
+    Clipboard.setData(ClipboardData(text: widget.txn.description));
     AppToast.show(context, '已复制备注', type: ToastType.success);
   }
 
-  /// 反馈1b:右键「删除」—— 确认对话框文案同详情页 _delete(冲销语义),
-  /// 执行走 repo.delete(直连;列表 bloc 的 _onDelete 是详情页状态机,
-  /// 不复用),成功后 toast + 回拉列表。
+  /// F77:先取结清关联(初始化查到的那份,没有就现查一次),再走共用的
+  /// [confirmDeleteTransaction](结清交易换结清专用文案);取到结清关联且
+  /// 登录在线时直接返回(双保险,不弹框 —— 仓库层本就会拒绝)。
+  Future<SettlementLink?> _currentSettlementLink() async {
+    final cached = _settlementLink;
+    if (cached != null) return cached;
+    final lookup = settlementLookupOrNull();
+    if (lookup == null) return null;
+    try {
+      return await lookup.settlementLinkFor(widget.txn.id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 反馈1b:右键「删除」—— 执行走 repo.delete(直连;列表 bloc 的
+  /// _onDelete 是详情页状态机,不复用),成功后 toast + 回拉列表。
   Future<void> _delete(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('删除交易'),
-        content: Text('删除「${txn.description.isEmpty ? '此交易' : txn.description}」'
-            '将生成一条冲销分录，撤销该笔借贷记录。此操作不可撤销。'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dctx, false),
-              child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, true),
-            child: Text('删除',
-                style: TextStyle(color: context.yucai.negative)),
-          ),
-        ],
-      ),
-    );
+    final link = await _currentSettlementLink();
+    if (!context.mounted) return;
+    if (link != null && isBoundOnline()) return;
+    final ok = await confirmDeleteTransaction(context,
+        description: widget.txn.description, link: link);
     if (ok != true || !context.mounted) return;
-    final result = await getIt<TransactionRepository>().delete(txn.id);
+    final result = await getIt<TransactionRepository>().delete(widget.txn.id);
     if (!context.mounted) return;
     result.fold(
       (failure) => AppToast.show(context, failure.displayMessage,
           type: ToastType.error),
       (_) {
         AppToast.show(context, '已删除', type: ToastType.success);
-        onDeleted?.call();
+        widget.onDeleted?.call();
       },
     );
   }
@@ -1161,7 +1197,8 @@ class _TxTableRow extends StatelessWidget {
   Widget build(BuildContext context) {
     // 底层计算单源(txn_view_calc,2026-10-26):flavour/账户格/转账判定
     // 不再持有本地副本。
-    final flavour = txnFlavourOf(txn, accountOf);
+    final txn = widget.txn;
+    final flavour = txnFlavourOf(txn, widget.accountOf);
     final amount = txn.totalDebitCents; // 表格用主金额（借方合计）展示
     final cell = _resolveAccountCell();
 
@@ -1169,6 +1206,7 @@ class _TxTableRow extends StatelessWidget {
     // 既有 /transactions/:id/edit 路由;复制/删除见上;共享组件
     // ContextMenuRegion(translucent 不进主键竞技场,行 tap/悬停
     // 既有测试零扰动)。两类先例面之一,不铺开。
+    // F77:查到了结清关联 → 「删除」置灰,后面加一项不可点的说明行。
     return ContextMenuRegion(
       items: [
         MenuItemData(
@@ -1180,8 +1218,16 @@ class _TxTableRow extends StatelessWidget {
           label: '删除',
           icon: LucideIcons.trash2,
           destructive: true,
+          enabled: _settlementLink == null,
           onTap: () => _delete(context),
         ),
+        if (_settlementLink != null)
+          MenuItemData(
+            label: kSettlementDeleteOnlineNote,
+            icon: LucideIcons.info,
+            enabled: false,
+            onTap: () {},
+          ),
         MenuItemData(
           label: '复制备注',
           icon: LucideIcons.copy,
@@ -1189,7 +1235,7 @@ class _TxTableRow extends StatelessWidget {
         ),
       ],
       child: InkWell(
-      onTap: () => onOpenDetail(txn.id),
+      onTap: () => widget.onOpenDetail(txn.id),
       child: Padding(
         padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2),
@@ -1209,8 +1255,8 @@ class _TxTableRow extends StatelessWidget {
               child: _TxMain(
                 description: txn.description,
                 flavour: flavour,
-                secondary:
-                    _withSplitLine(_secondaryLine(cell), txn, accountOf),
+                secondary: _withSplitLine(
+                    _secondaryLine(cell), txn, widget.accountOf),
                 category: cell.categoryAccount,
               ),
             ),
@@ -1227,7 +1273,7 @@ class _TxTableRow extends StatelessWidget {
                       fromLabel: cell.fromLabel, toLabel: cell.toLabel)
                   : _AccountTag(
                       label: cell.primaryLabel,
-                      account: accountOf(cell.primaryAccountId)),
+                      account: widget.accountOf(cell.primaryAccountId)),
             ),
             const SizedBox(width: AppSpacing.sm),
             SizedBox(
@@ -1250,7 +1296,7 @@ class _TxTableRow extends StatelessWidget {
               width: 36,
               child: Align(
                 alignment: Alignment.centerRight,
-                child: _RowOpMenu(onTap: () => onOpenDetail(txn.id)),
+                child: _RowOpMenu(onTap: () => widget.onOpenDetail(txn.id)),
               ),
             ),
           ],
@@ -1270,15 +1316,15 @@ class _TxTableRow extends StatelessWidget {
 
   /// 解析账户列内容:计算走 [txnAccountCellOf] 单源,这里只做名称映射。
   _AccountCell _resolveAccountCell() {
-    final c = txnAccountCellOf(txn, accountOf);
+    final c = txnAccountCellOf(widget.txn, widget.accountOf);
     if (c.isTransfer) {
       return _AccountCell.transfer(
-        accountNameOf(c.fromAccountId),
-        accountNameOf(c.toAccountId),
+        widget.accountNameOf(c.fromAccountId),
+        widget.accountNameOf(c.toAccountId),
       );
     }
     return _AccountCell.single(
-      accountNameOf(c.primaryAccountId),
+      widget.accountNameOf(c.primaryAccountId),
       c.categoryAccount,
       c.primaryAccountId,
     );

@@ -79,6 +79,7 @@ import 'package:yucai_client/report/presentation/pages/financial_report_page.dar
 import 'package:yucai_client/report/presentation/pages/report_page.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/presentation/bloc/category_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
@@ -335,10 +336,15 @@ GoRouter buildRouter(
                     // TransactionDetailPage 在 initState 里
                     // context.read<TransactionBloc>() 触发 LoadTransactionDetail，
                     // 故这里必须 provide TransactionBloc（否则 ProviderNotFoundException）。
+                    // F77(7/10):注入结清关联端口(没注册时不查,详情照常)。
                     builder: (context, state) =>
                         BlocProvider<TransactionBloc>(
                       create: (_) => TransactionBloc(
-                          getIt<TransactionRepository>()),
+                          getIt<TransactionRepository>(),
+                          settlementLookup:
+                              getIt.isRegistered<SettlementTransactionLookup>()
+                                  ? getIt<SettlementTransactionLookup>()
+                                  : null),
                       child: TransactionDetailPage(
                           id: state.pathParameters['id']!),
                     ),

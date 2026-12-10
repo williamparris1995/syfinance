@@ -12,11 +12,13 @@
 import 'package:bloc_test/bloc_test.dart';
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
@@ -24,6 +26,9 @@ import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dar
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 
 class _MockTxnRepo extends Mock implements TransactionRepository {}
+
+/// F77:结清关联查询端口替身(任务 3 的接口,构造照定义)。
+class _MockLookup extends Mock implements SettlementTransactionLookup {}
 
 Transaction _txn(String id, {DateTime? date, int amount = 5000}) {
   return Transaction(
@@ -465,5 +470,84 @@ void main() {
           reason: 'matched buffer must apply (regression guard)');
       expect(s.summary!.incomeCents, 777);
     },
+  );
+
+  // ───────────────── F77(7/10):详情加载顺带查结清关联 ─────────────────
+
+  final getIt = GetIt.instance;
+  final detailLookup = _MockLookup();
+  final unusedLookup = _MockLookup();
+
+  const settlementLink = SettlementLink(
+    debtId: 'd1',
+    debtName: '银行A',
+    isReceivable: false,
+    settledPeriodCount: 3,
+  );
+
+  /// 详情加载的仓库桩:主交易 + 空近期列表(近期面板与本组测试无关)。
+  void stubDetail() {
+    when(() => txnRepo.getById('t1'))
+        .thenAnswer((_) async => dartz.Right(_txn('t1')));
+    when(() => txnRepo.list(any()))
+        .thenAnswer((_) async => _ok(const [], ''));
+  }
+
+  blocTest<TransactionBloc, TransactionState>(
+    'LoadTransactionDetail 经查询端口取结清关联,放进状态',
+    build: () {
+      stubDetail();
+      when(() => detailLookup.settlementLinkFor('t1'))
+          .thenAnswer((_) async => settlementLink);
+      return TransactionBloc(txnRepo, settlementLookup: detailLookup);
+    },
+    act: (b) => b.add(const LoadTransactionDetail('t1')),
+    wait: const Duration(milliseconds: 100),
+    expect: () => [
+      isA<TransactionDetailLoading>(),
+      isA<TransactionDetailLoaded>()
+          .having((s) => s.settlementLink, 'settlementLink', settlementLink),
+    ],
+    verify: (_) {
+      verify(() => detailLookup.settlementLinkFor('t1')).called(1);
+    },
+  );
+
+  blocTest<TransactionBloc, TransactionState>(
+    'settlementLookup 为空时不查询,状态的结清关联为空',
+    build: () {
+      stubDetail();
+      // 端口在 GetIt 里注册着(生产接线常态)但不注入 bloc —— 依赖为空时
+      // bloc 不得经任何途径查询。
+      getIt.registerSingleton<SettlementTransactionLookup>(unusedLookup);
+      addTearDown(() => getIt.unregister<SettlementTransactionLookup>());
+      return TransactionBloc(txnRepo);
+    },
+    act: (b) => b.add(const LoadTransactionDetail('t1')),
+    wait: const Duration(milliseconds: 100),
+    expect: () => [
+      isA<TransactionDetailLoading>(),
+      isA<TransactionDetailLoaded>()
+          .having((s) => s.settlementLink, 'settlementLink', isNull),
+    ],
+    verify: (_) => verifyZeroInteractions(unusedLookup),
+  );
+
+  blocTest<TransactionBloc, TransactionState>(
+    '端口查询抛错也算空,详情照常显示(只发一次 TransactionDetailLoaded)',
+    build: () {
+      stubDetail();
+      when(() => detailLookup.settlementLinkFor('t1')).thenThrow(StateError('dup'));
+      return TransactionBloc(txnRepo, settlementLookup: detailLookup);
+    },
+    act: (b) => b.add(const LoadTransactionDetail('t1')),
+    wait: const Duration(milliseconds: 100),
+    expect: () => [
+      isA<TransactionDetailLoading>(),
+      isA<TransactionDetailLoaded>()
+          .having((s) => s.settlementLink, 'settlementLink', isNull),
+    ],
+    verify: (_) =>
+        verify(() => detailLookup.settlementLinkFor('t1')).called(1),
   );
 }

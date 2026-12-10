@@ -4,6 +4,7 @@ import 'package:yucai_client/account/domain/value_objects.dart' as acct;
 import 'package:yucai_client/core/widgets/page_cursor_stack.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dart';
@@ -25,7 +26,10 @@ import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 /// income/expense filtering is coarse until the server gains the field. This
 /// is documented, not hidden — the UI still lets users pick the segment.
 class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
-  TransactionBloc(this._txnRepo) : super(TransactionsInitial()) {
+  // F77(7/10) 结清关联端口可空:依赖为空就不查(替身未打桩返回 null 的
+  // mocktail 契约),既有调用点(仅传仓库)编译与行为不变。
+  TransactionBloc(this._txnRepo, {this.settlementLookup})
+      : super(TransactionsInitial()) {
     on<LoadTransactionsRequested>(_onLoad);
     on<LoadMoreTransactionsRequested>(_onLoadMore);
     // F7 FR-4:页码分页(prev/next,filter 不变换 token 重查)。
@@ -37,6 +41,10 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
   }
 
   final TransactionRepository _txnRepo;
+
+  /// F77(7/10) 结清关联查询端口(可空):详情加载时顺带查「这笔交易是不
+  /// 是某笔债务的结清交易」,放进 [TransactionDetailLoaded.settlementLink]。
+  final SettlementTransactionLookup? settlementLookup;
 
   /// 每页起始 token 栈(F7 FR-4 → F9 提取为共享 [PageCursorStack]):
   /// `_pageTokens[i]` = 取第 i 页(0 起)所用 pageToken,第 0 页恒为空串
@@ -390,16 +398,34 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
   /// few rows, excluding the current transaction. Swap to a dedicated
   /// `findRecentByAccount` repo method once the stub is regenerated.
   Future<void> _onLoadDetail(
-      LoadTransactionDetail event, Emitter<TransactionState> emit) async {
+    LoadTransactionDetail event, Emitter<TransactionState> emit) async {
     emit(TransactionDetailLoading());
     final result = await _txnRepo.getById(event.id);
     await result.fold(
       (failure) async => emit(TransactionDetailError(failure.displayMessage)),
       (txn) async {
+        // F77(7/10) 顺序:先近期交易,再结清关联,最后一次性发状态。
         final recent = await _recentSameAccount(txn, event.id);
-        emit(TransactionDetailLoaded(transaction: txn, recent: recent));
+        final settlementLink = await _settlementLinkOf(event.id);
+        emit(TransactionDetailLoaded(
+          transaction: txn,
+          recent: recent,
+          settlementLink: settlementLink,
+        ));
       },
     );
+  }
+
+  /// F77(7/10) 结清关联 best-effort 查询:端口为空不查;查的时候抛了异常
+  /// 也算空(「结清关联」只是删除确认的附加信息,不阻塞详情显示)。
+  Future<SettlementLink?> _settlementLinkOf(String id) async {
+    final lookup = settlementLookup;
+    if (lookup == null) return null;
+    try {
+      return await lookup.settlementLinkFor(id);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Delete handler (Task 3.2 CRUD). Emits [TransactionDeleting] (carrying the
