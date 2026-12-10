@@ -14,6 +14,7 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' show AppDatabase;
 import 'package:yucai_client/core/notifications/reminder_dismissal_store.dart';
+import 'package:yucai_client/core/session_mode/online_mode.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -32,6 +33,7 @@ import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_state.dart';
+import 'package:yucai_client/debt/presentation/widgets/early_settlement_dialog.dart';
 import 'package:yucai_client/core/widgets/error_retry_view.dart';
 
 /// 债务详情页 —— 还款语义。
@@ -47,9 +49,12 @@ import 'package:yucai_client/core/widgets/error_retry_view.dart';
 /// 还款 = RecordPayment 还款语义(我付别人 → from 我的资产账户)。schedule entry
 /// 已还 = 绿✓;待还 = 中性;逾期 = 红。
 class DebtDetailPage extends StatefulWidget {
-  const DebtDetailPage({super.key, required this.id});
+  const DebtDetailPage({super.key, required this.id, this.clock});
 
   final String id;
+
+  /// 时钟注入(结清对话框的『今天』的测试确定性)。
+  final DateTime Function()? clock;
 
   @override
   State<DebtDetailPage> createState() => _DebtDetailPageState();
@@ -61,6 +66,9 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
   // 不在 _accounts 的 asset 过滤集)。
   List<Account> _allAccounts = const [];
   bool _recordPending = false;
+  // F77(9/10) 提前结清流:成功信号与记账流同为 DebtDetailLoaded,但提示语
+  // 不同 → 独立标记(与 _recordPending 互斥,不会同时为真)。
+  bool _settlePending = false;
   // 删除流(muted 淡显钮直达):成功信号是 DebtsLoaded(bloc 删除后刷新
   // 列表态),区别于记账流的 DebtDetailLoaded。
   bool _deletePending = false;
@@ -163,6 +171,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
       body: BlocListener<DebtBloc, DebtState>(
         listenWhen: (p, c) =>
             (_recordPending && (c is DebtDetailLoaded || c is DebtError)) ||
+            (_settlePending && (c is DebtDetailLoaded || c is DebtError)) ||
             (_deletePending && (c is DebtsLoaded || c is DebtError)),
         listener: (context, state) {
           if (_deletePending && state is DebtsLoaded) {
@@ -174,6 +183,23 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
             AppToast.show(context, _sem.deletedToast,
                 type: ToastType.success);
             context.go(_sem.listRoutePrefix);
+            return;
+          }
+          // F77(9/10) 结清流(先于记账支判:成功信号相同,提示语不同)。
+          if (_settlePending && state is DebtDetailLoaded) {
+            setState(() => _settlePending = false);
+            _loadAccounts();
+            // 跨页广播:结清记一笔交易并改账户余额与统计。
+            try {
+              GetIt.instance<DataRefreshNotifier>().bump();
+            } catch (_) {}
+            AppToast.show(context, '已结清。记错了,删除那笔结清交易就能撤销。',
+                type: ToastType.success);
+            return;
+          }
+          if (_settlePending && state is DebtError) {
+            setState(() => _settlePending = false);
+            AppToast.show(context, state.message, type: ToastType.error);
             return;
           }
           if (state is DebtDetailLoaded) {
@@ -277,6 +303,23 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
               tooltip: '导入银行计划',
               onTap: debt != null ? () => _openBankPlanImport(debt) : null,
             ),
+            // F77(9/10) 提前结清(列表自下而上,末项排页面上最上):
+            // 有未还期次、且分类不是信用卡分期/卡贷才出现;不满足时整枚不出现。
+            // 登录在线 → 禁用并常显原因(琥珀);提交进行中 → 仅禁用。
+            if (debt != null &&
+                nextUnpaid.isNotEmpty &&
+                debt.subtype != DebtSubtypes.creditCard &&
+                debt.subtype != DebtSubtypes.cardLoan)
+              DockAction(
+                icon: LucideIcons.badgeCheck,
+                tooltip: '提前结清',
+                onTap: (isBoundOnline() || _settlePending)
+                    ? null
+                    : () => _openEarlySettlement(debt, detail!.schedule),
+                disabledReason:
+                    isBoundOnline() ? '登录在线模式下暂不支持提前结清' : null,
+                disabledReasonColor: isBoundOnline() ? context.yucai.warn : null,
+              ),
           ],
           muted: [
             DockAction(
@@ -640,6 +683,42 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
                 fromAccountId: fromAccountId,
                 subsidyCents: subsidyCents,
                 subsidyAccountId: subsidyAccountId,
+              ));
+        },
+      ),
+    );
+  }
+
+  /// F77(9/10) 提前结清:打开任务 8 的结清对话框(照 [_openRecordPayment]
+  /// 的 showDialog 写法)。「今天」经页面的 clock 注入,生产路径缺省现在。
+  /// 确认后:先关对话框(对话框不自己关自己),置 [_settlePending],发
+  /// [EarlySettlementRequested] —— 对话框三参原样透传;`now` 与对话框的
+  /// 「今天」是同一个值,数据层校验结清日用的口径与对话框数字永远一致。
+  void _openEarlySettlement(Debt debt, List<PaymentEntry> schedule) {
+    final preferred = context.read<CurrencyBloc>().state.preferred;
+    final today = widget.clock?.call() ?? DateTime.now();
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => EarlySettlementDialog(
+        debt: debt,
+        schedule: schedule,
+        accounts: _accounts,
+        preferred: preferred,
+        sem: _sem,
+        today: today,
+        onSubmit: ({
+          required settlementDate,
+          required counterAccountId,
+          required interestCents,
+        }) {
+          Navigator.pop(dctx);
+          setState(() => _settlePending = true);
+          context.read<DebtBloc>().add(EarlySettlementRequested(
+                debtId: widget.id,
+                settlementDate: settlementDate,
+                counterAccountId: counterAccountId,
+                interestCents: interestCents,
+                now: today,
               ));
         },
       ),
