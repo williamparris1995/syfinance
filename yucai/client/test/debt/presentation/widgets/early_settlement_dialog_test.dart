@@ -541,4 +541,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(calls.single.settlementDate, DateTime.utc(2027, 2, 5));
   });
+
+  testWidgets('利息填了 NaN / Infinity / 1e999 / 超过上限:不崩溃,按「利息必须是数字」处理',
+      (tester) async {
+    await _pump(
+        tester, debt: _loan(), schedule: weidaiSchedule(paid: 1), today: DateTime.utc(2027, 2, 5));
+    // double.tryParse 接受这些字面量:.round() 对非有限数抛 UnsupportedError,
+    // 超过上限的有限数转成分后会在结清金额的加法里溢出 —— 都走「不是数字」。
+    for (final bad in ['NaN', 'Infinity', '1e999', '9999999999999']) {
+      await tester.enterText(find.byType(TextField), bad);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: '输入 $bad 不许抛异常');
+      expect(find.text('利息必须是数字'), findsOneWidget, reason: '输入 $bad');
+      expect(find.text('—'), findsOneWidget, reason: '输入 $bad 时金额块是「—」');
+      expect(_confirmEnabled(tester), isFalse, reason: '输入 $bad 不能确认');
+    }
+  });
+
+  testWidgets('利息框留空按 0:金额块是剩余本金,确认后利息 0(裁定 4 第一分句)',
+      (tester) async {
+    final calls = <({DateTime settlementDate, String counterAccountId, int interestCents})>[];
+    await _pump(
+      tester,
+      debt: _loan(),
+      schedule: weidaiSchedule(paid: 1),
+      today: DateTime.utc(2027, 2, 5),
+      onSubmit: ({
+        required settlementDate,
+        required counterAccountId,
+        required interestCents,
+      }) =>
+          calls.add((
+        settlementDate: settlementDate,
+        counterAccountId: counterAccountId,
+        interestCents: interestCents,
+      )),
+    );
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    // 留空不是「不是数字」,按 0:结清金额 = 剩余本金 + 0。
+    expect(find.text('利息必须是数字'), findsNothing);
+    expect(find.text('¥9,656.24'), findsNWidgets(2)); // 只读行 + 金额块
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text('储蓄卡（余额 ¥20,000.00）')));
+    await tester.pumpAndSettle();
+    expect(_confirmEnabled(tester), isTrue);
+    await tester.tap(find.text('确认结清'));
+    await tester.pumpAndSettle();
+    expect(calls.single.interestCents, 0);
+    expect(calls.single.settlementDate, DateTime.utc(2027, 2, 5));
+  });
 }

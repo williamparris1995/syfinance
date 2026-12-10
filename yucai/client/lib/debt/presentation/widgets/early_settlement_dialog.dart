@@ -171,12 +171,22 @@ class _EarlySettlementDialogState extends State<EarlySettlementDialog> {
     });
   }
 
+  /// 利息框可接受的上限(元):一万亿(F77 评审修复)。远高于任何真实的利息,
+  /// 又小到乘 100 转成分之后仍在 double 的精确整数范围内;再大的有限数转成分
+  /// 会在结清金额的加法里溢出,一律按「不是数字」挡掉。
+  static const double _maxInterestInput = 1e12;
+
   /// 利息框的解析(裁定 4):空串按 0;不是数字 → null;数字 → (v*100).round()。
+  /// F77 评审修复:double.tryParse 还接受 'NaN'/'Infinity'/'1e999' 这类字面量
+  /// (解析出来不是有限数,.round() 会抛 UnsupportedError 让对话框崩溃),所以
+  /// tryParse 之后加两道闸 —— 一挡非有限数,二挡超过 [_maxInterestInput] 的
+  /// 输入 —— 都返回 null,走已有的「利息必须是数字」文案,不新增文案。科学
+  /// 计数法('1e2')照 double.tryParse 的结果算,不另挡。
   int? _parseInterestCents() {
     final s = _interestCtrl.text.trim();
     if (s.isEmpty) return 0;
     final v = double.tryParse(s);
-    if (v == null) return null;
+    if (v == null || !v.isFinite || v.abs() > _maxInterestInput) return null;
     return (v * 100).round();
   }
 
