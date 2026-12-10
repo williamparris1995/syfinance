@@ -74,6 +74,24 @@ List<PaymentEntry> _fullyPaidNoSettlementSchedule() => [
     ),
 ];
 
+/// 评审修复 第 1 轮(窄屏用例)的夹具:结清形态同 [_settledSchedule],
+/// 另给第 1 期(非结清、已还)优惠 500、第 2 期(挂结清交易)优惠 700 ——
+/// 钉住「只对结清期次压掉优惠/毛额副行,金额不被优惠减」。
+List<PaymentEntry> _settledScheduleWithDiscounts() => [
+  for (var i = 0; i < _weidaiRows.length; i++)
+    PaymentEntry(
+      id: 'e${i + 1}',
+      paymentDate: _weidaiDate(i),
+      principalCents: _weidaiRows[i].$1,
+      interestCents: _weidaiRows[i].$2,
+      totalCents: _weidaiRows[i].$1 + _weidaiRows[i].$2,
+      paid: true,
+      paidCents: i == 0 ? 48376 : _weidaiRows[i].$1 + (i == 1 ? 10042 : 0),
+      discountCents: i == 0 ? 500 : (i == 1 ? 700 : 0),
+      transactionId: i == 0 ? 'tx-e1' : 'txn-settle',
+    ),
+];
+
 Debt _weidaiDebt({String? settlementTxn}) => Debt(
   id: 'd-wd',
   accountId: 'a1',
@@ -261,5 +279,81 @@ void main() {
     );
     // 其余卡照旧渲染普通 sub(本金卡「2026-12-05 放款」)。
     expect(find.text('2026-12-05 放款'), findsOneWidget);
+  });
+
+  // 评审修复 第 1 轮(Important MISSING):窄屏卡片(_scheduleCard)的结清行
+  // 此前无测试 —— 桌面表格那条只走 _scheduleRow。两页的 isMobile =
+  // MediaQuery 宽 ≤ 720(页面算好传参),这里用 mobile 视口 + isMobile: true
+  // 走同一条渲染路径。夹具自带优惠(第 1 期非结清 500、第 2 期结清 700),
+  // 断言与桌面那条同构,且「优惠/毛额」副行只对非结清期次显示。
+  testWidgets('窄屏卡片:结清期次显示实还、带「结清」标签、accent 6% 底;优惠/毛额副行只对非结清期次', (t) async {
+    final debt = _weidaiDebt(settlementTxn: 'txn-settle');
+    t.view.physicalSize = const Size(390, 844);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: DebtDetailSchedule(
+              sem: DebtViewSemantics.debt,
+              schedule: _settledScheduleWithDiscounts(),
+              debt: debt,
+              preferred: 'CNY',
+              isMobile: true,
+              collectionAccountId: debt.collectionAccountId,
+              onConfirmInline: (_) {},
+              onOpenDialog: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    // 结清期次(第 2–24 期)各带一枚「结清」小标签;第 1 期不带。
+    expect(find.text('结清'), findsNWidgets(23));
+    // 第 2 期(挂结清交易,优惠 700):利息/合计按实还,不被优惠减。
+    expect(find.text('¥100.42'), findsOneWidget);
+    expect(find.text('¥464.44'), findsOneWidget);
+    // 「优惠 …」「毛额 …」副行只出现在非结清的带优惠期次(第 1 期);
+    // 结清期次(第 2 期)即使有优惠也不显示副行。
+    expect(
+      find.textContaining('优惠 '),
+      findsOneWidget,
+      reason: '只有第 1 期(非结清)显示优惠副行',
+    );
+    expect(
+      find.textContaining('毛额 '),
+      findsOneWidget,
+      reason: '只有第 1 期(非结清)显示毛额副行',
+    );
+    // 第 1 期(非结清、已还、优惠 500)照旧:利息 = 14000 − 500,带副行。
+    expect(find.text('¥135.00'), findsOneWidget);
+    expect(find.text('优惠 ¥5.00'), findsOneWidget);
+    // 第 2 期卡片:底色 accent 6%(取法照桌面那条);状态徽标在,小标签在
+    // 它右边(卡片 Container = 日期文字最近的 Container 祖先 —— 卡内其余
+    // Container 都在徽标/标签里,不是日期文字的祖先)。
+    final theme = Theme.of(t.element(find.byType(Scaffold)));
+    final accent = (theme.extension<YucaiTheme>() ?? YucaiTheme.light()).accent;
+    final card2 = find
+        .ancestor(
+          of: find.text('第 2 期 · 2027-02-10'),
+          matching: find.byType(Container),
+        )
+        .first;
+    expect(
+      (t.widget<Container>(card2).decoration as BoxDecoration).color,
+      accent.withValues(alpha: 0.06),
+      reason: '结清期次卡片底色 accent 6%',
+    );
+    final badge2 = find.descendant(of: card2, matching: find.text('已还'));
+    final tag2 = find.descendant(of: card2, matching: find.text('结清'));
+    expect(badge2, findsOneWidget);
+    expect(tag2, findsOneWidget);
+    expect(
+      t.getTopLeft(tag2).dx,
+      greaterThan(t.getTopRight(badge2).dx),
+      reason: '小标签在状态徽标右边(间距 6)',
+    );
   });
 }
