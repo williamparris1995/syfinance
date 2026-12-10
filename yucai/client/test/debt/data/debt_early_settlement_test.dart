@@ -85,4 +85,26 @@ void main() {
     final detail = await debts.get(d.id);
     expect(detail.debt.settlementTransactionId, 'txn-settle');
   });
+
+  // 按结清交易 id 反查(F77,撤销结清的定位口):三个面都手写期望值 ——
+  // 写了标记的行按标记查得到且就是那笔;别的 id 查不到;没写标记的行不会被
+  // 任何 id 查到(拿它自己的 id 当结清交易 id 也是空)。
+  test('按结清交易 id 反查:写了标记的行查得到,别的 id 与没标记的行都查不到',
+      () async {
+    final d = await makeLoan();
+    await database.debtDao.updateDebt(db.DebtsCompanion(
+      id: Value(d.id),
+      settlementTxnId: const Value('txn-settle'),
+    ));
+
+    // 面 1:写了标记,按标记查得到,行就是那笔债务。
+    final hit = await database.debtDao.getDebtBySettlementTxnId('txn-settle');
+    expect(hit!.id, d.id);
+    // 面 2:别的 id 查不到。
+    expect(await database.debtDao.getDebtBySettlementTxnId('txn-other'),
+        isNull);
+    // 面 3:没写标记的行,拿它的 id 当结清交易 id 去查,也是空。
+    final plain = await makeLoan();
+    expect(await database.debtDao.getDebtBySettlementTxnId(plain.id), isNull);
+  });
 }
