@@ -1330,6 +1330,8 @@ class DebtLocalDataSource {
       billingDay: r.billingDay,
       // F76 计息规则:本地列直传(越界编码当按期);远端映射保持缺省按期。
       interestRule: interestRuleFromCode(r.interestRule),
+      // F77 结清交易 id:本地列直传(空 = 没有做过提前结清);远端映射保持空。
+      settlementTransactionId: r.settlementTxnId,
       interestWaivedCents: r.interestWaivedCents,
       unpaidInterestCents: unpaidInterest,
       subtype: r.subtype,

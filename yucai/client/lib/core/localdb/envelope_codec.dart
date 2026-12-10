@@ -123,6 +123,9 @@ Map<String, dynamic> debtRowToEnvelope(
       'FlatFeeCents': d.flatFeeCents,
       // F76 计息规则(0 按期 / 1 按日计息):本机备份往返带上;导入时缺键不覆盖。
       'InterestRule': d.interestRule,
+      // F77 结清交易 id(本机私有列):有值(非空)才带键;没做过提前结清
+      // 的行不带,旧备份导入不覆盖。
+      if (d.settlementTxnId != null) 'SettlementTxnId': d.settlementTxnId,
       'InterestWaivedCents': d.interestWaivedCents,
       'StartDate': envelopeTimestamp(d.startDate),
       'DueDate': envelopeTimestamp(d.dueDate),

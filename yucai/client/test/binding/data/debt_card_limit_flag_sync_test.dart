@@ -60,6 +60,7 @@ Future<void> _seedDebt(
   int billingDay = 0,
   int flatFeeCents = 0,
   int interestRule = 0,
+  String? settlementTxnId,
 }) =>
     database.debtDao.insertDebt(db.DebtsCompanion.insert(
       id: id,
@@ -79,6 +80,7 @@ Future<void> _seedDebt(
       billingDay: Value(billingDay),
       flatFeeCents: Value(flatFeeCents),
       interestRule: Value(interestRule),
+      settlementTxnId: Value(settlementTxnId),
       version: 1,
       createdAt: DateTime.utc(2026, 9, 1),
       updatedAt: DateTime.utc(2026, 9, 1),
@@ -177,6 +179,32 @@ void main() {
       expect(kept.interestRule, 1, reason: '镜像重建不得抹掉本机选的按日计息');
       final fresh = (await database.debtDao.getDebtById('d-server-new'))!;
       expect(fresh.interestRule, 0);
+    });
+
+    // F77:结清交易 id(settlement_txn_id)同样是本地私有列,镜像重建
+    // keep-existing;服务端新行(本地没有)不传 = 空。
+    test('F77:重建行保留本机的结清交易 id;服务端新行是空', () async {
+      await _seedDebt(database, 'd-settled',
+          countsTowardCardLimit: true,
+          subtype: DebtSubtypes.creditLoan,
+          settlementTxnId: 'txn-settle');
+      final serverIds = ['d-settled', 'd-server-new'];
+      final repo = _MockDebtRepo();
+      when(() => repo.list()).thenAnswer(
+          (_) async => dz.Right([for (final id in serverIds) _serverDebt(id)]));
+      when(() => repo.get(any())).thenAnswer((inv) async =>
+          dz.Right(DebtDetail(
+              debt: _serverDebt(inv.positionalArguments[0] as String),
+              schedule: const [])));
+      getIt.registerSingleton<DebtRepository>(repo);
+
+      await BoundMirror(database).refreshModule(MirrorModule.debt);
+
+      final kept = (await database.debtDao.getDebtById('d-settled'))!;
+      expect(kept.settlementTxnId, 'txn-settle',
+          reason: '镜像重建不得抹掉本机的结清交易 id');
+      final fresh = (await database.debtDao.getDebtById('d-server-new'))!;
+      expect(fresh.settlementTxnId, isNull);
     });
   });
 

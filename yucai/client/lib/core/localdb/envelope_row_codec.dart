@@ -114,6 +114,9 @@ db.TransactionEntriesCompanion entryRowFromEnvelope(
 /// F76:interest_rule(计息规则)导出时带键('InterestRule'),导入时有键写值、
 /// 没键(旧备份、服务端下发的行)不设这一列 —— 同 id 覆盖时本机现值保留,新行
 /// 走列 DEFAULT 0(按期)。
+///
+/// F77:settlement_txn_id(结清交易 id)导出有值才带键('SettlementTxnId'),
+/// 导入规则同 F76(有键写值、没键不设)。
 db.DebtsCompanion debtRowFromEnvelope(Map<dynamic, dynamic> d) =>
     db.DebtsCompanion.insert(
       id: d['ID'] as String,
@@ -132,6 +135,11 @@ db.DebtsCompanion debtRowFromEnvelope(Map<dynamic, dynamic> d) =>
       interestRule: d.containsKey('InterestRule')
           ? Value(d['InterestRule'] as int? ?? 0)
           : const Value<int>.absent(),
+      // F77 结清交易 id:有键写值(空串/空值原样写);没键(旧备份、服务端
+      // 下发的行)不设这一列 —— 同 id 覆盖时本机现值保留,新行走列默认空。
+      settlementTxnId: d.containsKey('SettlementTxnId')
+          ? Value(d['SettlementTxnId'] as String?)
+          : const Value<String>.absent(),
       interestWaivedCents: Value(d['InterestWaivedCents'] as int? ?? 0),
       startDate: envelopeTimestampOf(d['StartDate']) ?? DateTime.now().toUtc(),
       dueDate: envelopeTimestampOf(d['DueDate']) ?? DateTime.now().toUtc(),

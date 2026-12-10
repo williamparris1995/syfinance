@@ -25,6 +25,7 @@ class Debt extends Equatable {
     this.nth = 0,
     this.billingDay = 0,
     this.interestRule = InterestRule.period,
+    this.settlementTransactionId,
     this.interestWaivedCents = 0,
     this.unpaidInterestCents = 0,
     this.subtype = '',
@@ -75,6 +76,11 @@ class Debt extends Equatable {
   /// 计息规则(F76):每一期的利息怎么从年利率换算出来。默认「按期」(存量
   /// 债务与远端映射都是它);只在本机生效(服务端不认识它)。
   final InterestRule interestRule;
+
+  /// 结清交易 id(F77):提前结清生成的交易 id;空 = 没有做过提前结清。
+  /// 只在本机生效(服务端不认识它;远端映射保持空),备份数据包有值才带键,
+  /// 镜像重建回填。
+  final String? settlementTransactionId;
 
   /// 一次性利息减免(分;银行优惠):生成计划时从最早几期利息依次扣减。
   final int interestWaivedCents;
@@ -149,6 +155,7 @@ class Debt extends Equatable {
         nth,
         billingDay,
         interestRule,
+        settlementTransactionId,
         interestWaivedCents,
         unpaidInterestCents,
         subtype,
