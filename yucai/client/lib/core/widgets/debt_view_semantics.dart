@@ -126,6 +126,14 @@ class DebtViewSemantics {
     required this.dialogAccountLabel,
     required this.dialogSubmitLabel,
     required this.recordSuccessToast,
+
+    // ── F77 提前结清 dialog ──
+    required this.settleAccountLabel,
+    required this.settleRemainingLabel,
+    required this.settleAccountRequired,
+    required this.settleDoneWord,
+    required this.settleSavedPrefix,
+    required this.settleEstimateBasis,
   });
 
   /// true = receivable(应收/收款);false = debt(应付/还款)。
@@ -253,7 +261,21 @@ class DebtViewSemantics {
   final String dialogAmountLabel;    // 收款金额 / 还款金额
   final String dialogAccountLabel;   // 收款至账户（…）/ 从账户转出（…）
   final String dialogSubmitLabel;    // 确认收款 / 确认记账
-  final String recordSuccessToast;   // 已确认收款 / 还款已记账
+  final String recordSuccessToast;
+
+  // ── F77 提前结清 dialog ──
+  /// 结清对话框的账户字段名:还款账户 / 收款账户。
+  final String settleAccountLabel;
+  /// 结清对话框的只读行与金额块公式:剩余本金 / 剩余应收。
+  final String settleRemainingLabel;
+  /// 没选账户时字段下的原因句:请选择还款账户 / 请选择收款账户。
+  final String settleAccountRequired;
+  /// 说明句「剩余 N 期全部转为已还 / 已收」的词。
+  final String settleDoneWord;
+  /// 「比原计划少付 / 少收」前缀(结清后统计卡脚注用)。
+  final String settleSavedPrefix;
+  /// 拆解小字结尾的口径句:以银行实际扣款为准 / 以对方实际支付的为准。
+  final String settleEstimateBasis;   // 已确认收款 / 还款已记账
 
   /// 详情 hero 右侧 4-tile 的「期数」标签(已收期数 / 已还期数)。
   String get heroPaidPeriodLabel => detailHeroPaidCountLabel; // alias
@@ -337,6 +359,14 @@ class DebtViewSemantics {
     dialogAccountLabel: '收款至账户（别人还我入账的账户）',
     dialogSubmitLabel: '确认收款',
     recordSuccessToast: '已确认收款',
+
+    // ── F77 提前结清 dialog ──
+    settleAccountLabel: '收款账户',
+    settleRemainingLabel: '剩余应收',
+    settleAccountRequired: '请选择收款账户',
+    settleDoneWord: '已收',
+    settleSavedPrefix: '比原计划少收',
+    settleEstimateBasis: '以对方实际支付的为准',
   );
 
   static const debt = DebtViewSemantics(
@@ -419,6 +449,14 @@ class DebtViewSemantics {
     dialogAccountLabel: '从账户转出（关联 from_account）',
     dialogSubmitLabel: '确认记账',
     recordSuccessToast: '还款已记账',
+
+    // ── F77 提前结清 dialog ──
+    settleAccountLabel: '还款账户',
+    settleRemainingLabel: '剩余本金',
+    settleAccountRequired: '请选择还款账户',
+    settleDoneWord: '已还',
+    settleSavedPrefix: '比原计划少付',
+    settleEstimateBasis: '以银行实际扣款为准',
   );
 }
 

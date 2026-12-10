@@ -45,6 +45,15 @@ const String kInterestRuleNotApplyNote = '仅每月周期支持按日计息,当�
 /// 登录账号且在线时保存走服务端,服务端不认识计息规则:两张卡灰显并写明原因。
 const String kInterestRuleOnlineNote = '登录在线模式下暂不支持设置计息规则';
 
+/// 日息写法(F77 抽出,表单提示与结清对话框的拆解小字共用):年利率的百分数
+/// ÷ 360,至多 4 位小数、去掉末尾的 0(14.4 → '0.04',3.6 → '0.01',5 → '0.0139')。
+String formatDailyRatePercent(double annualRatePercent) {
+  return (annualRatePercent / 360)
+      .toStringAsFixed(4)
+      .replaceFirst(RegExp(r'0+$'), '')
+      .replaceFirst(RegExp(r'\.$'), '');
+}
+
 /// 「年利率」输入框下方的小字提示。[daily] 为真(当前按日计息生效)→
 /// 「日息 X% · 年利率 ÷ 360」,X = 年利率的百分数 ÷ 360,至多 4 位小数、去掉末尾
 /// 的 0;[rateText] 空着、不是数字或不是有限数时只写「日息 = 年利率 ÷ 360」。
@@ -57,9 +66,6 @@ String interestRateHint({
   if (!daily) return fallbackHint;
   final rate = double.tryParse(rateText.trim());
   if (rate == null || !rate.isFinite) return '日息 = 年利率 ÷ 360';
-  final dailyRate = (rate / 360)
-      .toStringAsFixed(4)
-      .replaceFirst(RegExp(r'0+$'), '')
-      .replaceFirst(RegExp(r'\.$'), '');
+  final dailyRate = formatDailyRatePercent(rate);
   return '日息 $dailyRate% · 年利率 ÷ 360';
 }
