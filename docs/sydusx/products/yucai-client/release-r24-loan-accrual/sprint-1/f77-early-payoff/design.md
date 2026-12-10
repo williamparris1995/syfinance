@@ -2,7 +2,7 @@
 
 prototype: v25(界面范围在 scope 内;对比页 `products/yucai-client/prototype/v25/ui/f77-early-payoff.html`,契约与场景覆盖见同目录 `design-system.md`、`components.md`;2026-12-10 生成,同日用户在页面上选定四项——入口用悬浮簇圆钮、结清对话框单栏三段、「比原计划少付利息」写在「还息」统计卡的脚注、登录在线时原因句常显在灰钮旁边;见 ADR-10)
 
-status: draft(2026-12-10;原型四项已选定、实现者检查的五条已处理、设计质询的三问已由用户裁定;待用户批准)
+status: approved(2026-12-10;用户在原型 v25 上选定四项、裁定设计质询的三问、过目整份设计后批准,进入实现计划)
 
 ## Context
 
