@@ -14,6 +14,7 @@ import 'package:yucai_client/core/localdb/app_database.dart' as db;
 import 'package:yucai_client/core/localdb/daos/debt_dao.dart';
 import 'package:yucai_client/core/localdb/sync_state.dart';
 import 'package:yucai_client/debt/domain/debt_query.dart';
+import 'package:yucai_client/debt/domain/early_settlement.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
 import 'package:yucai_client/debt/domain/amortization_schedule.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
@@ -1004,7 +1005,12 @@ class DebtLocalDataSource {
     required List<BankPlanRow> rows,
     bool markPending = false,
   }) async {
-    await _require(debtId); // 校验存在(不存在 → ServerFailure)
+    final row = await _require(debtId); // 校验存在(不存在 → ServerFailure)
+    // F77:已结清的贷款期表已整体落定(未还期次全部挂在结清交易上),再
+    // 导入会改写历史 → 拒绝(与「该期次已还款」同一做法,状态问题)。
+    if ((row.settlementTxnId ?? '').isNotEmpty) {
+      throw const ServerFailure('已结清的贷款不能再导入银行计划');
+    }
     final entries = await _dao.getScheduleByDebt(debtId);
     var applied = 0;
     var skippedPaid = 0;
@@ -1128,6 +1134,151 @@ class DebtLocalDataSource {
         }
       }
     });
+  }
+
+  /// F77 提前结清估算(读侧):拒绝不抛(rejection 在返回值上,[settleDebt]
+  /// 才转 ValidationFailure);债务不存在照 [_require] 抛。今天取 [now] 的
+  /// 年月日;表行利率是小数(0.144),领域估算要百分数,×100 换算。
+  Future<EarlySettlementEstimate> estimateSettlement({
+    required String debtId,
+    required DateTime settlementDate,
+    DateTime? now,
+  }) async {
+    final row = await _require(debtId);
+    return _estimateFor(debtId, row, settlementDate, now);
+  }
+
+  /// F77 结清估算的共用读:读期表(一次性读,事务内安全)后调领域纯函数
+  /// [estimateEarlySettlement]。
+  Future<EarlySettlementEstimate> _estimateFor(
+      String debtId, db.Debt row, DateTime settlementDate, DateTime? now) async {
+    final schedule = await _dao.getScheduleByDebt(debtId);
+    return estimateEarlySettlement(
+      schedule: schedule.map(_paymentView).toList(),
+      annualRatePercent: row.interestRate * 100,
+      startDate: row.startDate,
+      settlementDate: settlementDate,
+      today: now ?? DateTime.now(),
+    );
+  }
+
+  /// F77 提前结清(design L5):一个数据库事务里完成 —— 重读债务行(连点
+  /// 两次确认,事务外的读可能已过时)、估算、记结清交易、未还期次全部置为
+  /// 已还并挂上这笔交易、债务行写下结清交易 id。返回结清交易 id。
+  Future<String> settleDebt({
+    required String debtId,
+    required DateTime settlementDate,
+    required String counterAccountId,
+    required int interestCents,
+    bool markPending = false,
+    DateTime? now,
+  }) async {
+    late String txnId;
+    await _database.transaction(() async {
+      // 事务内重读债务行(事务外的读可能已过时 —— 「连点两次确认」防御):
+      // 标记非空再进即拒,保住「一个结清交易 id 至多对应一笔债务」不变式。
+      final row = await _require(debtId);
+      if ((row.settlementTxnId ?? '').isNotEmpty) {
+        throw const ServerFailure('这笔贷款已经提前结清');
+      }
+      if (row.subtype == DebtSubtypes.creditCard ||
+          row.subtype == DebtSubtypes.cardLoan) {
+        throw const ServerFailure('信用卡分期和卡贷不支持提前结清');
+      }
+      final estimate = await _estimateFor(debtId, row, settlementDate, now);
+      final rejection = estimate.rejection;
+      if (rejection != null) {
+        throw ValidationFailure(estimate.rejectionMessage!);
+      }
+      if (interestCents < 0) {
+        throw const ValidationFailure('利息不能是负数');
+      }
+      final isBorrowedIn = row.debtType == DebtType.borrowedIn.index + 1;
+      // 结清金额 = 剩余本金 + 结清利息(手改利息照结,不取估算的默认息;
+      // 期次实还合计同式,两边恒平)。
+      final settleAmountCents =
+          estimate.remainingPrincipalCents + interestCents;
+      // 分录(ADR-5,照 recordPayment/repayBill 的分腿与条件腿写法;记账侧
+      // 拒 0 元分录,0 元腿不写):借入 = 借 贷款户(剩余本金)+ 借 贷款利息
+      // (毛息 = 结清利息 + 已到期期次的优惠合计,>0 才有)+ 贷 还款账户
+      // (结清金额全额)+ 贷 贷款利息优惠(优惠合计 >0 才有);借出 = 借
+      // 收款账户 / 贷 借出款户,本息合记(与借出还款同口径)。
+      final dueDiscountCents =
+          estimate.duePeriods.fold(0, (sum, e) => sum + e.discountCents);
+      final grossInterestCents = interestCents + dueDiscountCents;
+      final interestAcct = isBorrowedIn && grossInterestCents > 0
+          ? await _ensureLoanInterestAccount(markPending: markPending)
+          : null;
+      final discountAcct = isBorrowedIn && dueDiscountCents > 0
+          ? await _ensureLoanDiscountAccount(markPending: markPending)
+          : null;
+      final entries = <TransactionEntry>[
+        if (isBorrowedIn) ...[
+          TransactionEntry(
+              accountId: row.accountId,
+              debitCents: estimate.remainingPrincipalCents,
+              creditCents: 0),
+          if (grossInterestCents > 0)
+            TransactionEntry(
+                accountId: interestAcct!,
+                debitCents: grossInterestCents,
+                creditCents: 0,
+                note: '利息'),
+          TransactionEntry(
+              accountId: counterAccountId,
+              debitCents: 0,
+              creditCents: settleAmountCents),
+          if (dueDiscountCents > 0)
+            TransactionEntry(
+                accountId: discountAcct!,
+                debitCents: 0,
+                creditCents: dueDiscountCents,
+                note: '贷款利息优惠'),
+        ] else ...[
+          TransactionEntry(
+              accountId: counterAccountId,
+              debitCents: settleAmountCents,
+              creditCents: 0),
+          TransactionEntry(
+              accountId: row.accountId,
+              debitCents: 0,
+              creditCents: settleAmountCents),
+        ],
+      ];
+      final txn = await _txns.recordTransaction(
+          RecordTransactionParams(
+        transactionDate: DateTime.utc(settlementDate.year, settlementDate.month,
+            settlementDate.day),
+        description: '提前结清 ${row.counterparty}',
+        entries: entries,
+      ), markPending: markPending);
+      txnId = txn.id;
+      // 摊利息(ADR-4):未还期次逐个置为已还,已还金额记实还(本金 +
+      // 摊到的利息),挂上这笔交易。
+      final allocated = allocateSettlementInterest(
+          unpaidPeriods: estimate.unpaidPeriods,
+          settlementDate: settlementDate,
+          interestCents: interestCents);
+      for (var i = 0; i < estimate.unpaidPeriods.length; i++) {
+        final e = estimate.unpaidPeriods[i];
+        await _dao.updateScheduleEntry(db.PaymentScheduleEntriesCompanion(
+          id: Value(e.id),
+          paid: const Value(true),
+          paidCents: Value(e.principalCents + allocated[i]),
+          transactionId: Value(txn.id),
+        ));
+      }
+      // 债务行写下结清交易 id;markPending 为真时标成待同步(结清的期次
+      // 已还事实与交易随头行被镜像协调保护,repayBill 同款写法)。
+      await _dao.updateDebt(db.DebtsCompanion(
+        id: Value(debtId),
+        settlementTxnId: Value(txn.id),
+        syncState: markPending
+            ? const Value(SyncState.pending)
+            : const Value.absent(),
+      ));
+    });
+    return txnId;
   }
 
   Future<List<Debt>> upcomingPayments(int daysAhead) async {
