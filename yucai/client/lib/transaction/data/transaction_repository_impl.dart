@@ -86,8 +86,19 @@ class TransactionRepositoryImpl implements TransactionRepository {
     // 那一步;判定离线时本来就走本机)。端口为空(替身仓库)不查。
     if (_tracker.resolveDataRoute() == DataRoute.boundRemote &&
         settlementLookup != null) {
-      final link = await settlementLookup!.settlementLinkFor(id);
-      if (link != null) {
+      // F77 整体评审修复:回看这一问本身也会抛(两笔债务指向同一结清
+      // 交易 id 时 getSingleOrNull 的 StateError、数据库级故障等),与
+      // 方法其余路径同一口径经 _guard 包住 —— 抛错按删除失败返回 Left
+      // (Failure 原样透传,其它异常 UnexpectedFailure + 英文日志),不碰
+      // 远端也不碰本机;绝不能当成「不是结清交易」放行,查不到就放行会
+      // 在不确定的情况下删掉服务端的交易而本机的结清没有撤销。
+      final answer =
+          await _guard(() => settlementLookup!.settlementLinkFor(id));
+      if (answer.isLeft()) {
+        // Left 时 map 恒等,只是把右侧类型收窄到 void 后原样返回。
+        return answer.map((_) {});
+      }
+      if (answer.getOrElse(() => null) != null) {
         return const Left(ServerFailure('登录在线模式下暂不支持撤销提前结清'));
       }
     }

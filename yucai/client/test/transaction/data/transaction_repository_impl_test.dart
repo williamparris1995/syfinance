@@ -19,9 +19,24 @@ import 'package:yucai_client/transaction/data/transaction_remote_ds.dart';
 import 'package:yucai_client/transaction/data/transaction_repository_impl.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
 class _MockRemote extends Mock implements TransactionRemoteDataSource {}
+
+/// F77 整体评审修复:回看端口的替身 —— settlementLinkFor 直接抛
+/// (模拟 getDebtBySettlementTxnId 的 getSingleOrNull 在两笔债务指向
+/// 同一结清交易 id 时抛的 StateError,以及数据库级故障)。
+class _ThrowingSettlementLookup implements SettlementTransactionLookup {
+  _ThrowingSettlementLookup(this.error);
+
+  final Object error;
+
+  @override
+  Future<SettlementLink?> settlementLinkFor(String transactionId) async {
+    throw error;
+  }
+}
 
 void main() {
   late _MockRemote remote;
@@ -362,6 +377,34 @@ void main() {
       expect(result.isRight(), isTrue);
       verify(() => remote.delete('t1')).called(1);
       verifyNoMoreInteractions(remote);
+    });
+
+    test('登录在线删除时回看查询抛错 → 按失败返回,不碰远端也不碰本机', () async {
+      // StateError:两笔债务指向同一结清交易 id 时 getSingleOrNull 会抛
+      // 的那个 —— 修复前它会以原始异常从 delete 逃出去。
+      final (debtId, txnId) = await settleALoan();
+      final rowsBefore = await db.debtDao.getScheduleByDebt(debtId);
+      final repoWithThrowingLookup = TransactionRepositoryImpl(
+          remote,
+          TransactionLocalDataSource(db, BalanceLocalUpdater(db),
+              removalListener: SettlementRemovalListener(db)),
+          tracker,
+          null,
+          _ThrowingSettlementLookup(StateError('Bad state: Too many elements')));
+
+      final result = await repoWithThrowingLookup.delete(txnId);
+
+      // StateError 不是 Failure → 按 _guard 口径转 UnexpectedFailure。
+      final failure = result.fold((l) => l, (_) => null);
+      expect(failure, isA<UnexpectedFailure>());
+      // 远端零调用、本机零调用:交易还在、期次没动、结清标记没动。
+      verifyZeroInteractions(remote);
+      expect(await db.transactionDao.getTransactionById(txnId), isNotNull,
+          reason: '本地交易没被删');
+      expect(await db.debtDao.getScheduleByDebt(debtId), rowsBefore,
+          reason: '期次没动');
+      expect((await db.debtDao.getDebtById(debtId))!.settlementTxnId, txnId,
+          reason: '结清标记没动');
     });
   });
 
