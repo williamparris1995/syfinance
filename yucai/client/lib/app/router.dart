@@ -323,7 +323,8 @@ GoRouter buildRouter(
                   GoRoute(
                     path: 'new',
                     // TransactionFormPage 内部自建 BlocProvider<TransactionFormBloc>。
-                    // extra = Transaction(可选):复制模式 —— 全字段预填,提交走创建。
+                    // extra = Transaction(可选):复制模式 —— 预填原交易字段(日期与
+                    // 时间取当前),提交走创建。
                     builder: (_, state) => TransactionFormPage(
                       existing:
                           state.extra is Transaction ? state.extra as Transaction : null,

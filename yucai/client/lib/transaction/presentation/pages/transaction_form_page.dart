@@ -72,7 +72,8 @@ class TransactionFormPage extends StatelessWidget {
   final TxnType? initialType;
   final Transaction? existing;
 
-  /// 复制模式(true):existing 仅用于预填,提交走创建。
+  /// 复制模式(true):existing 仅用于预填,提交走创建;日期与时间不预填,
+  /// 默认取当前。
   final bool isCopy;
 
   @override
@@ -136,7 +137,8 @@ class _TransactionFormView extends StatefulWidget {
   final TxnType? initialType;
   final Transaction? existing;
 
-  /// 复制模式(true):existing 仅用于预填,提交走创建。
+  /// 复制模式(true):existing 仅用于预填,提交走创建;日期与时间不预填,
+  /// 默认取当前。
   final bool isCopy;
 
   @override
@@ -203,9 +205,13 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
       _existingVersion = ex.version;
       _amountCtrl.text = (ex.totalDebitCents / 100).toStringAsFixed(2);
       _payeeCtrl.text = ex.description;
-      _date = ex.transactionDate;
-      if (ex.transactionTime != null) {
-        _time = TimeOfDay.fromDateTime(ex.transactionTime!);
+      // 日期与时间:编辑沿用原交易;复制取当前(字段初始值就是当前日期时间,
+      // 复制一笔通常是「照着再记一笔现在发生的」),不覆盖。
+      if (!widget.isCopy) {
+        _date = ex.transactionDate;
+        if (ex.transactionTime != null) {
+          _time = TimeOfDay.fromDateTime(ex.transactionTime!);
+        }
       }
       // dev 反馈:编辑不带入历史备注。取值口径 = 详情页 meta-list「备注」
       // 行(首条非空 entry note)——详情看到什么,编辑就带出什么;且必须带出:

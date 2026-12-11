@@ -6,7 +6,8 @@
 //   - 1440  → desktop → two columns (form | preview side by side, preview 360px)
 //
 // Plus: type tabs switch card1 mode (3 mode 互斥); submit guard rejects empty
-// amount; quick chips append to amount; tags chip-row toggles; preview is live.
+// amount; quick chips append to amount; tags chip-row toggles; preview is live;
+// 复制交易时日期与时间默认取当前(编辑模式沿用原交易)。
 //
 // The bloc is wired via BlocProvider with a fake repo pair (no DI / no gRPC).
 //
@@ -25,6 +26,8 @@ import 'package:yucai_client/account/domain/repositories/account_repository.dart
 import 'package:yucai_client/account/domain/usecases/create_account_usecase.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/data_refresh.dart';
+import 'package:yucai_client/core/widgets/date_picker_input.dart';
+import 'package:yucai_client/core/widgets/time_picker_input.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
 import 'package:yucai_client/template/domain/entities/template_entity.dart';
@@ -930,6 +933,103 @@ void main() {
       expect(field, findsNothing); // 降级分支无该 key(仅在建议分支挂)
       // 描述 label 仍在,手输不受影响。
       expect(find.text('交易对象 / 商户'), findsOneWidget);
+    });
+  });
+
+  // ───────── 复制交易:日期与时间默认取当前(dev 反馈 2026-12-11) ─────────
+  group('复制交易', () {
+    // 源交易的日期与时间都明显不是「现在」:复制后不应原样带出。
+    final source = Transaction(
+      id: 'src-1',
+      transactionDate: DateTime(2020, 1, 2),
+      transactionTime: DateTime(2020, 1, 2, 8, 5),
+      description: '往年的午饭',
+      entries: const [
+        TransactionEntry(accountId: 'food', debitCents: 3500, creditCents: 0),
+        TransactionEntry(accountId: 'cash', debitCents: 0, creditCents: 3500),
+      ],
+    );
+
+    String ymd(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    String hhmm(DateTime d) =>
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+    /// 以复制([isCopy] 为真)或编辑模式挂起表单,返回挂好后表单里显示的
+    /// 日期文字与时间文字。
+    Future<({String date, String time})> pumpExisting(
+        WidgetTester tester, {required bool isCopy}) async {
+      when(() => tagRepo.getTransactionTags('src-1'))
+          .thenAnswer((_) async => const dartz.Right(<Tag>[]));
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bloc = TransactionFormBloc(txnRepo, accountRepo)
+        ..add(const LoadAccountsRequested());
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(1440, 1000)),
+          child: MaterialApp(
+            home: TransactionFormPage(
+                bloc: bloc, existing: source, isCopy: isCopy),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 字段里除值文字外还有标签文字(InputDecorator 的 labelText),按格式取。
+      String fieldText(Type field, RegExp pattern) => tester
+          .widgetList<Text>(find.descendant(
+              of: find.byType(field), matching: find.byType(Text)))
+          .map((t) => t.data ?? '')
+          .singleWhere(pattern.hasMatch);
+      return (
+        date: fieldText(DatePickerInput, RegExp(r'^\d{4}-\d{2}-\d{2}$')),
+        time: fieldText(TimePickerInput, RegExp(r'^\d{2}:\d{2}$')),
+      );
+    }
+
+    testWidgets('复制:日期与时间默认取当前,不沿用源交易', (tester) async {
+      final before = DateTime.now();
+      final shown = await pumpExisting(tester, isCopy: true);
+      final after = DateTime.now();
+
+      // 表单是在 before 与 after 之间挂起来的;恰好跨过零点或分钟进位时,
+      // 两个值都算对。
+      expect({ymd(before), ymd(after)}, contains(shown.date),
+          reason: '复制:日期是今天,不是源交易的日期');
+      expect({hhmm(before), hhmm(after)}, contains(shown.time),
+          reason: '复制:时间是当前,不是源交易的时间');
+    });
+
+    testWidgets('复制:不改直接保存,提交的是当前日期与时间', (tester) async {
+      final before = DateTime.now();
+      await pumpExisting(tester, isCopy: true);
+      when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
+          dartz.Right(Transaction(
+              id: 'copy-1',
+              transactionDate: DateTime.now(),
+              entries: const [])));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      final after = DateTime.now();
+
+      final captured =
+          verify(() => txnRepo.recordExpense(captureAny())).captured;
+      final p = captured.single as RecordExpenseParams;
+      expect({ymd(before), ymd(after)}, contains(ymd(p.transactionDate)),
+          reason: '提交的日期是今天');
+      final submitted = DateTime.parse(p.transactionTime).toLocal();
+      expect({hhmm(before), hhmm(after)}, contains(hhmm(submitted)),
+          reason: '提交的时间是当前,不是源交易的时间');
+      // 复制走新建,不是更新。
+      verifyNever(() => txnRepo.update(any()));
+    });
+
+    testWidgets('编辑:日期与时间仍沿用原交易', (tester) async {
+      final shown = await pumpExisting(tester, isCopy: false);
+      expect(shown.date, '2020-01-02');
+      expect(shown.time, '08:05');
     });
   });
 }
