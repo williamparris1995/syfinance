@@ -22,8 +22,6 @@ import 'package:yucai_client/tag/domain/tag_color.dart';
 import 'package:yucai_client/tag/presentation/widgets/tag_color_picker.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
-import 'package:get_it/get_it.dart';
-import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:yucai_client/core/widgets/detail_title_sync.dart';
 import 'package:yucai_client/core/widgets/form_leave_guard.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_form_bloc.dart';
@@ -365,10 +363,10 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
 
   @override
   void dispose() {
-    // F63 FR-3:离开表单清注入标题(guarded getIt)。
-    if (GetIt.instance.isRegistered<ShellDetailTitle>()) {
-      GetIt.instance<ShellDetailTitle>().clear();
-    }
+    // F63 FR-3:离开表单清注入标题。照 F59 先例延到帧末清:dispose 发生在
+    // 元素树拆除锁定期,同步 notify 会打顶栏的 markNeedsBuild during lock
+    // (真壳 e2e 实测硬失败;裸 harness 单测不现形)。
+    scheduleDetailTitleClear();
     _amountCtrl.dispose();
     _payeeCtrl.dispose();
     _noteCtrl.dispose();
