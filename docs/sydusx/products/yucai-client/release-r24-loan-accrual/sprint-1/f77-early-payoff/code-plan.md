@@ -38,7 +38,7 @@ spec 没有明写、但用户会先撞到的输入和情形,每条在归属任�
 
 ## Task 1 — 领域:结清估算、摊利息、实还与少付利息
 
-- [ ] 提交:`feat(debt): F77(1/10) 领域 — 结清估算、摊利息、实还与少付利息的纯函数`
+- [x] 提交:`feat(debt): F77(1/10) 领域 — 结清估算、摊利息、实还与少付利息的纯函数`
 
 **Files**:Create `lib/debt/domain/early_settlement.dart`。Test:Create `test/debt/domain/early_settlement_test.dart`。
 
@@ -148,7 +148,7 @@ test('本地时区的日粒度日期与 UTC 日期结果相同', () {});   // �
 
 ## Task 2 — 存储:列、迁移 v18、查询、实体字段、数据包、镜像重建
 
-- [ ] 提交:`feat(debt): F77(2/10) 存储 — settlement_txn_id 列、迁移 v18、按结清交易查债务、实体字段、数据包与镜像重建`
+- [x] 提交:`feat(debt): F77(2/10) 存储 — settlement_txn_id 列、迁移 v18、按结清交易查债务、实体字段、数据包与镜像重建`
 
 **Files**:Modify `lib/core/localdb/tables/debt_tables.dart`(L26 之后加一列);Modify `lib/core/localdb/app_database.dart`(L150 `schemaVersion`;L309 之后加一段);重新生成 `lib/core/localdb/app_database.g.dart`;Modify `lib/core/localdb/daos/debt_dao.dart`(L17 之后加一个查询);Modify `lib/debt/domain/entities/debt_entity.dart`(构造参数 L27 旁、字段 L77 旁、`props` L151 旁);Modify `lib/debt/data/debt_local_ds.dart`(`_toEntity`,L1332 旁一行);Modify `lib/core/localdb/envelope_codec.dart`(L125 旁)、`lib/core/localdb/envelope_row_codec.dart`(L134 旁);Modify `lib/binding/data/mirror_mappers.dart`(L102–107 签名、L140–142)、`lib/binding/data/bound_mirror.dart`(L184–185)。Test:Create `test/core/localdb/schema_v18_migration_test.dart`;Modify `test/core/localdb/envelope_codec_test.dart`(`debtRowToEnvelope` 组)、`test/binding/data/debt_card_limit_flag_sync_test.dart`(`BoundMirror` 组)、`test/debt/data/debt_early_settlement_test.dart`(文件新建:夹具按任务 4 的写法先搭好,本任务只放读回那一条)。
 
@@ -189,7 +189,7 @@ test('列里有值的行,读出来 debt.settlementTransactionId 就是它', () {
 
 ## Task 3 — 回看端口:删除交易时撤销结清
 
-- [ ] 提交:`feat(transaction,debt): F77(3/10) 回看端口 — 删除交易的回看与结清关联查询,挂进删除事务`
+- [x] 提交:`feat(transaction,debt): F77(3/10) 回看端口 — 删除交易的回看与结清关联查询,挂进删除事务`
 
 **Files**:Create `lib/transaction/domain/repositories/transaction_removal_listener.dart`;Create `lib/debt/data/settlement_revoker.dart`;Modify `lib/transaction/data/transaction_local_ds.dart`(构造 L28–33;`delete` L368 之后)。Test:Create `test/transaction/data/transaction_removal_listener_test.dart`(夹具:内存库;账户经 `accountDao.insertAccount` 种两行;债务行与期次行经 `debtDao` 直接写——`settlement_txn_id = 'txn-settle'`,期次两行已还并挂 `'txn-settle'`、一行已还挂 `'txn-other'`、一行未还;两笔交易经 `TransactionLocalDataSource.recordTransaction` 记,各动两个账户的余额)。
 
@@ -227,7 +227,7 @@ test('结清关联查询:是结清交易返回债务、名称、方向、期数;
 
 ## Task 4 — 债务数据层:结清事务、结清估算、导入银行计划的拒绝
 
-- [ ] 提交:`feat(debt): F77(4/10) 数据层 — 结清事务、结清估算、导入银行计划拒绝已结清的贷款`
+- [x] 提交:`feat(debt): F77(4/10) 数据层 — 结清事务、结清估算、导入银行计划拒绝已结清的贷款`
 
 **Files**:Modify `lib/debt/data/debt_local_ds.dart`(`importBankSchedule` L1007 之后加一句拒绝;`repayBill` L1131 之后加两个方法)。Test:Modify `test/debt/data/debt_early_settlement_test.dart`(加四组;账户夹具照 `test/debt/data/debt_repayment_day_test.dart` 的 `seedAccount`,多一个余额参数,固定 id:`acc-cash` 储蓄卡 3048376、`acc-lent` 应收账款 0、`acc-loan` 贷款户 0)。
 
@@ -329,7 +329,7 @@ group('结清之后不能再做的操作(FR-14)', () {
 
 ## Task 5 — 仓库、路由、依赖注入
 
-- [ ] 提交:`feat(debt,transaction): F77(5/10) 仓库与接线 — 结清的路由、在线删除结清交易的拒绝、依赖注入手工补丁`
+- [x] 提交:`feat(debt,transaction): F77(5/10) 仓库与接线 — 结清的路由、在线删除结清交易的拒绝、依赖注入手工补丁`
 
 **Files**:Modify `lib/debt/domain/repositories/debt_repository.dart`(L120 之后加两个方法)、`lib/debt/data/debt_repository_impl.dart`(L360 之后);Modify `lib/transaction/data/transaction_repository_impl.dart`(构造 L22;`delete` L76–79);Modify `lib/core/di/injection.config.dart`(import 段 L63、L105 之后;注册段 L163 之后;`TransactionLocalDataSource` L224–229;`TransactionRepositoryImpl` L437–444);Create `lib/core/session_mode/online_mode.dart`(一个函数)。Test:Modify `test/debt/data/offline_routing_test.dart`、`test/transaction/data/transaction_repository_impl_test.dart`、`test/assistant/data/write_executor_impl_test.dart`。
 
@@ -372,7 +372,7 @@ test('AI 助手删除结清交易:登录在线 → WriteFailed(\'ServerFailure\'
 
 ## Task 6 — design_kit:悬浮簇的禁用原因
 
-- [ ] 提交:`feat(design_kit): F77(6/10) 悬浮簇 — 禁用的钮可以在左边常显一句原因`
+- [x] 提交:`feat(design_kit): F77(6/10) 悬浮簇 — 禁用的钮可以在左边常显一句原因`
 
 **Files**:Modify `yucai/packages/design_kit/lib/src/floating_action_dock.dart`(`DockAction` L6–18;`_tierButton` L100–117)。Test:Modify `test/design_kit/floating_action_dock_test.dart`。
 
@@ -399,7 +399,7 @@ testWidgets('原因句进不了焦点顺序', () {});   // 连按 Tab,焦点不�
 
 ## Task 7 — 状态层与三个删除入口的确认
 
-- [ ] 提交:`feat(transaction,debt): F77(7/10) 状态层与删除确认 — 结清事件、结清关联、三个删除入口的确认文案`
+- [x] 提交:`feat(transaction,debt): F77(7/10) 状态层与删除确认 — 结清事件、结清关联、三个删除入口的确认文案`
 
 **Files**:Modify `lib/debt/presentation/bloc/debt_event.dart`(L288 之后)、`lib/debt/presentation/bloc/debt_bloc.dart`(L36 旁注册;L185 之后加处理函数);Modify `lib/transaction/presentation/bloc/transaction_state.dart`(L125–139)、`lib/transaction/presentation/bloc/transaction_bloc.dart`(构造 L28;`_onLoadDetail` L399–400);Modify `lib/app/router.dart`(L340–342 详情页那条路由的 `create`);Create `lib/transaction/presentation/widgets/settlement_delete_confirm.dart`;Modify `lib/transaction/presentation/pages/transaction_detail_page.dart`(L196–212 传参;`_dock` L263–266;`_confirmDelete` L277–302;`_DetailContent` 构造 L371–388、快捷项 L573–578、`_delete` L795–817)、`lib/transaction/presentation/pages/transactions_page.dart`(`_TxTableRow` L1098 起、`_delete` L1127–1157、菜单项 L1172–1193)。Test:Modify `test/debt/presentation/bloc/debt_bloc_test.dart`、`test/transaction/presentation/bloc/transaction_bloc_test.dart`、`test/transaction/presentation/pages/transaction_detail_page_test.dart`、`test/transaction/presentation/pages/transactions_page_test.dart`(各加一组 `F77 删除结清交易`)。
 
@@ -441,7 +441,7 @@ testWidgets('普通交易:右键菜单与确认框与现在逐字相同', () {})
 
 ## Task 8 — 结清对话框
 
-- [ ] 提交:`feat(debt): F77(8/10) 结清对话框 — 单栏三段、默认利息与拆解、手改、三类不能确认`
+- [x] 提交:`feat(debt): F77(8/10) 结清对话框 — 单栏三段、默认利息与拆解、手改、三类不能确认`
 
 **Files**:Create `lib/debt/presentation/widgets/early_settlement_dialog.dart`;Modify `lib/debt/presentation/widgets/interest_rule_field.dart`(L52–65:把日息的换算和写法抽成一个公开函数,`interestRateHint` 改调它,行为不变);Modify `lib/core/widgets/debt_view_semantics.dart`(字段 L256 旁;两个常量里各加对应的值)。Test:Create `test/debt/presentation/widgets/early_settlement_dialog_test.dart`;Modify `test/debt/presentation/widgets/interest_rule_field_test.dart`(加一条)。
 
@@ -494,7 +494,7 @@ testWidgets('借出款:用词换成收款侧,收款账户默认选中', () {});
 
 ## Task 9 — 两个详情页:入口、提交、结清后的显示
 
-- [ ] 提交:`feat(debt): F77(9/10) 详情页 — 「提前结清」圆钮、提交、结清后的实还显示与少付利息`
+- [x] 提交:`feat(debt): F77(9/10) 详情页 — 「提前结清」圆钮、提交、结清后的实还显示与少付利息`
 
 **Files**:Modify `lib/debt/presentation/pages/debt_detail_page.dart`(状态 L63 旁;监听 L164–193;`_dock` L264–280;`_openRecordPayment` L647 之后加打开结清对话框的函数)、`lib/debt/presentation/pages/receivable_detail_page.dart`(L52 旁;L152–173;`_dock` L242–251;L391 之后);Modify `lib/core/widgets/debt_detail_widgets.dart`(`buildDebtDetailStats` L488–566;`DebtStatCardData` L568–581;`_StatCard` L639–645;`_scheduleRow` L1159–1165;`_scheduleCard` L1240–1256;`_statusBadge` L1333–1341)。Test:Modify `test/debt/presentation/pages/debt_detail_page_test.dart`、`test/debt/presentation/pages/receivable_detail_page_test.dart`;Create `test/core/widgets/debt_detail_settlement_display_test.dart`(夹具照 `debt_detail_page_test.dart` 的 `_debt` / `_entry`)。
 
@@ -526,7 +526,7 @@ test('期表行:结清期次显示实还并带「结清」小标签;其余行照
 
 ## Task 10 — 全链路测试与验收核对
 
-- [ ] 提交:`test(debt): F77(10/10) 全链路测试与验收核对`
+- [x] 提交:`test(debt): F77(10/10) 全链路测试与验收核对`
 
 **Files**:Create `test/debt/integration/early_settlement_chain_test.dart`(夹具照 `repayment_day_chain_test.dart` 的 `Rig`、`seedAccounts`;碰数据库的步骤和 bloc 都放进 `runAsync`)。**Interfaces**:没有新签名。
 
