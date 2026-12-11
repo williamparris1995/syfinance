@@ -1207,6 +1207,8 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
     final isPaid = e.paid;
     // F77(9/10):结清期次行底色 accent 6% 派生(桌面表格行)。
     final isSettled = _isSettlementEntry(e);
+    // F77:结清交易 id(实还口径函数的参数,与 _isSettlementEntry 同源)。
+    final settlementTxnId = widget.debt.settlementTransactionId;
     // 行分隔线 = 语义 border(原 v1 米白 #EFECE5 硬编码,暗色下会刺眼)。
     final border = BorderSide(color: context.yucai.border);
     final rowBg = isSettled
@@ -1245,7 +1247,9 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
         _cellRight(
             isSettled
                 ? sharedFmtSymbol(
-                    e.paidCents - e.principalCents, widget.preferred)
+                    actualPaidInterestCents(
+                        e, settlementTransactionId: settlementTxnId),
+                    widget.preferred)
                 : '${sharedFmtSymbol(e.interestCents - e.discountCents, widget.preferred)}'
                     '${e.discountCents > 0 ? ' ·优${sharedFmtSymbol(e.discountCents, widget.preferred)}' : ''}',
             color: cellFg),
@@ -1253,7 +1257,7 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
         _cellRight(
             sharedFmtSymbol(
                 isSettled
-                    ? e.paidCents
+                    ? actualPaidCents(e, settlementTransactionId: settlementTxnId)
                     : e.totalCents - e.discountCents,
                 widget.preferred),
             color: isOverdue ? context.yucai.negative : cellFg, bold: true),
@@ -1304,6 +1308,8 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
     final status = _st(e);
     // F77(9/10):结清期次卡底色 accent 6% 派生(窄屏卡片;已还不逾期)。
     final isSettled = _isSettlementEntry(e);
+    // F77:结清交易 id(实还口径函数的参数,与 _isSettlementEntry 同源)。
+    final settlementTxnId = widget.debt.settlementTransactionId;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
@@ -1346,7 +1352,9 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
                   child: _cardAmtCell(
                       sem.tableCol3Header,
                       isSettled
-                          ? sharedFmtSymbol(e.paidCents - e.principalCents,
+                          ? sharedFmtSymbol(
+                              actualPaidInterestCents(
+                                  e, settlementTransactionId: settlementTxnId),
                               widget.preferred)
                           : sharedFmtSymbol(
                               e.interestCents - e.discountCents,
@@ -1359,7 +1367,8 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
                       '合计',
                       sharedFmtSymbol(
                           isSettled
-                              ? e.paidCents
+                              ? actualPaidCents(
+                                  e, settlementTransactionId: settlementTxnId)
                               : e.totalCents - e.discountCents,
                           widget.preferred),
                       total: true,

@@ -261,7 +261,7 @@ class DebtViewSemantics {
   final String dialogAmountLabel;    // 收款金额 / 还款金额
   final String dialogAccountLabel;   // 收款至账户（…）/ 从账户转出（…）
   final String dialogSubmitLabel;    // 确认收款 / 确认记账
-  final String recordSuccessToast;
+  final String recordSuccessToast;    // 已确认收款 / 还款已记账
 
   // ── F77 提前结清 dialog ──
   /// 结清对话框的账户字段名:还款账户 / 收款账户。
@@ -275,7 +275,7 @@ class DebtViewSemantics {
   /// 「比原计划少付 / 少收」前缀(结清后统计卡脚注用)。
   final String settleSavedPrefix;
   /// 拆解小字结尾的口径句:以银行实际扣款为准 / 以对方实际支付的为准。
-  final String settleEstimateBasis;   // 已确认收款 / 还款已记账
+  final String settleEstimateBasis;
 
   /// 详情 hero 右侧 4-tile 的「期数」标签(已收期数 / 已还期数)。
   String get heroPaidPeriodLabel => detailHeroPaidCountLabel; // alias

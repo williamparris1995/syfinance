@@ -138,7 +138,7 @@ class TransactionDetailLoaded extends TransactionState {
 
   /// F77(7/10) 结清关联:「这笔交易是不是某笔债务的结清交易」;null = 不是
   /// (或查询失败,附加信息不阻塞详情)。详情页两处删除钮据此换确认文案
-  /// /登录在线禁用。仅在 [_settlementLookup] 非空时查询。
+  /// /登录在线禁用。仅在 [TransactionBloc.settlementLookup] 非空时查询。
   final SettlementLink? settlementLink;
 
   @override

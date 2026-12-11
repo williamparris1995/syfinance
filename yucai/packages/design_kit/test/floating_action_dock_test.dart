@@ -11,7 +11,7 @@
 //           LinearGradient + actionShadow;次级两段钮 surface/border/muted;
 //   可达 —— 每钮 tooltip;Tab 焦点 + Enter 触发(禁用钮被焦点序跳过);
 //   禁用原因(F77)—— 禁用(onTap=null)且带 disabledReason 的次级/muted 钮:圆钮
-//           左边常显一句原因(12 号小字右对齐、行最宽 220、距圆钮左缘 8):不占簇宽
+//           左边常显一句原因(12 号小字右对齐、文字最宽 220、距圆钮左缘 8):不占簇宽
 //           (Stack 不裁剪,圆钮仍与主钮中轴对齐)、不进淡显层(满亮度,色 =
 //           disabledReasonColor ?? tokens.muted)、不进焦点顺序(纯 Text);可点的
 //           钮与禁用的主钮都不渲染(主钮路径一行不改)。
@@ -114,6 +114,11 @@ Finder _dockWidget<T extends Widget>() => find.descendant(
       of: find.byType(FloatingActionDock),
       matching: find.byWidgetPredicate((w) => w is T),
     );
+
+/// 提前结清圆钮(bolt 图标)外层的 Ink(F77 原因句定位的基准)。
+Finder _boltInk() => find
+    .ancestor(of: find.byIcon(Icons.bolt), matching: find.byType(Ink))
+    .first;
 
 void main() {
   testWidgets('渲染 primary + N secondary;secondary 逆序在上、primary 最下;尺寸 52/44、间距 10', (t) async {
@@ -465,8 +470,7 @@ void main() {
     expect(_opacityOf(t, Icons.bolt).opacity, _tokens.dimmedOpacity,
         reason: '带原因的禁用钮照旧淡显(裁定 2)');
     // 位置:显示在圆钮左边(精确 8 间距与折行几何由中轴对齐测试钉)
-    final boltInk =
-        find.ancestor(of: find.byIcon(Icons.bolt), matching: find.byType(Ink)).first;
+    final boltInk = _boltInk();
     expect(t.getTopRight(find.text(reason)).dx, lessThan(t.getTopLeft(boltInk).dx),
         reason: '原因句显示在圆钮左边');
 
@@ -516,8 +520,7 @@ void main() {
           reason: 'Ink #$i 带原因/不带原因中心横坐标相同(位置不变)');
     }
     // 带原因的圆钮与主钮同轴;外层 Stack 不裁剪(文字可画到簇外)
-    final boltInk =
-        find.ancestor(of: find.byIcon(Icons.bolt), matching: find.byType(Ink)).first;
+    final boltInk = _boltInk();
     expect(t.getCenter(boltInk).dx, t.getCenter(_primaryInk()).dx,
         reason: '带原因的圆钮与主钮中轴对齐');
     final wrap = find.descendant(
@@ -531,7 +534,7 @@ void main() {
     expect(t.getCenter(find.text(reason)).dy, t.getCenter(boltInk).dy,
         reason: '原因句竖直方向对着圆钮居中');
 
-    // 超长原因:整行最宽 220,放不下折行,右缘仍贴圆钮左缘 8
+    // 超长原因:文字最宽 220,放不下折行,右缘仍贴圆钮左缘 8
     const longReason = '这一句禁用原因特别长特别长特别长特别长特别长特别长特别长特别长';
     await _pumpDock(
       t,
@@ -541,13 +544,10 @@ void main() {
       ],
     );
     expect(t.getSize(find.text(longReason)).width, 220,
-        reason: '整行最宽 220,放不下折行');
+        reason: '文字最宽 220,放不下折行');
     expect(
       t.getTopRight(find.text(longReason)).dx,
-      t.getTopLeft(
-              find.ancestor(of: find.byIcon(Icons.bolt), matching: find.byType(Ink)).first)
-          .dx -
-          8,
+      t.getTopLeft(_boltInk()).dx - 8,
       reason: '折行后右缘仍贴圆钮左缘 8',
     );
   });

@@ -189,7 +189,8 @@ EarlySettlementEstimate estimateEarlySettlement({
 }
 
 /// 把结清利息摊回各未还期次(ADR-4):返回与 [unpaidPeriods] 等长、同序的实还
-/// 利息列表,各项之和恒等于 [interestCents]。按顺序:已到期的期次取
+/// 利息列表;[interestCents] 非负、[unpaidPeriods] 非空时,各项之和恒等于
+/// [interestCents]。按顺序:已到期的期次取
 /// min(该期利息 − 优惠, max(余数, 0));第一个未到期的期次取当时的余数;其余取 0。
 /// 没有未到期期次时(未还的期次全部已到期),余数落到最后一个已到期期次——
 /// 否则手改利息高于默认时多出的部分没有落点(违反 FR-7)。
@@ -199,21 +200,23 @@ List<int> allocateSettlementInterest({
   required int interestCents,
 }) {
   final settle = _day(settlementDate);
-  final hasUndued =
-      unpaidPeriods.any((e) => _day(e.paymentDate).isAfter(settle));
   final out = List<int>.filled(unpaidPeriods.length, 0);
   var remainder = interestCents;
-  var unduedTaken = false;
-  for (var i = 0; i < unpaidPeriods.length && !unduedTaken; i++) {
+  // 收余数的期次:第一个未到期的期次;没有未到期期次时(未还的期次全部
+  // 已到期)落到最后一期。
+  final firstUnduedIndex =
+      unpaidPeriods.indexWhere((e) => _day(e.paymentDate).isAfter(settle));
+  final takerIndex =
+      firstUnduedIndex >= 0 ? firstUnduedIndex : unpaidPeriods.length - 1;
+  // 已到期的期次(收余数的期次之前)逐期取 min(该期利息 − 优惠, 余数)。
+  for (var i = 0; i < takerIndex; i++) {
     final e = unpaidPeriods[i];
-    final due = !_day(e.paymentDate).isAfter(settle);
-    final isLastStop = !due || (!hasUndued && i == unpaidPeriods.length - 1);
-    final take = !isLastStop
-        ? min(max(e.interestCents - e.discountCents, 0), max(remainder, 0))
-        : max(remainder, 0);
-    out[i] = take;
-    remainder -= take;
-    if (isLastStop) unduedTaken = true;
+    out[i] = min(max(e.interestCents - e.discountCents, 0), max(remainder, 0));
+    remainder -= out[i];
+  }
+  // 收余数的期次取当时的余数;之后的期次保持 0(filled 的初值)。
+  if (takerIndex >= 0) {
+    out[takerIndex] = max(remainder, 0);
   }
   return out;
 }

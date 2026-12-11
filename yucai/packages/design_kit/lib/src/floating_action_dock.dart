@@ -145,7 +145,7 @@ class FloatingActionDock extends StatelessWidget {
             right: 52, // 44 圆钮 + 8 间距:原因句右缘贴圆钮左缘 8
             top: 0,
             bottom: 0,
-            width: 220, // 整行最宽 220,放不下折行
+            width: 220, // 文字最宽 220(整行 = 220 + 8 + 52 = 280),放不下折行
             child: Align(
               alignment: Alignment.centerRight, // 右贴紧 + 竖直对圆钮居中
               child: Text(

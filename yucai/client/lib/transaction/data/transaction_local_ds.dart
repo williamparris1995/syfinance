@@ -379,8 +379,8 @@ class TransactionLocalDataSource {
       // 非结清交易实现内部立刻返回。markPending 跟随 writeTombstone(写
       // 墓碑 = 绑定离线路由,期次回看的本地事实同批待上行)。update 不调
       // 端口(规格 FR-11:改交易不动期次)。
-      await _removalListener?.onTransactionRemoved(id,
-          markPending: writeTombstone);
+      await _removalListener?.onTransactionRemoved(
+          id, markPending: writeTombstone);
       if (writeTombstone) {
         await _database.syncTombstoneDao.upsertTombstone(
             db.SyncTombstonesCompanion.insert(

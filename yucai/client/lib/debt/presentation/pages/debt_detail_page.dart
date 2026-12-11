@@ -279,6 +279,8 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
         final schedule = detail?.schedule ?? const <PaymentEntry>[];
         final nextUnpaid = schedule.where((e) => !e.paid).toList();
         final isCardLoan = debt?.subtype == DebtSubtypes.cardLoan;
+        // F77:登录在线判定只算一次,结清钮三个参数共用(纯读会话模式)。
+        final boundOnline = isBoundOnline();
         return FloatingActionDock(
           primary: DockAction(
             icon: _sem.footCtaIcon,
@@ -313,12 +315,12 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
               DockAction(
                 icon: LucideIcons.badgeCheck,
                 tooltip: '提前结清',
-                onTap: (isBoundOnline() || _settlePending)
+                onTap: (boundOnline || _settlePending)
                     ? null
-                    : () => _openEarlySettlement(debt, detail!.schedule),
+                    : () => _openEarlySettlement(debt, schedule),
                 disabledReason:
-                    isBoundOnline() ? '登录在线模式下暂不支持提前结清' : null,
-                disabledReasonColor: isBoundOnline() ? context.yucai.warn : null,
+                    boundOnline ? '登录在线模式下暂不支持提前结清' : null,
+                disabledReasonColor: boundOnline ? context.yucai.warn : null,
               ),
           ],
           muted: [

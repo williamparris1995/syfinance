@@ -8,8 +8,8 @@ import 'package:yucai_client/transaction/domain/repositories/transaction_removal
 
 /// F77 回看端口实现(debt data 层,生产方 —— port 定义在 transaction
 /// domain,AccountCloser 家法)。两个实现类都只持有 [db.AppDatabase]:
-/// 在交易删除事务内被调用时,一次性查询与写自然加入同一事务(事务占用
-/// 的单连接上流式查询会死锁,一律用 one-shot 读)。注入接线在任务 5
+/// 在交易删除事务内被调用时,一次性读写经事务 zone 加入同一事务;持续监听
+/// 的流在事务提交前收不到后续更新,所以一律用 one-shot 读。注入接线在任务 5
 /// (lib/core/di/injection.config.dart 手工补丁)。
 
 /// 删除交易的回看:结清交易 → 期次退回未还、债务行清结清标记;
@@ -74,9 +74,8 @@ class SettlementLinkLookup implements SettlementTransactionLookup {
     if (debt == null) return null;
     // 「结清时勾掉的期数」= 这笔债务下挂在该交易上的期次数。
     final schedule = await _db.debtDao.getScheduleByDebt(debt.id);
-    final count = schedule
-        .where((e) => e.transactionId == transactionId)
-        .length;
+    final count =
+        schedule.where((e) => e.transactionId == transactionId).length;
     return SettlementLink(
       debtId: debt.id,
       debtName: debt.counterparty,

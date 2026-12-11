@@ -200,8 +200,10 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
                   ? state.transaction
                   : (state is TransactionDeleting ? state.previous : null);
               if (txn != null) {
-                // F77(7/10) 结清关联与「登录在线禁删」只在页面状态类里算一次,
-                // _DetailContent / _dock 都用这一份(它自己不查 GetIt)。
+                // F77(7/10) 结清关联查询只在状态里算一次(TransactionDetailLoaded
+                // 携带);禁删判定式在 build 与 _dock 两个 BlocBuilder 里各算
+                // 一遍(同源同一份状态,口径一致)。_DetailContent 收这里
+                // 算好的参数,自己不查 GetIt。
                 final link = state is TransactionDetailLoaded
                     ? state.settlementLink
                     : null;
@@ -261,7 +263,8 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
             ? state.transaction
             : (state is TransactionDeleting ? state.previous : null);
         final enabled = txn != null && state is! TransactionDeleting;
-        // F77(7/10):与 build 里同一份判定(只算一次,这里经 bloc 状态重取)。
+        // F77(7/10):与 build 里同一份判定式(build 与 _dock 两个 BlocBuilder
+        // 各算一遍,同源同一份 bloc 状态,口径一致)。
         final link = state is TransactionDetailLoaded
             ? state.settlementLink
             : null;
