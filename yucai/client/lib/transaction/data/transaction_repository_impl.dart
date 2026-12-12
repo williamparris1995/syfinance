@@ -29,6 +29,8 @@ class TransactionRepositoryImpl implements TransactionRepository {
   /// F10 FR-1:三态数据路由(guestLocal / boundRemote / boundOfflineLocal)。
   /// guest 或 bound-offline(断网 / 离线冷启动)走本地 drift;仅绑定在线走
   /// 远端 —— 在线场景与 R6 的 `_useLocal => isGuest` 行为逐位一致。
+  /// F81 之后读写分流:列表与单笔读取一律走本机(见 [list]),这里只剩
+  /// [summary] 与写路由在用。
   bool get _useLocalDs {
     final route = _tracker.resolveDataRoute();
     return route == DataRoute.guestLocal || route == DataRoute.boundOfflineLocal;
@@ -58,14 +60,22 @@ class TransactionRepositoryImpl implements TransactionRepository {
       _routedWrite(MirrorModule.transaction, () => _remote.recordTransaction(params),
           (markPending) => _local.recordTransaction(params, markPending: markPending));
 
+  /// F81 FR-1(design ADR-1):列表与单笔读取一律读本机——三种使用模式下
+  /// 同一条路,筛选、搜索、排序因此不再在绑定在线时被丢掉;绑定在线时
+  /// 远端的改动经镜像与本机同步。要读服务端用 [listFromServer]。
   @override
   Future<Either<Failure, ListTransactionsResult>> list(
           ListTransactionsParams params) =>
-      _guard(() => _useLocalDs ? _local.list(params) : _remote.list(params));
+      _guard(() => _local.list(params));
+
+  @override
+  Future<Either<Failure, ListTransactionsResult>> listFromServer(
+          ListTransactionsParams params) =>
+      _guard(() => _remote.list(params));
 
   @override
   Future<Either<Failure, Transaction>> getById(String id) =>
-      _guard(() => _useLocalDs ? _local.getById(id) : _remote.getById(id));
+      _guard(() => _local.getById(id));
 
   @override
   Future<Either<Failure, Transaction>> update(

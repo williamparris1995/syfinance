@@ -533,7 +533,7 @@ void main() {
       {int accounts = 0, int transactions = 0}) {
     when(() => a.list()).thenAnswer((_) async => dz.Right(
         List.generate(accounts, (_) => _serverAccountStub)));
-    when(() => t.list(any())).thenAnswer((_) async => dz.Right(
+    when(() => t.listFromServer(any())).thenAnswer((_) async => dz.Right(
         ListTransactionsResult(transactions: [], totalCount: transactions)));
     when(() => h.listHoldings(accountId: any(named: 'accountId')))
         .thenAnswer((_) async => const dz.Right(<Holding>[]));

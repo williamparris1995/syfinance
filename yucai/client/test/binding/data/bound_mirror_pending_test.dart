@@ -167,7 +167,7 @@ void main() {
 
       registerFallbackValue(const ListTransactionsParams());
       final repo = _MockTxnRepo();
-      when(() => repo.list(any())).thenAnswer((_) async => dz.Right(
+      when(() => repo.listFromServer(any())).thenAnswer((_) async => dz.Right(
             ListTransactionsResult(
               transactions: [
                 Transaction(

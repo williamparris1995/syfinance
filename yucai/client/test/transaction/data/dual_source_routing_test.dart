@@ -67,19 +67,34 @@ void main() {
         amountCents: any(named: 'amountCents')));
   });
 
-  test('transaction: guest list reads local, session flips to remote',
+  test('transaction: 三种路由下列表都读本机;listFromServer 才去远端',
       () async {
     final remote = _MockTxnRemote();
     final repo = TransactionRepositoryImpl(
         remote, TransactionLocalDataSource(database, BalanceLocalUpdater(database)), tracker);
-    final local = await repo.list(const ListTransactionsParams());
-    expect(local.fold((_) => null, (r) => r)!.transactions, isEmpty);
+
+    // F81 FR-1:游客、绑定离线、绑定在线下列表都读本机,远端零调用。
+    for (final (label, isGuest, online) in const [
+      ('游客', true, true),
+      ('绑定离线', false, false),
+      ('绑定在线', false, true),
+    ]) {
+      tracker
+        ..isGuest = isGuest
+        ..online = online;
+      final local = await repo.list(const ListTransactionsParams());
+      expect(local.fold((_) => null, (r) => r)!.transactions, isEmpty,
+          reason: label);
+    }
     verifyNever(() => remote.list(any()));
 
-    tracker.isGuest = false;
+    // 只有 listFromServer 读远端——游客下也是(镜像重建与绑定向导的守卫用它)。
+    tracker
+      ..isGuest = true
+      ..online = true;
     when(() => remote.list(any()))
         .thenAnswer((_) async => const ListTransactionsResult(transactions: []));
-    final remoteResult = await repo.list(const ListTransactionsParams());
+    final remoteResult = await repo.listFromServer(const ListTransactionsParams());
     expect(remoteResult.isRight(), isTrue);
     verify(() => remote.list(any())).called(1);
   });

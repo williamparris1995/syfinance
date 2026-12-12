@@ -121,7 +121,9 @@ class BoundMirror {
   }
 
   Future<void> _refreshTransactions() async {
-    final result = await _transactions.list(const ListTransactionsParams(
+    // F81(ADR-1):读服务端用 listFromServer——list 一律读本机,重建的来源
+    // 必须是服务端。
+    final result = await _transactions.listFromServer(const ListTransactionsParams(
       pageSize: 10000,
     ));
     await result.fold((_) async {}, (page) async {
