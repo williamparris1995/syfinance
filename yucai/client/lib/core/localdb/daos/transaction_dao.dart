@@ -25,6 +25,11 @@ class TransactionDao extends DatabaseAccessor<AppDatabase>
       (update(transactions)..where((t) => t.id.equals(entry.id.value)))
           .write(entry);
 
+  /// F81(ADR-14):按主键插入,已在则只更新传了值的列——头行不删除,它的
+  /// 标签关联因此保住(镜像回填一次远端写的结果用)。
+  Future<void> upsertTransaction(TransactionsCompanion entry) =>
+      into(transactions).insertOnConflictUpdate(entry);
+
 
   Future<int> deleteAllTransactions() => delete(transactions).go();
 

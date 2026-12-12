@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart';
 import 'package:injectable/injectable.dart';
 
@@ -6,6 +7,7 @@ import 'package:yucai_client/budget/domain/entities/budget_entity.dart';
 import 'package:yucai_client/budget/domain/repositories/budget_repository.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
+import 'package:yucai_client/core/localdb/sync_state.dart';
 import 'package:yucai_client/binding/data/mirror_mappers.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/interest_rule.dart';
@@ -14,6 +16,7 @@ import 'package:yucai_client/goal/domain/repositories/goal_repository.dart';
 import 'package:yucai_client/holding/domain/repositories/holding_repository.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
 import 'package:yucai_client/template/domain/repositories/template_repository.dart';
+import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 
@@ -56,7 +59,9 @@ class BoundMirror {
   TagRepository get _tags => getIt<TagRepository>();
   TemplateRepository get _templates => getIt<TemplateRepository>();
 
-  final _inFlight = <MirrorModule>{};
+  /// 每个模块进行中的重建。此前是「正在重建的模块集合」;F81 改成句柄,
+  /// 回填与间接写之后的刷新据此等它结束(见 [_waitWhileRebuilding])。
+  final _rebuilding = <MirrorModule, Future<void>>{};
 
   /// Refreshes every module (login / pre-logout terminal refresh).
   Future<void> refreshAll() async {
@@ -65,9 +70,19 @@ class BoundMirror {
     }
   }
 
+  /// 重建一个模块。已经在重建时再来的调用照旧立刻返回、不排队。
   Future<void> refreshModule(MirrorModule m) async {
-    if (_inFlight.contains(m)) return;
-    _inFlight.add(m);
+    if (_rebuilding.containsKey(m)) return;
+    final done = _refreshModule(m);
+    _rebuilding[m] = done;
+    try {
+      await done;
+    } finally {
+      _rebuilding.remove(m);
+    }
+  }
+
+  Future<void> _refreshModule(MirrorModule m) async {
     try {
       switch (m) {
         case MirrorModule.account:
@@ -90,8 +105,16 @@ class BoundMirror {
     } catch (e) {
       // Silent retry semantics: the next trigger re-runs the refresh.
       debugPrint('[mirror] refresh $m failed: $e');
-    } finally {
-      _inFlight.remove(m);
+    }
+  }
+
+  /// 等模块 [m] 在途的重建结束;没有重建时立刻通过。等的时候又有新的重建
+  /// 开始,就接着等——回填与重建必须一先一后,交错的话回填的那一行会被
+  /// 重建删掉。
+  Future<void> _waitWhileRebuilding(MirrorModule m) async {
+    Future<void>? inFlight;
+    while ((inFlight = _rebuilding[m]) != null) {
+      await inFlight;
     }
   }
 
@@ -320,6 +343,49 @@ class BoundMirror {
         await _restoreTagLinks(tagLinks);
       });
     });
+  }
+
+  /// 应用一次远端写的结果(F81;design ADR-14、L6):绑定在线时写远端成功
+  /// 之后,把服务端返回的那一笔写进本机镜像。只动这一行、不重建整表,
+  /// 未上行的本地行因此不会被抹掉。失败只记一条日志,不向调用方抛出。
+  Future<void> applyRemoteTransactionWrite({
+    Transaction? written,
+    String? deletedId,
+  }) async {
+    try {
+      // 重建的快照里未必有这一笔:先等在途的重建结束,否则回填的那一行会
+      // 被它删掉。
+      await _waitWhileRebuilding(MirrorModule.transaction);
+      await _db.transaction(() async {
+        if (written != null) {
+          // 本机这一行是待上传:本地内容更新,不覆盖(上传后以服务端为准)。
+          final local =
+              await _db.transactionDao.getTransactionById(written.id);
+          if (local?.syncState == SyncState.pending) return;
+          await _db.transactionDao.upsertTransaction(
+              mirrorTransactionToRow(written)
+                  .copyWith(syncState: const Value(SyncState.synced)));
+          await _db.transactionDao.deleteEntriesByTransaction(written.id);
+          for (final e in written.entries) {
+            await _db.transactionDao.insertEntry(mirrorEntryToRow(written.id, e));
+          }
+        }
+        if (deletedId != null) {
+          // 硬删:分录与标签关联随外键级联删除;不写墓碑(远端已经删了)。
+          await _db.transactionDao.deleteTransactionById(deletedId);
+        }
+      });
+    } catch (e) {
+      debugPrint('[mirror] apply remote transaction write failed: $e');
+    }
+  }
+
+  /// 间接写之后刷新交易(F81;design ADR-16):债务、持仓、模板的远端写会
+  /// 在服务端顺带产生交易,写完之后重建一次交易模块。先等在途的重建
+  /// 结束——否则这一次调用会撞上它、立刻返回,刷新就没有发生。
+  Future<void> refreshTransactionsAfterIndirectWrite() async {
+    await _waitWhileRebuilding(MirrorModule.transaction);
+    await refreshModule(MirrorModule.transaction);
   }
 
   /// F81(ADR-15):把重建前读出的标签关联写回。交易与标签都还在的才写——
