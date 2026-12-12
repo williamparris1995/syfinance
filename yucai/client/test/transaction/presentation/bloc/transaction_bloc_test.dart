@@ -2,7 +2,8 @@
 //
 // Contract:
 //   - LoadTransactionsRequested{filter} → repo.list → TransactionsLoaded
-//   - type/account/month filter changes re-issue LoadTransactionsRequested
+//   - type/account/range filter changes re-issue LoadTransactionsRequested
+//     (范围与合计的映射另见 transaction_bloc_range_test.dart)
 //   - LoadMoreTransactionsRequested uses the prior nextPageToken, appends
 //   - failure → TransactionsError (filter retained so UI can retry / re-filter)
 //
@@ -17,6 +18,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/txn_range.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
@@ -92,7 +94,7 @@ void main() {
   );
 
   blocTest<TransactionBloc, TransactionState>(
-    'LoadTransactions with type=expense forwards a non-null typeFilter',
+    'LoadTransactions with type=expense forwards typeFilter expense (F81 FR-16)',
     build: () {
       when(() => txnRepo.list(any())).thenAnswer((_) async => _ok([_txn('t1')], ''));
       return TransactionBloc(txnRepo);
@@ -108,22 +110,21 @@ void main() {
     verify: (bloc) {
       final captured = verify(() => txnRepo.list(captureAny())).captured.single
           as ListTransactionsParams;
-      // income/expense both map to compound (documented heuristic); the point
-      // of this assertion is that a non-null flavour was forwarded to the repo.
-      expect(captured.typeFilter, isNotNull);
+      // F81 FR-16:类型一一对应(支出 → expense,不再归成 compound)。
+      expect(captured.typeFilter, TxnFlavour.expense);
       expect((bloc.state as TransactionsLoaded).filter.type,
           TxnTypeFilter.expense);
     },
   );
 
   blocTest<TransactionBloc, TransactionState>(
-    'LoadTransactions with month filter forwards date range',
+    'LoadTransactions with a month range forwards that month as a date range',
     build: () {
       when(() => txnRepo.list(any())).thenAnswer((_) async => _ok([], ''));
       return TransactionBloc(txnRepo);
     },
     act: (b) => b.add(const LoadTransactionsRequested(
-        filter: TxnFilterState(month: '2026-06'))),
+        filter: TxnFilterState(range: TxnRange.month(2026, 6)))),
     wait: const Duration(milliseconds: 100),
     skip: 1,
     expect: () => [isA<TransactionsLoaded>()],

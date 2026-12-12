@@ -64,17 +64,25 @@ class TxnRangeButton extends StatelessWidget {
               border: Border.all(color: t.border),
             ),
             child: LayoutBuilder(builder: (context, constraints) {
-              // 外层给了宽度(筛选行里)时箭头靠右;没给时紧挨着文字。
+              // 三种宽度约束:定宽(外层给定了宽度)拉满、箭头靠右;有上界但
+              // 可以更窄(筛选行里)随文字伸缩、放不下时省略;没有上界紧挨着
+              // 文字。
               final bounded = constraints.hasBoundedWidth;
+              final tight = bounded && constraints.minWidth >= constraints.maxWidth;
               final label = Text(
                 value.label(now()),
                 style: TextStyle(fontSize: 14, color: t.fg),
                 overflow: TextOverflow.ellipsis,
               );
               return Row(
-                mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
+                mainAxisSize: tight ? MainAxisSize.max : MainAxisSize.min,
                 children: [
-                  if (bounded) Expanded(child: label) else label,
+                  if (tight)
+                    Expanded(child: label)
+                  else if (bounded)
+                    Flexible(child: label)
+                  else
+                    label,
                   const SizedBox(width: 6),
                   Icon(LucideIcons.chevronDown, size: 16, color: t.muted),
                 ],
@@ -102,6 +110,7 @@ class TxnRangeSections extends StatefulWidget {
     required this.value,
     required this.onChanged,
     this.now = DateTime.now,
+    this.padding = const EdgeInsets.all(14),
   });
 
   /// 当前范围;决定哪一枚胶囊、哪个月份格是选中态。
@@ -111,6 +120,10 @@ class TxnRangeSections extends StatefulWidget {
   final ValueChanged<TxnRange> onChanged;
 
   final DateTime Function() now;
+
+  /// 整段内容的外边距。范围钮的面板用缺省值;手机筛选抽屉自己排间距,
+  /// 传零。
+  final EdgeInsets padding;
 
   @override
   State<TxnRangeSections> createState() => _TxnRangeSectionsState();
@@ -170,7 +183,7 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
   Widget build(BuildContext context) {
     final now = widget.now();
     return Padding(
-      padding: const EdgeInsets.all(14),
+      padding: widget.padding,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,

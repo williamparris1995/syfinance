@@ -2,19 +2,17 @@
 ///
 /// 链路:DS 预置多笔已知交易(跨类型:支出/收入/转账;跨账户;跨月)→
 /// 交易页筛选器点选:
-///   ① 类型分段(全部/支出/转账)→ 列表按类型变化;
-///   ② 月份下拉(切上月)→ 按月隔离;账户下拉(筛某账户)→ 按账户过滤;重置恢复;
+///   ① 类型分段(全部/支出/收入/转账)→ 列表按类型变化(F81 FR-16:一一对应);
+///   ② 范围钮(F81 FR-11:页面缺省是本月;切上月 → 按月隔离);账户下拉(筛某账户)
+///      → 按账户过滤;重置恢复(回到本月);
 ///   ③ 搜索框(F7 FR-2,回车提交制)→ 只剩匹配;清除钮 → 恢复;
 ///   ④ 排序控件(F7 FR-3)切金额降序 → 金额序≠日期序;切回默认;
 ///   ⑤ 翻页(F7 FR-4)单页隐藏 → 批量 101 笔后真实翻页(下一页/页码/末页禁用)。
 /// 断言用夹具独有描述串匹配(「筛UI*」前缀,与演示数据零耦合)。
 ///
-/// ⚠️ 语义出入(以代码为准,记报告不修生产):类型分段经本地 DS 的
-/// inferFlavour **粗分类** —— 恰 2 笔平衡分录一律归「转账」(收支不分,
-/// link_mutation_cascade 已钉死该口径)→ 本地模式下「支出/收入」分段筛出
-/// 空列表(空态「本月暂无交易」),「转账」分段反而含全部收支夹具;UI 行
-/// 图标/配色用的是账户类型精确判定,与筛选口径不一致。生产缺口记录:
-/// typeFilter 未按账户类型细分。
+/// F81 起列表一律读本机,类型按账户类型判断:支出 = 借支出账户、收入 = 贷收入
+/// 账户、转账 = 两端都是资产且平衡。旧的「粗分类:两笔平衡分录一律归转账」
+/// 已随 FR-16 消失,筛① 按一一对应断言。
 ///
 /// Windows 桌面注意:请单独运行本文件(多集成文件同跑会有设备启动竞争,第二个文件 loading 失败)。
 /// 运行:`flutter test integration_test/ui_list_filter_test.dart -d windows --dart-define=YUCAI_DB_FILE=yucai_test.db`
@@ -22,7 +20,7 @@
 library;
 
 import 'package:flutter/material.dart'
-    show IconButton, Text, TextField, TextInputAction;
+    show IconButton, Text, TextField, TextInputAction, ValueKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:yucai_client/account/data/account_local_ds.dart';
@@ -35,6 +33,7 @@ import 'package:yucai_client/transaction/data/balance_updater.dart';
 import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/txn_range.dart';
 
 import 'link_support.dart';
 
@@ -137,57 +136,53 @@ void main() {
     await t.pumpAndSettle(const Duration(seconds: 3));
   }
 
-  testWidgets('筛①类型分段:粗分类口径照实断言(转账=2笔平衡,支出筛空)', (t) async {
+  testWidgets('筛①类型分段:一一对应(F81 FR-16;支出/收入/转账各归各)', (t) async {
     await pumpApp(t);
     await goPage(t, '交易记录');
 
-    // 基线:四笔夹具全部在列(默认无筛选;列表为 Column 内全量渲染,
-    // 视口外的行也已 build,finder 可见)。
-    expect(textContainingRich('筛UI支出'), findsWidgets, reason: '基线:支出在列');
-    expect(textContainingRich('筛UI收入'), findsWidgets, reason: '基线:收入在列');
-    expect(textContainingRich('筛UI转账'), findsWidgets, reason: '基线:转账在列');
-    expect(textContainingRich('筛UI上月'), findsWidgets, reason: '基线:上月支出在列');
+    // 页面缺省是本月(F81 FR-11):本月三笔在列,上月那笔不在。
+    expect(textContainingRich('筛UI支出'), findsWidgets, reason: '缺省本月:支出在列');
+    expect(textContainingRich('筛UI收入'), findsWidgets, reason: '缺省本月:收入在列');
+    expect(textContainingRich('筛UI转账'), findsWidgets, reason: '缺省本月:转账在列');
+    expect(textContainingRich('筛UI上月'), findsNothing, reason: '缺省本月:上月支出不在列');
 
-    // 转账分段:本地 DS 粗分类 = 恰 2 笔平衡分录 → 三笔本月夹具(含收支)全中。
-    await t.tap(find.text('转账'));
-    await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(textContainingRich('筛UI转账'), findsWidgets, reason: '转账筛选:转账在列');
-    expect(textContainingRich('筛UI支出'), findsWidgets,
-        reason: '转账筛选:粗分类把 2 笔平衡收支也归 transfer(照实钉死)');
+    // 范围切到全部时间,上月那笔也在列。
+    await pickRangePreset(t, TxnRangePreset.allTime);
+    expect(textContainingRich('筛UI上月'), findsWidgets, reason: '全部时间:上月支出在列');
 
-    // 支出分段:粗分类无 expense 口味 → 空列表(空态提示;生产缺口见文件头)。
+    // 支出分段:借支出账户的两笔(本月 + 上月)。
     await t.tap(find.text('支出'));
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(textContainingRich('筛UI支出'), findsNothing, reason: '支出筛选:收支不分(粗分类缺口)');
-    expect(find.text('本月暂无交易'), findsWidgets, reason: '支出筛选:空态提示');
+    expect(rowsInOrder(t), ['筛UI支出', '筛UI上月'], reason: '支出筛选:只有支出');
+
+    // 收入分段:贷收入账户的那一笔。
+    await t.tap(find.text('收入'));
+    await t.pumpAndSettle(const Duration(seconds: 2));
+    expect(rowsInOrder(t), ['筛UI收入'], reason: '收入筛选:只有收入');
+
+    // 转账分段:两端都是资产的那一笔。
+    await t.tap(find.text('转账'));
+    await t.pumpAndSettle(const Duration(seconds: 2));
+    expect(rowsInOrder(t), ['筛UI转账'], reason: '转账筛选:只有转账');
 
     // 全部 → 恢复。
     await t.tap(find.text('全部'));
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(textContainingRich('筛UI支出'), findsWidgets, reason: '全部恢复:支出回列');
-    expect(textContainingRich('筛UI转账'), findsWidgets, reason: '全部恢复:转账回列');
+    expect(rowsInOrder(t), hasLength(6), reason: '全部恢复:六笔回列');
   });
 
-  testWidgets('筛②月份/账户下拉:切月隔离 + 按账户过滤 + 重置', (t) async {
+  testWidgets('筛②范围钮:缺省本月 + 切上月隔离;账户下拉过滤;重置回到本月', (t) async {
     await pumpApp(t);
     await goPage(t, '交易记录');
 
-    // 月份下拉:点关闭态显示值「全部月份」展开菜单,选上月(label = YYYY年M月,无补零)。
-    final lastMonth = DateTime.now().month == 1
-        ? DateTime(DateTime.now().year - 1, 12)
-        : DateTime(DateTime.now().year, DateTime.now().month - 1);
-    final lastMonthLabel = '${lastMonth.year}年${lastMonth.month}月';
-
-    await t.tap(find.text('全部月份'));
-    await t.pumpAndSettle();
-    await t.tap(find.text(lastMonthLabel).last);
-    await t.pumpAndSettle(const Duration(seconds: 2));
+    // 范围钮:点开面板选「上月」。
+    await pickRangePreset(t, TxnRangePreset.lastMonth);
 
     expect(textContainingRich('筛UI上月'), findsWidgets, reason: '上月筛选:上月支出在列');
     expect(textContainingRich('筛UI支出'), findsNothing, reason: '上月筛选:本月支出离列');
     expect(textContainingRich('筛UI转账'), findsNothing, reason: '上月筛选:本月转账离列');
 
-    // 重置回全量,再独立验证账户下拉(不与月份叠加)。
+    // 重置:范围回到本月,再独立验证账户下拉(不与范围叠加)。
     // flake 缓解:选账户后页面经 Loading→Loaded 重挂,账户下拉的选项来自
     // build 内新建的 FutureBuilder future —— 重挂后 options 有一个异步空窗,
     // DropdownButtonFormField(value≠null, items 空)会瞬时断言闪崩(ErrorWidget
@@ -197,7 +192,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('重置'));
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(textContainingRich('筛UI支出'), findsWidgets, reason: '重置后:本月支出回列');
+    expect(textContainingRich('筛UI支出'), findsWidgets, reason: '重置后(本月):本月支出回列');
+    expect(textContainingRich('筛UI上月'), findsNothing, reason: '重置后(本月):上月支出不在列');
 
     // 账户下拉:筛UI钱包B → 仅剩涉 B 的转账(其余夹具只涉 A)。
     await t.ensureVisible(find.text('全部账户'));
@@ -211,7 +207,7 @@ void main() {
     expect(textContainingRich('筛UI支出'), findsNothing, reason: '账户筛选:不涉B支出离列');
     expect(textContainingRich('筛UI上月'), findsNothing, reason: '账户筛选:不涉B上月离列');
 
-    // 重置 → 全部恢复(夹具四笔回列)。
+    // 重置 → 本月的三笔回列(范围回到本月,所以上月那笔不在)。
     await t.ensureVisible(find.text('重置'));
     await t.pumpAndSettle();
     await t.tap(find.text('重置'));
@@ -219,15 +215,16 @@ void main() {
     expect(textContainingRich('筛UI支出'), findsWidgets, reason: '重置:支出回列');
     expect(textContainingRich('筛UI收入'), findsWidgets, reason: '重置:收入回列');
     expect(textContainingRich('筛UI转账'), findsWidgets, reason: '重置:转账回列');
-    expect(textContainingRich('筛UI上月'), findsWidgets, reason: '重置:上月支出回列');
+    expect(textContainingRich('筛UI上月'), findsNothing, reason: '重置:范围是本月,上月不在列');
   });
 
   testWidgets('筛③搜索:回车提交过滤 + 清除钮恢复', (t) async {
     await pumpApp(t);
     await goPage(t, '交易记录');
 
-    // 基线:六笔夹具在列(rowsInOrder 按渲染顺序收集行描述,排序断言复用)。
-    expect(rowsInOrder(t), hasLength(6), reason: '基线:六笔夹具在列');
+    // 基线:本月的五笔夹具在列(缺省范围是本月;rowsInOrder 按渲染顺序收集
+    // 行描述,排序断言复用)。
+    expect(rowsInOrder(t), hasLength(5), reason: '基线:本月五笔夹具在列');
 
     // 提交制(FR-2):输入不触发,回车/搜索动作键才离散提交(修复逐键提交的
     // 焦点丢失缺陷)。注意顶栏另有全局搜索框(hint「搜索交易、账户…」)→
@@ -244,7 +241,7 @@ void main() {
     expect(textContainingRich('筛UI收入'), findsNothing, reason: '搜索:不匹配收入离列');
     expect(textContainingRich('筛UI上月'), findsNothing, reason: '搜索:不匹配上月离列');
 
-    // 清除钮(suffix,提交空串)→ 全量恢复。
+    // 清除钮(suffix,提交空串)→ 本月五笔恢复。
     final clearBtn = find.byTooltip('清除搜索');
     expect(clearBtn, findsOneWidget, reason: 'sanity:有词时清除钮出现');
     await t.ensureVisible(clearBtn);
@@ -252,24 +249,25 @@ void main() {
     await t.tap(clearBtn);
     await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(rowsInOrder(t), hasLength(6), reason: '清除:六笔全量恢复');
+    expect(rowsInOrder(t), hasLength(5), reason: '清除:本月五笔恢复');
   });
 
   testWidgets('筛④排序:金额降序重排(金额序≠日期序)+ 切回默认', (t) async {
     await pumpApp(t);
     await goPage(t, '交易记录');
 
-    // 基线(默认日期降序):甲(20 日)先乙(10 日),上月笔(上月 15 日)最旧居末。
-    // 金额口径 Σdebit oracle:收入 15,000 > 乙 9,000 > 支出 8,800 > 上月 6,600
-    // > 转账 3,000 > 甲 2,000 → 金额降序下乙必翻到甲之前(金额序≠日期序)。
+    // 基线(缺省范围本月,日期降序):甲(20 日)先乙(10 日);同为 15 日的三笔
+    // (收入/支出/转账)在中间。
+    // 金额口径 Σdebit oracle:收入 15,000 > 乙 9,000 > 支出 8,800 > 转账 3,000
+    // > 甲 2,000 → 金额降序下乙必翻到甲之前(金额序≠日期序)。
     // UI 语义注记:列表按天(MM-DD)归组渲染,排序决定分组首现序与组内序 ——
-    // 跨月的转账/上月对比会被归组重排,故对照锚点用同月不同日的甲/乙。
+    // 故对照锚点用同月不同日的甲/乙。
     final before = rowsInOrder(t);
-    expect(before, hasLength(6));
+    expect(before, hasLength(5));
     expect(before.first, '筛UI排序甲', reason: '默认日期降序:甲(20 日)居首');
     expect(before.indexOf('筛UI排序甲') < before.indexOf('筛UI排序乙'), isTrue,
         reason: '默认:日期晚的甲在日期早的乙之前');
-    expect(before.last, '筛UI上月', reason: '默认日期降序:上月笔(最旧)居末');
+    expect(before.last, '筛UI排序乙', reason: '默认日期降序:乙(10 日,最早)居末');
 
     // 点排序控件(显示当前态文案)弹四态菜单 → 选金额降序。
     await t.ensureVisible(find.text('日期降序'));
@@ -280,22 +278,20 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle(const Duration(seconds: 2));
 
-    // 金额降序渲染序 oracle:平铺金额序 = 收入(09-15)/乙(09-10)/支出(09-15)/
-    // 上月(08-15)/转账(09-15)/甲(09-20),按天归组(组按首现)后渲染:
-    //   09-15 组[收入,支出,转账] → 09-10 组[乙] → 08-15 组[上月] → 09-20 组[甲]。
+    // 金额降序渲染序 oracle:平铺金额序 = 收入(15 日)/乙(10 日)/支出(15 日)/
+    // 转账(15 日)/甲(20 日),按天归组(组按首现)后渲染:
+    //   15 日组[收入,支出,转账] → 10 日组[乙] → 20 日组[甲]。
     expect(
-        rowsInOrder(t),
-        [
-          '筛UI收入', '筛UI支出', '筛UI转账', '筛UI排序乙', '筛UI上月', '筛UI排序甲'
-        ],
-        reason: '金额降序:乙(9,000)翻到甲(2,000)之前;天分组按首现重排');
+      rowsInOrder(t),
+      ['筛UI收入', '筛UI支出', '筛UI转账', '筛UI排序乙', '筛UI排序甲'],
+      reason: '金额降序:乙(9,000)翻到甲(2,000)之前;天分组按首现重排');
     expect(
         rowsInOrder(t).indexOf('筛UI排序乙') <
             rowsInOrder(t).indexOf('筛UI排序甲'),
         isTrue,
         reason: '金额降序:与默认日期序方向翻转');
 
-    // 切回默认(日期降序):甲回到首位、上月回到末位。
+    // 切回默认(日期降序):甲回到首位、乙回到末位。
     await t.ensureVisible(find.text('金额降序'));
     await t.pumpAndSettle();
     await t.tap(find.text('金额降序'));
@@ -305,7 +301,7 @@ void main() {
     await t.pumpAndSettle(const Duration(seconds: 2));
     final after = rowsInOrder(t);
     expect(after.first, '筛UI排序甲', reason: '切回默认:甲回到首位(日期降序)');
-    expect(after.last, '筛UI上月', reason: '切回默认:上月笔回到末位');
+    expect(after.last, '筛UI排序乙', reason: '切回默认:乙(最早)回到末位');
     expect(after.indexOf('筛UI排序甲') < after.indexOf('筛UI排序乙'), isTrue,
         reason: '切回默认:甲重新在乙之前');
   });
@@ -379,6 +375,17 @@ void main() {
     expect(find.text('第 1 页'), findsWidgets, reason: '回翻:页码回第 1 页');
     expect(pagerRows(t), 100, reason: '回翻:第 1 页 100 行恢复');
   });
+}
+
+/// 范围钮(F81 FR-11):点开面板,点一枚快捷项。
+Future<void> pickRangePreset(WidgetTester t, TxnRangePreset preset) async {
+  await t.ensureVisible(find.byTooltip('范围'));
+  await t.pumpAndSettle();
+  await t.tap(find.byTooltip('范围'));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(ValueKey('txn-range-preset-${preset.name}')));
+  await t.pump(const Duration(seconds: 1));
+  await t.pumpAndSettle(const Duration(seconds: 2));
 }
 
 /// 分页按钮可用性:经 tooltip 定位(本版 IconButton 内嵌 RawTooltip,byTooltip

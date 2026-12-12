@@ -48,10 +48,19 @@ class TransactionsLoaded extends TransactionState {
     this.nextPageToken = '',
     this.pageIndex = 0,
     this.summary,
+    this.totalCount = 0,
+    this.totals,
   });
 
   final List<Transaction> transactions;
   final TxnFilterState filter;
+
+  /// 当前筛选条件下的总笔数(F81 FR-7),不随滚动加载变。
+  final int totalCount;
+
+  /// 当前筛选条件下的合计(F81 FR-8),第一页查回来时带上;之后原样携带。
+  /// null = 这一次加载没有带合计(数据源不支持或出错)。
+  final TxnTotals? totals;
 
   /// 游标(F7 FR-4):下一页 pageToken;空 = 末页。首查不带 token(第 1 页)。
   final String nextPageToken;
@@ -70,7 +79,7 @@ class TransactionsLoaded extends TransactionState {
 
   @override
   List<Object?> get props =>
-      [transactions, filter, nextPageToken, pageIndex, summary];
+      [transactions, filter, nextPageToken, pageIndex, summary, totalCount, totals];
 }
 
 /// Next-page fetch in flight. [transactions] is the previously loaded list so
@@ -82,10 +91,18 @@ class TransactionsLoadingMore extends TransactionState {
     required this.nextPageToken,
     this.pageIndex = 0,
     this.summary,
+    this.totalCount = 0,
+    this.totals,
   });
 
   final List<Transaction> transactions;
   final TxnFilterState filter;
+
+  /// 同 [TransactionsLoaded.totalCount]。
+  final int totalCount;
+
+  /// 同 [TransactionsLoaded.totals]。
+  final TxnTotals? totals;
 
   /// 正在请求的页所用 token(翻页)或下一页 token(追加 load-more)。
   final String nextPageToken;
@@ -99,7 +116,7 @@ class TransactionsLoadingMore extends TransactionState {
 
   @override
   List<Object?> get props =>
-      [transactions, filter, nextPageToken, pageIndex, summary];
+      [transactions, filter, nextPageToken, pageIndex, summary, totalCount, totals];
 }
 
 class TransactionsError extends TransactionState {

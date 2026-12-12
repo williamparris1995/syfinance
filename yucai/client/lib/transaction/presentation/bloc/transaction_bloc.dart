@@ -18,12 +18,15 @@ import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 /// this keeps the bloc DI-light and unit-testable without regenerating
 /// injectable config, mirroring [TransactionFormBloc].
 ///
-/// **Type filter limitation**: the server's `ListTransactions` has no flavour
-/// field yet (Task 2.1 not landed in client proto), so the type segment is
-/// applied client-side via [TxnFlavour]. The client-side `inferFlavour`
-/// heuristic only distinguishes transfer (balanced 2-entry) from compound, so
-/// income/expense filtering is coarse until the server gains the field. This
-/// is documented, not hidden — the UI still lets users pick the segment.
+/// **Type filter**: the type segment maps one-to-one onto [TxnFlavour]
+/// (F81 FR-16: 全部 → no filter, 收入 → income, 支出 → expense, 转账 →
+/// transfer). The list always reads the local data source, which classifies by
+/// account types; the server gains nothing from it.
+///
+/// **Totals** (F81 FR-7/FR-8): a page-1 load asks the repository for totals
+/// (`withTotals: true`) and carries [ListTransactionsResult.totalCount] /
+/// [ListTransactionsResult.totals] on the list-bearing states. Scroll-loading
+/// and page flips do not recompute them — they carry the page-1 values.
 class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
   TransactionBloc(this._txnRepo) : super(TransactionsInitial()) {
     on<LoadTransactionsRequested>(_onLoad);
@@ -66,8 +69,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     // clear() 内含「第 0 页空串」重置,与原 clear()+add('') 逐位等价。
     _pageTokens.clear();
     emit(TransactionsLoading(filter: filter));
-    final result =
-        await _txnRepo.list(_params(filter: filter, pageSize: event.pageSize));
+    final result = await _txnRepo
+        .list(_params(filter: filter, pageSize: event.pageSize, withTotals: true));
     result.fold(
       (failure) =>
           emit(TransactionsError(failure.displayMessage, filter: filter)),
@@ -76,6 +79,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
         filter: filter,
         nextPageToken: page.nextPageToken,
         pageIndex: 0, // 重置第 1 页(显式写 0,语义自文档化)。
+        totalCount: page.totalCount,
+        totals: page.totals,
         // Prefer a summary that resolved DURING this reload (issue ① race): if
         // a LoadSummaryRequested landed while state was Loading, its result was
         // buffered in _pendingSummary. Otherwise carry over the prior Loaded's
@@ -128,22 +133,6 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     return buf.summary;
   }
 
-  /// Determines the (year, month) the SummaryCard should show for a given
-  /// filter. When the filter pins a month (`YYYY-MM`), that's the scope;
-  /// otherwise the current calendar month. Exposed so the page can build a
-  /// [LoadSummaryRequested] that matches the list filter.
-  static ({int year, int month}) summaryScope(TxnFilterState filter) {
-    final m = filter.month;
-    if (m != null && m.isNotEmpty) {
-      final parts = m.split('-');
-      if (parts.length == 2) {
-        return (year: int.parse(parts[0]), month: int.parse(parts[1]));
-      }
-    }
-    final now = DateTime.now();
-    return (year: now.year, month: now.month);
-  }
-
   Future<void> _onLoadSummary(
       LoadSummaryRequested event, Emitter<TransactionState> emit) async {
     await _fetchSummary(event.year, event.month,
@@ -181,6 +170,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
             nextPageToken: s.nextPageToken,
             pageIndex: s.pageIndex,
             summary: summary,
+            totalCount: s.totalCount,
+            totals: s.totals,
           ));
         } else if (s is TransactionsLoadingMore) {
           emit(TransactionsLoadingMore(
@@ -189,6 +180,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
             nextPageToken: s.nextPageToken,
             pageIndex: s.pageIndex,
             summary: summary,
+            totalCount: s.totalCount,
+            totals: s.totals,
           ));
         } else {
           // Not list-bearing (e.g. TransactionsLoading during a scope-change
@@ -215,6 +208,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     final filter = loaded.filter;
     final pageIndex = loaded.pageIndex;
     final summary = loaded.summary;
+    final totalCount = loaded.totalCount;
+    final totals = loaded.totals;
     if (token.isEmpty) return; // nothing more to fetch(末页终止)
     emit(TransactionsLoadingMore(
       transactions: prior,
@@ -222,6 +217,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
       nextPageToken: token,
       pageIndex: pageIndex,
       summary: summary,
+      totalCount: totalCount,
+      totals: totals,
     ));
     final result = await _txnRepo
         .list(_params(filter: filter, pageToken: token, pageSize: event.pageSize));
@@ -235,6 +232,9 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
         // 反馈#2-B:追加 = pageIndex+1(已加载页数,供「已全部加载」累计口径)。
         pageIndex: pageIndex + 1,
         summary: summary,
+        // 追加页不重算合计(F81 FR-18):总数与合计是整个筛选条件的,原样带着。
+        totalCount: totalCount,
+        totals: totals,
       )),
     );
   }
@@ -260,6 +260,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     final prior =
         loaded?.transactions ?? loadingMore?.transactions ?? const [];
     final summary = loaded?.summary ?? loadingMore?.summary;
+    final totalCount = loaded?.totalCount ?? loadingMore?.totalCount ?? 0;
+    final totals = loaded?.totals ?? loadingMore?.totals;
     final nextToken = loaded?.nextPageToken ?? loadingMore?.nextPageToken ?? '';
 
     late final int target;
@@ -291,6 +293,8 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
       nextPageToken: token,
       pageIndex: target,
       summary: summary,
+      totalCount: totalCount,
+      totals: totals,
     ));
     final result = await _txnRepo.list(_params(filter: filter,
         pageToken: token.isEmpty ? null : token));
@@ -304,6 +308,9 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
         nextPageToken: page.nextPageToken,
         pageIndex: target,
         summary: summary, // 翻页不重算 summary,原样携带。
+        // 翻页不重算合计(F81 FR-18),原样带着。
+        totalCount: totalCount,
+        totals: totals,
       )),
     );
   }
@@ -316,26 +323,31 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     await _onLoad(LoadTransactionsRequested(filter: filter), emit);
   }
 
+  /// [withTotals] 只有第一页([_onLoad])传 true:合计与总数是整个筛选条件
+  /// 的,追加与翻页不重算(F81 FR-18)。
   ListTransactionsParams _params({
     required TxnFilterState filter,
     String? pageToken,
     int pageSize = 100,
+    bool withTotals = false,
   }) {
-    final flavour = _flavourOf(filter.type);
+    // 时间范围按「现在」换算成闭区间(F81 FR-1、FR-16);全部时间两端都是
+    // null。快捷项每次查询都重新换算,应用开着跨过月份时也对。
+    final range = filter.range.resolve(DateTime.now());
     return ListTransactionsParams(
       accountId: filter.accountId,
-      // month filter → month-bounded date range (YYYY-MM → from/to).
-      dateFrom: filter.month != null ? _monthStart(filter.month!) : null,
-      dateTo: filter.month != null ? _monthEnd(filter.month!) : null,
+      dateFrom: range.from,
+      dateTo: range.to,
       pageToken: pageToken,
       pageSize: pageSize,
-      typeFilter: flavour,
+      typeFilter: _flavourOf(filter.type),
+      withTotals: withTotals,
       // F7 FR-1:分类下拉 value 是 AccountCategory.name 串,反查回枚举。
       category: _categoryOf(filter.category),
       // F7 FR-2:搜索词原样透传(空/空白由 DS 层容错为不过滤)。
       searchText: filter.searchText,
-      // F8 FR-2:标签反查 id 透传 —— DS 层经 junction 关联集内存过滤(仅本地
-      // 管道生效;boundRemote 态 UI 已隐藏标签控件,见 filter_bar 交付物 4)。
+      // F8 FR-2:标签反查 id 透传 —— DS 层经 junction 关联集过滤。列表一律
+      // 读本机(F81 FR-1),三种使用模式下都生效。
       tagId: filter.tagId,
       // F7 FR-3:排序四态透传(默认 date/desc,与既有默认序一致,NFR-1)。
       sortKey: filter.sortKey,
@@ -353,10 +365,9 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     return null;
   }
 
-  /// Maps the UI type segment to the domain flavour used for client-side
-  /// filtering. `all` → null (no filter). income/expense both map to compound
-  /// because the heuristic cannot tell them apart server-side yet; this is
-  /// the documented limitation noted in the class dartdoc.
+  /// 类型分段 → 领域归类,一一对应(F81 FR-16):全部 → null(不筛),收入 →
+  /// income,支出 → expense,转账 → transfer。归类由本机数据源按账户类型
+  /// 判断,与行显示用的是同一个函数。
   TxnFlavour? _flavourOf(TxnTypeFilter t) {
     switch (t) {
       case TxnTypeFilter.all:
@@ -364,21 +375,10 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
       case TxnTypeFilter.transfer:
         return TxnFlavour.transfer;
       case TxnTypeFilter.income:
+        return TxnFlavour.income;
       case TxnTypeFilter.expense:
-        return TxnFlavour.compound;
+        return TxnFlavour.expense;
     }
-  }
-
-  DateTime _monthStart(String ym) {
-    final parts = ym.split('-');
-    return DateTime(int.parse(parts[0]), int.parse(parts[1]));
-  }
-
-  DateTime _monthEnd(String ym) {
-    final parts = ym.split('-');
-    final start = DateTime(int.parse(parts[0]), int.parse(parts[1]));
-    // Next month, day 0 = last day of this month.
-    return DateTime(start.year, start.month + 1, 0);
   }
 
   /// Detail-page handler (Task 3.2). Fetches the transaction, then the recent

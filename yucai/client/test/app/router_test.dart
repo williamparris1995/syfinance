@@ -433,15 +433,34 @@ void main() {
     final router = buildRouter(authBloc);
     router.go('/transactions');
     await tester.pumpWidget(app(router, authBloc));
-    // Don't pumpAndSettle: the list page's summary post-frame callback can
-    // schedule frames indefinitely in this stripped harness (no real
-    // microtask drain). A few pumps are enough for the router to resolve.
+    // Don't pumpAndSettle in this stripped harness; a few pumps are enough
+    // for the router to resolve.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
     // Auth guard let us through and the route resolved to branch 2.
     expect(router.routerDelegate.currentConfiguration.uri.toString(),
         '/transactions');
+  });
+
+  // F81 FR-11:侧栏进入(没有 extra)= 本页自己的缺省,范围是本月。
+  testWidgets('/transactions 首查范围是本月(F81 FR-11)', (tester) async {
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/transactions');
+    await tester.pumpWidget(app(router, authBloc));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final captured = verify(() => getIt<TransactionRepository>().list(captureAny()))
+        .captured
+        .cast<ListTransactionsParams>();
+    final now = DateTime.now();
+    expect(captured, isNotEmpty, reason: '路由层建的 bloc 发出了首查');
+    expect(captured.last.dateFrom, DateTime(now.year, now.month, 1));
+    expect(captured.last.dateTo, DateTime(now.year, now.month + 1, 0));
+    expect(captured.last.withTotals, isTrue, reason: '第一页带合计');
+    expect(captured.last.pageSize, TransactionsPage.listPageSize);
   });
 
   testWidgets('/transactions/new resolves inside the transaction branch',

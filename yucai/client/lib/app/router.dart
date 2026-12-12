@@ -287,8 +287,9 @@ GoRouter buildRouter(
                 //
                 // F8 FR-3/ADR-4:extra 携 tagId(标签页卡 tap push 而来,照
                 // /holdings/trade Map extra 先例)→ 初始 filter 注入
-                // TransactionsPage(首查 list + summary 请求同口径);无 extra
-                // = 默认 TxnFilterState(),行为逐位不变(NFR)。
+                // TransactionsPage(首查 list 同口径);另有 accountId 预筛。
+                // 都没有 extra(侧栏进入)= 本页自己的缺省:范围是本月(F81
+                // FR-11)。
                 builder: (context, state) {
                   final extraTagId = state.extra is Map
                       ? (state.extra as Map)['tagId'] as String?
@@ -299,7 +300,7 @@ GoRouter buildRouter(
                   final extraAccountId = state.extra is Map
                       ? (state.extra as Map)['accountId'] as String?
                       : null;
-                  var initialFilter = const TxnFilterState();
+                  var initialFilter = TxnFilterState.listPageDefault;
                   if (extraTagId != null && extraTagId.isNotEmpty) {
                     initialFilter = TxnFilterState(tagId: extraTagId);
                   } else if (extraAccountId != null &&

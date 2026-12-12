@@ -27,11 +27,13 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/txn_range.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transactions_page.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_range_button.dart';
 
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 class _FakeAccountRepo extends Mock implements AccountRepository {}
@@ -47,6 +49,27 @@ Transaction _txn(String id, DateTime date, {int amount = 5000}) {
     ],
   );
 }
+
+/// 默认桩带回来的合计:收入 ¥1,234.56 / 支出 ¥789.00 / 净额 ¥445.56 /
+/// 日均 ¥89.11(5 天)。
+const _totals = TxnTotals(
+  incomeCents: 123456,
+  expenseCents: 78900,
+  activeDays: 5,
+  dailyAvgCents: 8911,
+);
+
+/// 抽屉里的主滚动(内容比窗口高,按钮在底部)。
+final _sheetScrollable = find
+    .descendant(
+      of: find.byType(SingleChildScrollView),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
+/// 手机汇总条里的文字(类型分段里也有「收入」「支出」,要限定范围)。
+Finder _inMobileHeader(String text) =>
+    find.descendant(of: find.byType(MobileHeader), matching: find.text(text));
 
 Widget _harness({required Widget child, required Size size}) {
   return MaterialApp(
@@ -71,29 +94,17 @@ void main() {
 
   setUp(() {
     txnRepo = _FakeTxnRepo();
-    registerFallbackValue(ListTransactionsParams());
+    registerFallbackValue(const ListTransactionsParams());
     registerFallbackValue(SummaryScope.month);
+    // F81:合计与总数跟着第一页列表一起回来(withTotals),页面不再单独请求
+    // 月度汇总。默认桩给 3 条、总数 120 与一份合计,断言卡片数值的测试有
+    // 东西可渲染;各测试按需覆盖。
     when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
         ListTransactionsResult(transactions: [
           _txn('t1', DateTime(2026, 6, 19)),
           _txn('t2', DateTime(2026, 6, 19)),
           _txn('t3', DateTime(2026, 6, 18)),
-        ], nextPageToken: '')));
-    // Task 5.2: the page triggers LoadSummaryRequested on init / filter
-    // change / after-create. Default to a non-zero summary so tests that assert
-    // on the card values have something to render; override per-test as needed.
-    when(() => txnRepo.summary(any(), any(),
-            accountId: any(named: 'accountId'),
-            scope: any(named: 'scope'),
-            day: any(named: 'day')))
-        .thenAnswer((_) async => const dartz.Right(MonthlySummary(
-              year: 2026,
-              month: 6,
-              incomeCents: 123456,
-              expenseCents: 78900,
-              netCents: 44556,
-              dailyAvgCents: 1481,
-            )));
+        ], nextPageToken: '', totalCount: 120, totals: _totals)));
   });
 
   Future<void> pumpPage(WidgetTester tester, Size size) async {
@@ -123,9 +134,11 @@ void main() {
     // Card-stack rows render each txn description.
     expect(find.text('交易 t1'), findsOneWidget);
     expect(find.text('交易 t2'), findsOneWidget);
-    // Summary placeholder cells present (four of them).
-    expect(find.text('本月收入'), findsOneWidget);
-    expect(find.text('本月支出'), findsOneWidget);
+    // 汇总条三格在(收入 / 支出;标题不带「本月」,F81 ADR-13)。
+    expect(_inMobileHeader('收入'), findsOneWidget);
+    expect(_inMobileHeader('支出'), findsOneWidget);
+    expect(_inMobileHeader('净额'), findsOneWidget);
+    expect(find.text('本月收入'), findsNothing);
   });
 
   testWidgets(
@@ -414,44 +427,100 @@ void main() {
     expect(find.textContaining('新增交易'), findsWidgets);
   });
 
-  // ───────────────────────── Task 5.2: SummaryCard 接真实 ─────────────────────────
+  // ───────────────────────── F81:合计跟着列表回来、范围进页头 ─────────────────────────
 
-  testWidgets('SummaryCard renders the real MonthlySummary values', (tester) async {
+  testWidgets('汇总卡取列表带回来的合计(F81 FR-8)', (tester) async {
     await pumpPage(tester, const Size(1440, 900));
 
     // Default stub: income 123456 → ¥1,234.56 ; expense 78900 → ¥789.00.
     expect(find.text('¥1,234.56'), findsOneWidget);
     expect(find.text('¥789.00'), findsOneWidget);
-    // net 44556 → ¥445.56 (positive → green / income-coloured).
+    // net = income − expense = 44556 → ¥445.56.
     expect(find.text('¥445.56'), findsOneWidget);
-    // dailyAvg 1481 → ¥14.81.
-    expect(find.text('¥14.81'), findsOneWidget);
+    // dailyAvg 8911 → ¥89.11.
+    expect(find.text('¥89.11'), findsOneWidget);
   });
 
-  testWidgets('SummaryCard falls back to ¥0.00 before summary resolves',
+  testWidgets('没带合计时(list 结果里 totals 是 null)四张卡都是 ¥0.00,列表照常',
       (tester) async {
-    // summary never resolves (pending) → card shows zeros, list still renders.
-    when(() => txnRepo.summary(any(), any(),
-            accountId: any(named: 'accountId'),
-            scope: any(named: 'scope'),
-            day: any(named: 'day')))
-        .thenAnswer((_) => Completer<dartz.Either<Failure, MonthlySummary>>()
-            .future);
+    when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
+        ListTransactionsResult(
+            transactions: [_txn('t1', DateTime(2026, 6, 19))],
+            nextPageToken: '')));
     await pumpPage(tester, const Size(1440, 900));
-    expect(find.text('¥0.00'), findsWidgets);
-  });
-
-  testWidgets('a failed summary leaves the card at ¥0.00 (does not crash)',
-      (tester) async {
-    when(() => txnRepo.summary(any(), any(),
-            accountId: any(named: 'accountId'),
-            scope: any(named: 'scope'),
-            day: any(named: 'day')))
-        .thenAnswer((_) async => const dartz.Left(ServerFailure('summary err')));
-    await pumpPage(tester, const Size(1440, 900));
-    expect(find.text('¥0.00'), findsWidgets);
-    // The list still renders normally — a summary blip doesn't blank it.
+    expect(find.text('¥0.00'), findsNWidgets(4));
     expect(find.text('交易 t1'), findsOneWidget);
+  });
+
+  testWidgets(
+      '页面不单独请求月度汇总:第一页带 withTotals;改筛选后仍是只查列表(F81)',
+      (tester) async {
+    final calls = <ListTransactionsParams>[];
+    when(() => txnRepo.list(any())).thenAnswer((invocation) async {
+      calls.add(invocation.positionalArguments.single as ListTransactionsParams);
+      return dartz.Right(ListTransactionsResult(
+          transactions: [_txn('t1', DateTime(2026, 6, 19))],
+          nextPageToken: '',
+          totalCount: 7,
+          totals: _totals));
+    });
+
+    await pumpPage(tester, const Size(1440, 900));
+    expect(calls.single.withTotals, isTrue, reason: '第一页要合计');
+
+    // 类型分段:支出 → 只查列表,类型一一对应。
+    await tester.tap(find.text('支出').first);
+    await tester.pumpAndSettle();
+
+    expect(calls, hasLength(2));
+    expect(calls.last.typeFilter, TxnFlavour.expense);
+    expect(calls.last.withTotals, isTrue);
+    expect(find.text('¥1,234.56'), findsOneWidget,
+        reason: '汇总卡的数来自新一次列表查询的合计');
+    verifyNever(() => txnRepo.summary(any(), any(),
+        accountId: any(named: 'accountId'),
+        scope: any(named: 'scope'),
+        day: any(named: 'day')));
+  });
+
+  testWidgets('页头副标题:范围标签 · 共 N 笔,N 是总数;范围钮在筛选行里(F81 FR-7、FR-11)',
+      (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+
+    // 只加载了 3 条,页头写的是当前筛选条件下的总数 120。
+    expect(find.text('全部时间 · 共 120 笔'), findsOneWidget);
+    expect(find.text('月份'), findsNothing, reason: '月份下拉换成了范围钮');
+    expect(find.byType(TxnRangeButton), findsOneWidget);
+    expect(find.text('全部时间'), findsOneWidget, reason: '范围钮的面');
+
+    // 面板里选「今年」→ 重新加载 → 页头与钮面都跟着变。
+    await tester.tap(find.byTooltip('范围'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('txn-range-preset-thisYear')));
+    await tester.pumpAndSettle();
+
+    final now = DateTime.now();
+    expect(find.text('今年 · 共 120 笔'), findsOneWidget);
+    expect(find.text('今年'), findsOneWidget);
+    final calls = verify(() => txnRepo.list(captureAny())).captured
+        .cast<ListTransactionsParams>();
+    expect(calls.last.dateFrom, DateTime(now.year, 1, 1));
+    expect(calls.last.dateTo, DateTime(now.year, 12, 31));
+  });
+
+  testWidgets('重置:范围回到本月,其余筛选清空(F81 FR-11)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+
+    // 测试里首查的范围是全部时间,与本页的缺省(本月)不同 → 重置钮可点。
+    await tester.tap(find.text('重置'));
+    await tester.pumpAndSettle();
+
+    final calls = verify(() => txnRepo.list(captureAny())).captured
+        .cast<ListTransactionsParams>();
+    final now = DateTime.now();
+    expect(calls.last.dateFrom, DateTime(now.year, now.month, 1));
+    expect(calls.last.typeFilter, isNull);
+    expect(find.text('本月 · 共 120 笔'), findsOneWidget);
   });
 
   // ─────────── Task 1: _MobileTxnCard 副行(账户首字母方块 + HH:MM) + 右侧分类 chip ───────────
@@ -641,7 +710,6 @@ void main() {
           initial: const TxnFilterState(),
           accountOptions: const [FilterOption('a1', '招商银行')],
           categoryOptions: const [FilterOption('food', '餐饮')],
-          monthOptions: const [FilterOption('2026-06', '2026年6月')],
           onApply: (s) => applied = s,
         ),
       ),
@@ -650,68 +718,56 @@ void main() {
     expect(find.text('筛选交易'), findsOneWidget);
     expect(find.text('应用筛选'), findsOneWidget);
 
+    // 时间范围三段进来后抽屉比窗口高:先把按钮滚进来再点。
+    await tester.scrollUntilVisible(find.text('应用筛选'), 200,
+        scrollable: _sheetScrollable);
     await tester.tap(find.text('应用筛选'));
     await tester.pumpAndSettle();
 
     expect(applied, isNotNull);
   });
 
-  // ─────────── Task 3: MobileHeader month-bar + 可展开 sum-card ───────────
+  // ─────────── F81:手机页头与筛选抽屉 ───────────
   //
-  // 单元 pump MobileHeader(公开 + @visibleForTesting),不依赖 _Content 组装(组装在 Task 4)。
-  // 验证:month-bar 文本(YYYY年M月) + sum-card 三列(收入/支出/净额) + 展开切换 + 日均支出。
+  // 单元 pump MobileHeader(公开 + @visibleForTesting),不依赖 _Content 组装。
+  // 验证:范围标签与笔数(翻月箭头去掉了,ADR-17)+ 汇总条三格(收入/支出/净额)
+  // + 展开后日均。
 
-  testWidgets('MobileHeader: month-bar 文本 + sum-card 三列 + 展开日均', (t) async {
+  testWidgets('MobileHeader:范围标签与笔数 + 汇总条三格 + 展开日均(F81 FR-23)',
+      (t) async {
     await t.pumpWidget(MaterialApp(
-      home: Scaffold(
+      home: const Scaffold(
         body: MobileHeader(
-          filter: const TxnFilterState(month: '2026-06'),
+          filter: TxnFilterState(range: TxnRange.month(2026, 6)),
           count: 12,
-          summary: const MonthlySummary(
-              year: 2026,
-              month: 6,
-              incomeCents: 2480000,
-              expenseCents: 1835000,
-              netCents: 645000,
-              dailyAvgCents: 61167),
-          onFilterChanged: (_) {},
+          totals: TxnTotals(
+            incomeCents: 2480000,
+            expenseCents: 1835000,
+            activeDays: 30,
+            dailyAvgCents: 61167,
+          ),
         ),
       ),
     ));
-    // month-bar 文本(2026年6月)
-    expect(find.textContaining('2026年6月'), findsOneWidget);
-    // sum-card 三列(收入/支出/净额)
-    expect(find.text('本月收入'), findsOneWidget);
-    expect(find.text('本月支出'), findsOneWidget);
-    expect(find.textContaining('本月净'), findsOneWidget);
+    // 范围标签 · 共 N 笔
+    expect(find.text('2026 年 6 月 · 共 12 笔'), findsOneWidget);
+    // 汇总条三格(收入/支出/净额),数字取合计
+    expect(find.text('收入'), findsOneWidget);
+    expect(find.text('支出'), findsOneWidget);
+    expect(find.text('净额'), findsOneWidget);
+    expect(find.text('¥24800.00'), findsOneWidget);
     // 展开 toggle
     expect(find.text('查看月度明细'), findsOneWidget);
     await t.tap(find.text('查看月度明细'));
     await t.pumpAndSettle();
-    // 展开后:日均支出
-    expect(find.textContaining('日均'), findsWidgets);
-  });
-
-  testWidgets('MobileHeader: prev/next 切月 onFilterChanged', (t) async {
-    TxnFilterState? next;
-    await t.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: MobileHeader(
-          filter: const TxnFilterState(month: '2026-06'),
-          count: 12,
-          summary: null,
-          onFilterChanged: (s) => next = s,
-        ),
-      ),
-    ));
-    await t.tap(find.byTooltip('上一月'));
-    await t.pumpAndSettle();
-    expect(next?.month, '2026-05', reason: 'prev → 上一月');
+    // 展开后:日均(行名不再带「支出」)
+    expect(find.text('日均'), findsOneWidget);
+    expect(find.text('¥611.67'), findsOneWidget);
   });
 
   // ─────────── Task 4: _Content mobile 分支组装(_MobileAppBar + MobileHeader + _MobileList) ───────────
   //
-  // mobile 分支显示 _MobileAppBar(标题「交易管理」) + MobileHeader(month-bar YYYY年M月),
+  // mobile 分支显示 _MobileAppBar(标题) + MobileHeader(范围标签与笔数),
   // 隐藏 desktop _Header(标题「交易记录」) / SummaryCard / TxnFilterBar。
   //
   // 注:既有 mobile (390) test 用 _harness(MediaQuery size) 注入宽度,本 task 同样用
@@ -724,15 +780,74 @@ void main() {
     // mobile viewport 375×900 触发 mobile 分支(Breakpoints mobileUpper=600)。
     await pumpPage(t, const Size(375, 900));
 
-    // mobile appbar 标题「交易管理」(_MobileAppBar)
+    // mobile appbar 标题(_MobileAppBar)
     expect(find.text('交易管理'), findsOneWidget,
-        reason: 'mobile 分支应渲染 _MobileAppBar (标题「交易管理」)');
-    // mobile header month-bar 文本(YYYY年M月,MobileHeader)
-    expect(find.textContaining(RegExp(r'\d{4}年\d+月')), findsWidgets,
-        reason: 'mobile 分支应渲染 MobileHeader (month-bar YYYY年M月)');
+        reason: 'mobile 分支应渲染 _MobileAppBar');
+    // 手机页头:范围标签与笔数(F81 ADR-17,取代原来的月份条)
+    expect(find.text('全部时间 · 共 120 笔'), findsOneWidget,
+        reason: 'mobile 分支应渲染 MobileHeader(范围标签 · 共 N 笔)');
     // desktop _Header 标题「交易记录」隐藏(mobile 分支不渲染 _Header)
     expect(find.text('交易记录'), findsNothing,
         reason: 'mobile 分支应隐藏 desktop _Header (标题「交易记录」)');
+  });
+
+  testWidgets('手机页头:范围标签与笔数,没有「上一月」「下一月」(F81 FR-23)', (t) async {
+    await pumpPage(t, const Size(390, 900));
+
+    expect(find.text('全部时间 · 共 120 笔'), findsOneWidget);
+    expect(find.byTooltip('上一月'), findsNothing, reason: 'ADR-17:翻月箭头去掉');
+    expect(find.byTooltip('下一月'), findsNothing, reason: 'ADR-17:翻月箭头去掉');
+  });
+
+  testWidgets('手机筛选抽屉:三段范围,应用后上报(F81 FR-23)', (t) async {
+    final calls = <ListTransactionsParams>[];
+    when(() => txnRepo.list(any())).thenAnswer((invocation) async {
+      calls.add(invocation.positionalArguments.single as ListTransactionsParams);
+      return dartz.Right(ListTransactionsResult(
+          transactions: [_txn('t1', DateTime(2026, 6, 19))],
+          nextPageToken: '',
+          totalCount: 1));
+    });
+
+    await pumpPage(t, const Size(375, 900));
+    await t.tap(find.byTooltip('筛选'));
+    await t.pumpAndSettle();
+    expect(find.text('时间范围'), findsOneWidget);
+    expect(find.text('快捷范围'), findsOneWidget);
+    expect(find.text('选择月份'), findsOneWidget);
+    expect(find.text('自定义起止'), findsOneWidget);
+    expect(find.text('月份'), findsNothing, reason: '原来的月份胶囊段没有了');
+
+    // 快捷项选「上月」→ 应用。
+    await t.tap(find.text('上月'));
+    await t.pumpAndSettle();
+    expect(calls, hasLength(1), reason: '选范围只动抽屉里的草稿');
+    await t.scrollUntilVisible(find.text('应用筛选'), 200,
+        scrollable: _sheetScrollable);
+    await t.tap(find.text('应用筛选'));
+    await t.pumpAndSettle();
+
+    final now = DateTime.now();
+    expect(calls, hasLength(2));
+    expect(calls.last.dateFrom, DateTime(now.year, now.month - 1, 1),
+        reason: '上报的范围是上月');
+    expect(calls.last.dateTo, DateTime(now.year, now.month, 0));
+    expect(find.text('筛选交易'), findsNothing, reason: '应用后抽屉关闭');
+    expect(find.text('上月 · 共 1 笔'), findsOneWidget);
+
+    // 再打开抽屉点「重置」→ 应用:范围回到本页的缺省(本月)。
+    await t.tap(find.byTooltip('筛选'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('重置'), 200, scrollable: _sheetScrollable);
+    await t.tap(find.text('重置'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('应用筛选'));
+    await t.pumpAndSettle();
+
+    expect(calls, hasLength(3));
+    expect(calls.last.dateFrom, DateTime(now.year, now.month, 1),
+        reason: '抽屉里的重置把范围回到本月');
+    expect(find.text('本月 · 共 1 笔'), findsOneWidget);
   });
 
   // ─────────── Task 2 推迟的端到端 test: filterBtn tap → 筛选 sheet 弹 → 应用筛选 → 关 ───────────
@@ -754,16 +869,10 @@ void main() {
     expect(find.text('筛选交易'), findsOneWidget,
         reason: 'tap 筛选 btn 应弹出 MobileFilterSheet (标题「筛选交易」)');
     // F7:sheet 新增搜索+排序后内容变长,先把「应用筛选」滚进可视区再 tap。
-    final sheetScrollable = find
-        .descendant(
-          of: find.byType(SingleChildScrollView),
-          matching: find.byType(Scrollable),
-        )
-        .first;
     await t.scrollUntilVisible(
       find.text('应用筛选'),
       200,
-      scrollable: sheetScrollable,
+      scrollable: _sheetScrollable,
     );
     // 3. tap「应用筛选」关闭 sheet
     await t.tap(find.text('应用筛选'));

@@ -23,6 +23,7 @@ import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dar
 import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_range_button.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_split_summary.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_view_calc.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
@@ -57,8 +58,8 @@ class TransactionsPage extends StatelessWidget {
   final TransactionBloc? bloc;
 
   /// 初始筛选(F8 FR-3:标签页跳转携 tagId 经路由 extra 注入);null = 默认。
-  /// 列表首查由路由层 bloc.create 派发(同一 filter),这里只用于 initState
-  /// 的 summary 请求对齐口径。
+  /// 列表首查由路由层 bloc.create 派发(同一 filter),这里留着给入口意图
+  /// 对齐口径。
   final TxnFilterState? initialFilter;
 
   @override
@@ -87,18 +88,6 @@ class _TransactionsView extends StatefulWidget {
 
 class _TransactionsViewState extends State<_TransactionsView> with RouteAware {
   @override
-  void initState() {
-    super.initState();
-    // Kick off the initial summary fetch alongside the list load.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      // F8 FR-3:初始筛选(标签跳转)存在时按其口径请求 summary(month 维度
-      // 对齐;tagId 不参与列表页 summary 口径,FR-4 只覆盖报表页)。
-      _requestSummary(widget.initialFilter ?? const TxnFilterState());
-    });
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // 订阅 transactions branch 专用 RouteObserver(F14 疑点 #3,照
@@ -125,24 +114,13 @@ class _TransactionsViewState extends State<_TransactionsView> with RouteAware {
     _reloadAfterMutation();
   }
 
-  /// Emits a [LoadSummaryRequested] matching [filter]'s month (or the current
-  /// calendar month when no month filter is set). Safe to call repeatedly.
-  void _requestSummary(TxnFilterState filter) {
-    final scope = TransactionBloc.summaryScope(filter);
-    context.read<TransactionBloc>().add(LoadSummaryRequested(
-          year: scope.year,
-          month: scope.month,
-          accountId: filter.accountId,
-        ));
-  }
-
-  /// FilterBar 受控状态：任何变化都重新发起 LoadTransactionsRequested +
-  /// LoadSummaryRequested。Load = 重置第 1 页(#2-B:追加页清零)。
+  /// FilterBar 受控状态：任何变化都重新发起 LoadTransactionsRequested。
+  /// Load = 重置第 1 页(#2-B:追加页清零)。汇总卡不单独请求:第一页查回来
+  /// 时带着当前筛选条件下的合计(F81 FR-8)。
   void _onFilterChanged(TxnFilterState next) {
     final bloc = context.read<TransactionBloc>();
     bloc.add(LoadTransactionsRequested(
         filter: next, pageSize: TransactionsPage.listPageSize));
-    _requestSummary(next);
   }
 
   Future<void> _openCreateForm() async {
@@ -168,7 +146,6 @@ class _TransactionsViewState extends State<_TransactionsView> with RouteAware {
         : (state is TransactionsError ? state.filter : const TxnFilterState());
     bloc.add(LoadTransactionsRequested(
         filter: filter, pageSize: TransactionsPage.listPageSize));
-    _requestSummary(filter);
   }
 
   void _openDetail(String id) {
@@ -331,11 +308,16 @@ class _ContentState extends State<_Content> {
 
   bool get _hasMore => _nextToken.isNotEmpty;
 
-  /// This month's summary. null until the parallel `TransactionSummary` RPC
-  /// resolves; the card falls back to zeros.
-  MonthlySummary? get _summary => _state is TransactionsLoaded
-      ? (_state as TransactionsLoaded).summary
-      : (_state as TransactionsLoadingMore).summary;
+  /// 当前筛选条件下的合计(F81 FR-8),与列表一起查回来。null = 这一次加载
+  /// 没有带合计,四张卡显示 0.00。
+  TxnTotals? get _totals => _state is TransactionsLoaded
+      ? (_state as TransactionsLoaded).totals
+      : (_state as TransactionsLoadingMore).totals;
+
+  /// 当前筛选条件下的总笔数(F81 FR-7),不随滚动加载变。
+  int get _totalCount => _state is TransactionsLoaded
+      ? (_state as TransactionsLoaded).totalCount
+      : (_state as TransactionsLoadingMore).totalCount;
 
   @override
   Widget build(BuildContext context) {
@@ -499,7 +481,6 @@ class _ContentState extends State<_Content> {
       for (final a in visibleAccounts) FilterOption(a.id, a.name),
     ];
     final categoryOptions = _categoryOptions(visibleAccounts);
-    final monthOptions = _monthOptions();
     if (isMobile) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -509,14 +490,12 @@ class _ContentState extends State<_Content> {
               context,
               accountOptions: accountOptions,
               categoryOptions: categoryOptions,
-              monthOptions: monthOptions,
             ),
           ),
           MobileHeader(
             filter: _filter,
-            count: _txns.length,
-            summary: _summary,
-            onFilterChanged: widget.onFilterChanged,
+            count: _totalCount,
+            totals: _totals,
           ),
           const SizedBox(height: AppSpacing.md),
           TxnTypeSeg(
@@ -532,17 +511,18 @@ class _ContentState extends State<_Content> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Header(
-          count: _txns.length,
-          monthLabel: _currentMonthLabel(_filter),
+          // F81 FR-7:笔数是当前筛选条件下的总数(不只是已加载的那几页)。
+          count: _totalCount,
+          rangeLabel: _filter.range.label(DateTime.now()),
           onCreate: widget.onCreate,
           onExport: widget.onExport,
         ),
         const SizedBox(height: AppSpacing.md),
         SummaryCard(
-          incomeCents: _summary?.incomeCents ?? 0,
-          expenseCents: _summary?.expenseCents ?? 0,
-          netCents: _summary?.netCents ?? 0,
-          dailyAvgCents: _summary?.dailyAvgCents ?? 0,
+          incomeCents: _totals?.incomeCents ?? 0,
+          expenseCents: _totals?.expenseCents ?? 0,
+          netCents: _totals?.netCents ?? 0,
+          dailyAvgCents: _totals?.dailyAvgCents ?? 0,
         ),
         const SizedBox(height: AppSpacing.md),
         TxnTypeSeg(
@@ -555,7 +535,8 @@ class _ContentState extends State<_Content> {
           onChanged: widget.onFilterChanged,
           accountOptions: accountOptions,
           categoryOptions: categoryOptions,
-          monthOptions: monthOptions,
+          // 重置的目标是本页的缺省:范围回到本月(F81 FR-11)。
+          resetState: TxnFilterState.listPageDefault,
         ),
         const SizedBox(height: AppSpacing.lg),
       ],
@@ -568,7 +549,6 @@ class _ContentState extends State<_Content> {
     BuildContext context, {
     required List<FilterOption> accountOptions,
     required List<FilterOption> categoryOptions,
-    required List<FilterOption> monthOptions,
   }) {
     showModalBottomSheet(
       context: context,
@@ -581,7 +561,7 @@ class _ContentState extends State<_Content> {
         initial: _filter,
         accountOptions: accountOptions,
         categoryOptions: categoryOptions,
-        monthOptions: monthOptions,
+        resetState: TxnFilterState.listPageDefault,
         onApply: (next) {
           widget.onFilterChanged(next);
           Navigator.of(context).pop();
@@ -621,33 +601,6 @@ class _ContentState extends State<_Content> {
       }
     }
     return opts;
-  }
-
-  /// 月份下拉：最近 6 个月（含当月），格式 YYYY-MM。
-  List<FilterOption> _monthOptions() {
-    final now = DateTime.now();
-    final opts = <FilterOption>[];
-    for (var i = 0; i < 6; i++) {
-      final d = DateTime(now.year, now.month - i);
-      final ym =
-          '${d.year}-${d.month.toString().padLeft(2, '0')}';
-      // label：YYYY年M月
-      opts.add(FilterOption(ym, '${d.year}年${d.month}月'));
-    }
-    return opts;
-  }
-
-  /// 当前筛选月份的展示文案；无月份筛选时回退到当前自然月。
-  String _currentMonthLabel(TxnFilterState filter) {
-    final m = filter.month;
-    if (m != null && m.length >= 7) {
-      final parts = m.split('-');
-      if (parts.length == 2) {
-        return '${parts[0]}年${int.parse(parts[1])}月';
-      }
-    }
-    final now = DateTime.now();
-    return '${now.year}年${now.month}月';
   }
 
   /// 按月分组(#2-B):外层月份组、组内按日分组,组序保持输入序(输入默认
@@ -715,12 +668,15 @@ class _MonthGroup {
 class _Header extends StatelessWidget {
   const _Header({
     required this.count,
-    required this.monthLabel,
+    required this.rangeLabel,
     required this.onCreate,
     this.onExport, // F63 FR-7:可空 = 入口隐藏
   });
   final int count;
-  final String monthLabel;
+
+  /// 当前时间范围的标签(「本月」「2026 年 10 月」…),与范围钮的面、空状态
+  /// 的标题同出一路(F81 FR-11)。
+  final String rangeLabel;
   final VoidCallback onCreate;
   final VoidCallback? onExport; // F63 FR-7:可空
 
@@ -742,8 +698,8 @@ class _Header extends StatelessWidget {
                       fontFamilyFallback: AppTypography.displayFallback)),
               const SizedBox(height: 4),
               // OD sub：「2026年6月 · 共 47 笔交易 · 已对账 45 笔」。已对账笔数
-              // 无数据源（backend 未返回 reconciled 计数）→ defer，仅展示月份+笔数。
-              Text('$monthLabel · 共 $count 笔',
+              // 无数据源（backend 未返回 reconciled 计数）→ defer，仅展示范围+笔数。
+              Text('$rangeLabel · 共 $count 笔',
                   style: TextStyle(
                       color: context.yucai.muted, fontSize: 12)),
             ],
@@ -1900,15 +1856,18 @@ class MobileFilterSheet extends StatefulWidget {
     required this.initial,
     required this.accountOptions,
     required this.categoryOptions,
-    required this.monthOptions,
     required this.onApply,
+    this.resetState = const TxnFilterState(),
   });
 
   final TxnFilterState initial;
   final List<FilterOption> accountOptions;
   final List<FilterOption> categoryOptions;
-  final List<FilterOption> monthOptions;
   final ValueChanged<TxnFilterState> onApply;
+
+  /// 「重置」的目标:范围回到它的范围,其余筛选清空(F81 FR-11;交易记录页
+  /// 传 [TxnFilterState.listPageDefault])。
+  final TxnFilterState resetState;
 
   @override
   State<MobileFilterSheet> createState() => _MobileFilterSheetState();
@@ -2068,20 +2027,35 @@ class _MobileFilterSheetState extends State<MobileFilterSheet> {
                     setState(() => _draft = _draft.copyWith(category: id)),
                 allLabel: '全部分类',
               ),
-              _chipGroup(
-                label: '月份',
-                options: widget.monthOptions,
-                selectedId: _draft.month,
-                onSelect: (id) =>
-                    setState(() => _draft = _draft.copyWith(month: id)),
+              // 时间范围(F81 FR-11、FR-23):与桌面范围钮的面板是同一段内容
+              // (快捷范围 / 选择月份 / 自定义起止),改的是抽屉里的草稿。
+              Padding(
+                padding: const EdgeInsets.only(bottom: 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 9),
+                      child: Text('时间范围',
+                          style: TextStyle(
+                              color: context.yucai.muted, fontSize: 12.5)),
+                    ),
+                    TxnRangeSections(
+                      value: _draft.range,
+                      padding: EdgeInsets.zero,
+                      onChanged: (r) =>
+                          setState(() => _draft = _draft.copyWith(range: r)),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 8),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
-                      onPressed: () =>
-                          setState(() => _draft = const TxnFilterState()),
+                      onPressed: () => setState(
+                          () => _draft = TxnFilterState(range: widget.resetState.range)),
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: const RoundedRectangleBorder(
@@ -2148,12 +2122,13 @@ class _MobileAppBar extends StatelessWidget {
   }
 }
 
-// ───────────────────────── Task 3: mobile month-bar + 可展开 sum-card ─────────────────────────
+// ───────────────────────── Task 3: mobile 范围行 + 可展开 sum-card ─────────────────────────
 //
-// mobile 顶部:month-bar(prev/text/next 切月) + 可展开 sum-card(收入/支出/净额 三列 +
-// 「查看月度明细」展开日均支出)。组装进 _Content 是 Task 4;此处仅新增 widget 定义。
+// mobile 顶部:范围标签与笔数(F81 ADR-17:翻月箭头去掉,换月份走筛选抽屉)+
+// 可展开 sum-card(收入/支出/净额 三列 + 「查看月度明细」展开日均)。
+// 组装进 _Content 是 Task 4;此处仅新增 widget 定义。
 
-/// mobile 顶部:month-bar(prev/text/next) + 可展开 sum-card。
+/// mobile 顶部:范围标签与笔数 + 可展开 sum-card。
 ///
 /// 公开 + `@visibleForTesting`:Task 3 单元 test 直接 pump 本 widget
 /// (不依赖 _Content 组装,组装在 Task 4)。生产路径由 _Content 内部构造。
@@ -2163,14 +2138,14 @@ class MobileHeader extends StatefulWidget {
     super.key,
     required this.filter,
     required this.count,
-    required this.summary,
-    required this.onFilterChanged,
+    required this.totals,
   });
 
   final TxnFilterState filter;
   final int count;
-  final MonthlySummary? summary;
-  final ValueChanged<TxnFilterState> onFilterChanged;
+
+  /// 当前筛选条件下的合计(F81 FR-8);null = 还没有合计,三格显示 0.00。
+  final TxnTotals? totals;
 
   @override
   State<MobileHeader> createState() => _MobileHeaderState();
@@ -2179,64 +2154,17 @@ class MobileHeader extends StatefulWidget {
 class _MobileHeaderState extends State<MobileHeader> {
   bool _expanded = false;
 
-  String get _monthLabel {
-    final m = widget.filter.month;
-    if (m != null && m.length >= 7) {
-      final parts = m.split('-');
-      if (parts.length == 2) return '${parts[0]}年${int.parse(parts[1])}月';
-    }
-    final now = DateTime.now();
-    return '${now.year}年${now.month}月';
-  }
-
-  void _shift(int delta) {
-    final m = widget.filter.month;
-    DateTime base;
-    if (m != null && m.length >= 7) {
-      final parts = m.split('-');
-      base = DateTime(int.parse(parts[0]), int.parse(parts[1]));
-    } else {
-      base = DateTime.now();
-    }
-    final d = DateTime(base.year, base.month + delta);
-    final ym = '${d.year}-${d.month.toString().padLeft(2, '0')}';
-    widget.onFilterChanged(widget.filter.copyWith(month: ym));
-  }
-
   @override
   Widget build(BuildContext context) {
-    final s = widget.summary;
+    final totals = widget.totals;
     return Column(
       children: [
-        // month-bar
+        // 范围标签 · 共 N 笔(与桌面页头的副标题同出一路)。
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                tooltip: '上一月',
-                icon: const Icon(LucideIcons.chevronLeft, size: 20),
-                onPressed: () => _shift(-1),
-              ),
-              Column(
-                children: [
-                  Text(_monthLabel,
-                      style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          fontFamily: 'Georgia')),
-                  Text('本月 · 共 ${widget.count} 笔',
-                      style: TextStyle(
-                          color: context.yucai.muted, fontSize: 11)),
-                ],
-              ),
-              IconButton(
-                tooltip: '下一月',
-                icon: const Icon(LucideIcons.chevronRight, size: 20),
-                onPressed: () => _shift(1),
-              ),
-            ],
+          child: Text(
+            '${widget.filter.range.label(DateTime.now())} · 共 ${widget.count} 笔',
+            style: TextStyle(color: context.yucai.muted, fontSize: 12),
           ),
         ),
         // sum-card
@@ -2251,11 +2179,12 @@ class _MobileHeaderState extends State<MobileHeader> {
             children: [
               Row(
                 children: [
-                  _sumCol('本月收入', s?.incomeCents ?? 0, context.yucai.positive),
+                  // 标题不带「本月」(F81 ADR-13):数字是当前范围和筛选的合计。
+                  _sumCol('收入', totals?.incomeCents ?? 0, context.yucai.positive),
                   _vd(),
-                  _sumCol('本月支出', s?.expenseCents ?? 0, context.yucai.negative),
+                  _sumCol('支出', totals?.expenseCents ?? 0, context.yucai.negative),
                   _vd(),
-                  _sumCol('本月净额', s?.netCents ?? 0, null),
+                  _sumCol('净额', totals?.netCents ?? 0, null),
                 ],
               ),
               InkWell(
@@ -2289,7 +2218,8 @@ class _MobileHeaderState extends State<MobileHeader> {
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Column(
                     children: [
-                      _extraRow('日均支出', s?.dailyAvgCents ?? 0),
+                      // 行名是「日均」:它算的一直是净额的日均,不是支出的。
+                      _extraRow('日均', totals?.dailyAvgCents ?? 0),
                       // 储蓄率/已对账/较上月 无数据源,本期省略(spec §3.3)
                     ],
                   ),

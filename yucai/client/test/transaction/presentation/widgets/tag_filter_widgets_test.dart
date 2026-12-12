@@ -1,13 +1,13 @@
 // TDD RED → GREEN:F8 T2 标签维度的 UI widget 层(spec FR-2,design ADR-3)。
 //
 // 覆盖:
-//   - TxnFilterState.tagId 纯 Dart:copyWith 哨兵(设置/保留/清空)+ isDefault;
+//   - TxnFilterState.tagId 纯 Dart:copyWith 哨兵(设置/保留/清空)+ sameSelection;
 //   - TxnTagPicker 标签下拉(F8 FR-2/ADR-3):选项 = TagRepository.list 实时
 //     (initState 预取);选择回调;「全部标签」清空;初始 tagId 在选项未载入
 //     时不触发 Dropdown 的「value 必须在 items 中」断言崩溃,载入后正确回显;
-//   - boundRemote 隐藏(F8 交付物 4,T1 review 观察 1):标签↔交易 junction
-//     本地私有、远端 proto 无标签维度,在线绑定态 tagId 被远端静默忽略 ——
-//     控件隐藏;guest/boundOffline 本地管道完整生效,正常展示。
+//   - 不按使用模式隐藏(F81 FR-2、ADR-12,改写自 F8 交付物 4):交易列表一律
+//     读本机,绑定在线时标签筛选也生效 —— 标签下拉与筛选行照常显示。报表页
+//     头部的下拉还在自己那一层按 tagFilterAvailable() 隐藏,不在本文件。
 //
 // 主题:AppTheme.light() 注入 R8 语义令牌(context.yucai),禁裸色。
 import 'package:dartz/dartz.dart';
@@ -66,9 +66,10 @@ void main() {
       expect(s3.tagId, isNull);
     });
 
-    test('isDefault:tagId 非空 → 非默认(重置钮可点)', () {
-      expect(const TxnFilterState().isDefault, isTrue);
-      expect(const TxnFilterState(tagId: 'tag-1').isDefault, isFalse);
+    test('sameSelection:tagId 非空 → 与缺省不同(重置钮可点)', () {
+      const d = TxnFilterState();
+      expect(d.sameSelection(const TxnFilterState()), isTrue);
+      expect(const TxnFilterState(tagId: 'tag-1').sameSelection(d), isFalse);
     });
   });
 
@@ -150,8 +151,8 @@ void main() {
     });
   });
 
-  group('boundRemote 态隐藏 (F8 交付物 4,T1 review 观察 1)', () {
-    testWidgets('route==boundRemote(在线绑定)→ TxnTagPicker 隐藏', (tester) async {
+  group('不按使用模式隐藏 (F81 FR-2、ADR-12)', () {
+    testWidgets('绑定在线(route==boundRemote)→ TxnTagPicker 照常显示', (tester) async {
       final repo = _MockTagRepo();
       when(() => repo.list()).thenAnswer((_) async => const Right(_tags));
       final tracker = SessionModeTracker()
@@ -164,9 +165,8 @@ void main() {
           tagRepo: repo));
       await tester.pumpAndSettle();
 
-      expect(find.text('全部标签'), findsNothing,
-          reason: 'junction 本地私有 + 远端 proto 无标签维度,'
-              '在线绑定态选了没反应 → 隐藏');
+      expect(find.text('全部标签'), findsOneWidget,
+          reason: 'F81:列表一律读本机,绑定在线时标签筛选也生效');
     });
 
     testWidgets('guest / boundOffline(本地管道)→ 正常展示', (tester) async {
@@ -186,7 +186,7 @@ void main() {
           reason: '离线绑定走本地镜像管道,标签过滤完整生效');
     });
 
-    testWidgets('boundRemote → TxnFilterBar 不含标签下拉(guest → 含)',
+    testWidgets('绑定在线 → TxnFilterBar 里有标签下拉(FR-2)',
         (tester) async {
       final repo = _MockTagRepo();
       when(() => repo.list()).thenAnswer((_) async => const Right(_tags));
@@ -194,29 +194,16 @@ void main() {
         ..isGuest = false
         ..online = true;
       getIt.registerSingleton<SessionModeTracker>(tracker);
-      late StateSetter setBarState;
 
       await tester.pumpWidget(_harness(
-          StatefulBuilder(
-            builder: (context, setState) {
-              setBarState = setState;
-              // 翻转后需显式重建(生产路径由 AuthBloc 发射驱动整树重建,
-              // tracker 本身不通知;测试手动触发同语义)。
-              return TxnFilterBar(
-                state: const TxnFilterState(),
-                onChanged: (_) {},
-              );
-            },
+          TxnFilterBar(
+            state: const TxnFilterState(),
+            onChanged: (_) {},
           ),
           tagRepo: repo));
       await tester.pumpAndSettle();
-      expect(find.text('全部标签'), findsNothing);
-
-      // 切回 guest + 触发重建:控件出现。
-      tracker.isGuest = true;
-      setBarState(() {});
-      await tester.pumpAndSettle();
-      expect(find.text('全部标签'), findsOneWidget);
+      expect(find.text('全部标签'), findsOneWidget,
+          reason: 'F81 FR-2:绑定在线时筛选行照常有标签下拉');
     });
   });
 
@@ -245,7 +232,7 @@ void main() {
       expect(captured?.searchText, isNull);
     });
 
-    testWidgets('重置钮 → tagId 一并清空(isDefault 口径)', (tester) async {
+    testWidgets('重置钮 → tagId 一并清空(sameSelection 口径)', (tester) async {
       final repo = _MockTagRepo();
       when(() => repo.list()).thenAnswer((_) async => const Right(_tags));
       TxnFilterState? captured;
@@ -261,7 +248,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(captured?.tagId, isNull);
-      expect(captured?.isDefault, isTrue);
+      expect(captured?.sameSelection(const TxnFilterState()), isTrue);
     });
   });
 }
