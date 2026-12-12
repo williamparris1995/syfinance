@@ -34,6 +34,8 @@ import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/txn_range.dart';
+import 'package:yucai_client/transaction/presentation/pages/transactions_page.dart'
+    show TxnTypeSeg;
 
 import 'link_support.dart';
 
@@ -151,22 +153,22 @@ void main() {
     expect(textContainingRich('筛UI上月'), findsWidgets, reason: '全部时间:上月支出在列');
 
     // 支出分段:借支出账户的两笔(本月 + 上月)。
-    await t.tap(find.text('支出'));
+    await t.tap(typeSeg('支出'));
     await t.pumpAndSettle(const Duration(seconds: 2));
     expect(rowsInOrder(t), ['筛UI支出', '筛UI上月'], reason: '支出筛选:只有支出');
 
     // 收入分段:贷收入账户的那一笔。
-    await t.tap(find.text('收入'));
+    await t.tap(typeSeg('收入'));
     await t.pumpAndSettle(const Duration(seconds: 2));
     expect(rowsInOrder(t), ['筛UI收入'], reason: '收入筛选:只有收入');
 
     // 转账分段:两端都是资产的那一笔。
-    await t.tap(find.text('转账'));
+    await t.tap(typeSeg('转账'));
     await t.pumpAndSettle(const Duration(seconds: 2));
     expect(rowsInOrder(t), ['筛UI转账'], reason: '转账筛选:只有转账');
 
     // 全部 → 恢复。
-    await t.tap(find.text('全部'));
+    await t.tap(typeSeg('全部'));
     await t.pumpAndSettle(const Duration(seconds: 2));
     expect(rowsInOrder(t), hasLength(6), reason: '全部恢复:六笔回列');
   });
@@ -376,6 +378,10 @@ void main() {
     expect(pagerRows(t), 100, reason: '回翻:第 1 页 100 行恢复');
   });
 }
+
+/// 类型分段里的某一格(汇总卡的标题也叫「收入」「支出」,要限定范围)。
+Finder typeSeg(String label) =>
+    find.descendant(of: find.byType(TxnTypeSeg), matching: find.text(label));
 
 /// 范围钮(F81 FR-11):点开面板,点一枚快捷项。
 Future<void> pickRangePreset(WidgetTester t, TxnRangePreset preset) async {

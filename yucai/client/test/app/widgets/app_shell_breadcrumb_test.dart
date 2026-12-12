@@ -635,11 +635,11 @@ void main() {
     // _TopBar 恒在(毛玻璃屏障在树)。
     expect(find.byType(BackdropFilter), findsWidgets,
         reason: 'hideTopBar 退役:/categories 下全局 _TopBar 恒在');
-    // 面包屑按 location 覆盖 transactions branch 元数据(否则残留「财务 › 交易管理」)。
+    // 面包屑按 location 覆盖 transactions branch 元数据(否则残留「财务 › 交易记录」)。
     expect(crumbOf('交易'), findsOneWidget);
     expect(crumbOf('分类管理'), findsOneWidget);
-    expect(crumbOf('交易管理'), findsNothing,
-        reason: 'branch 元数据被 location 覆盖,不显失真的「交易管理」');
+    expect(crumbOf('交易记录'), findsNothing,
+        reason: 'branch 元数据被 location 覆盖,不显失真的「交易记录」');
 
     // 窄屏(<1100)同构:此前 hideTopBar 态 appBar 为 null,退役后紧凑顶栏恒挂载。
     await pumpAt(tester, '/categories', logical: const Size(1000, 900));
@@ -685,14 +685,18 @@ void main() {
 
   // ── F59 FR-5(ADR-3,T4):表单形态路由第三级 —— new/edit 注入串 + 守卫 ──
 
-  testWidgets('跨分支链接(走查修复):账户页 go /transactions 面包屑切交易管理', (t) async {
+  testWidgets('跨分支链接(走查修复):账户页 go /transactions 面包屑是「财务 › 交易记录」(F81 FR-24)',
+      (t) async {
     // 从账户列表起(免 getById 桩依赖——共享 mock 的跨测试桩不可靠)。
     final router = await pumpAt(t, '/accounts');
     router.go('/transactions');
     await t.pump();
     await t.pump(const Duration(milliseconds: 100));
-    expect(find.text('交易管理'), findsWidgets,
-        reason: '跨分支链接 go 后面包屑指向交易管理(层级归属)');
+    // F81 ADR-18:页面名统一成侧栏的叫法「交易记录」(section + page 两段)。
+    expect(crumbOf('财务'), findsOneWidget);
+    expect(crumbOf('交易记录'), findsOneWidget,
+        reason: '跨分支链接 go 后面包屑指向交易记录(层级归属)');
+    expect(crumbOf('交易管理'), findsNothing, reason: '旧页面名「交易管理」不再出现');
     // 侧栏「账户管理」保留(高亮切换),但面包屑不得再显账户管理。
     final crumbs = find.descendant(
         of: find.byType(BackdropFilter), matching: find.text('账户管理'));

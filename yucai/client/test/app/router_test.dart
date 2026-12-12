@@ -1443,8 +1443,9 @@ void main() {
     await tester.pumpWidget(app(router, authBloc));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    // 空列表 → 空态引导按钮(顶栏创建按钮也在,取 .last = 空态引导)。
-    expect(find.text('本月暂无交易'), findsOneWidget);
+    // 空列表 → 空状态(F81 FR-13:范围标签 +「查看全部时间」);记一笔的入口
+    // 只剩顶栏那一个。
+    expect(find.text('本月还没有交易'), findsOneWidget);
 
     await tester.tap(find.text('新增交易').last);
     await tester.pumpAndSettle();

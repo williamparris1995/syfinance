@@ -470,8 +470,11 @@ void main() {
     await t.tap(find.text('标维重点').first);
     await t.pumpAndSettle(const Duration(seconds: 3));
 
-    // 跳转落地:交易列表页 H1 地标 + 初始筛选已生效(路由 extra → 首查带 tagId)。
-    expect(find.text('交易管理'), findsWidgets, reason: '跳转:交易列表页地标');
+    // 跳转落地:交易记录页页头地标(F81 ADR-18)+ 初始筛选已生效(路由 extra →
+    // 首查带 tagId)。侧栏也叫「交易记录」,所以再认一句只在页头上出现的副标题。
+    expect(find.text('交易记录'), findsWidgets, reason: '跳转:交易记录页地标');
+    expect(find.textContaining(RegExp(r' · 共 \d+ 笔')), findsWidgets,
+        reason: '跳转:交易记录页头副标题(范围标签 · 共 N 笔)');
     expect(textContainingRich('标维支出甲'), findsWidgets, reason: '筛选:挂标签甲在列');
     expect(textContainingRich('标维支出乙'), findsWidgets, reason: '筛选:挂标签乙在列');
     expect(textContainingRich('标维收入丙'), findsWidgets, reason: '筛选:挂标签丙在列');

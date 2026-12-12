@@ -208,7 +208,8 @@ void main() {
         ),
       ));
       // 收入卡 label = dark muted(#8B93A3);金额 = dark positive(#34D399)。
-      final incomeLabel = tester.widget<Text>(find.text('本月收入'));
+      // F81 ADR-13:标题不带范围,是「收入」。
+      final incomeLabel = tester.widget<Text>(find.text('收入'));
       expect(incomeLabel.style!.color, const Color(0xFF8B93A3));
       final incomeValue = tester.widget<Text>(find.text('¥1,000.00'));
       expect(incomeValue.style!.color, const Color(0xFF34D399));

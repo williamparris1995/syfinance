@@ -81,7 +81,11 @@ void main() {
   testWidgets('记①支出一笔:空提交被拦 → 真实填表提交 → 落库', (t) async {
     await pumpApp(t);
     await goPage(t, '交易记录');
-    expect(find.text('交易管理'), findsWidgets, reason: '交易列表页地标');
+    // 地标(F81 ADR-18:页面名统一成「交易记录」):侧栏也叫「交易记录」,
+    // 再认一句只在页头上出现的副标题,免得侧栏文字冒充地标。
+    expect(find.text('交易记录'), findsWidgets, reason: '交易记录页地标(侧栏与页头)');
+    expect(find.textContaining(RegExp(r' · 共 \d+ 笔')), findsWidgets,
+        reason: '交易记录页头副标题(范围标签 · 共 N 笔)');
 
     // 顶栏「新增交易」(app_shell 路由感知创建按钮,location==/transactions 才显)。
     final createBtn = find.text('新增交易');
