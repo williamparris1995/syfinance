@@ -1,0 +1,379 @@
+import 'package:design_kit/design_kit.dart'
+    show AnchoredPanel, AnchoredPanelScope;
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'package:yucai_client/core/theme/app_design.dart';
+import 'package:yucai_client/transaction/domain/txn_range.dart';
+
+/// 范围钮(F81 FR-11;design ADR-9):钮面写着当前范围,点开是三段选择面板
+/// (快捷范围 / 选择月份 / 自定义起止)。面板里的选择一经上报就收起。
+///
+/// 桌面的筛选行用这个钮;手机的筛选抽屉直接放面板里的 [TxnRangeSections]。
+class TxnRangeButton extends StatelessWidget {
+  const TxnRangeButton({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.now = DateTime.now,
+  });
+
+  /// 当前范围。
+  final TxnRange value;
+
+  /// 用户在面板里选定了一个范围。
+  final ValueChanged<TxnRange> onChanged;
+
+  /// 「现在」。年份的初始值、日期框的初值按它算;测试里固定。
+  final DateTime Function() now;
+
+  /// 面板的宽度。翻转判断与面板本体用的是同一个数。
+  static const panelWidth = 300.0;
+
+  /// 面板高度的估计值,只给锚定浮层判断下方放不放得下。
+  static const estimatedPanelHeight = 330.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.yucai;
+    return AnchoredPanel(
+      offset: const Offset(0, 6),
+      panelWidth: panelWidth,
+      estimatedHeight: estimatedPanelHeight,
+      panelBuilder: (context, close) => SizedBox(
+        width: panelWidth,
+        child: TxnRangeSections(
+          value: value,
+          now: now,
+          onChanged: (range) {
+            close();
+            onChanged(range);
+          },
+        ),
+      ),
+      builder: (context, toggle) => Tooltip(
+        message: '范围',
+        child: InkWell(
+          onTap: toggle,
+          borderRadius: AppRadius.smBorder,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: t.surface,
+              borderRadius: AppRadius.smBorder,
+              border: Border.all(color: t.border),
+            ),
+            child: LayoutBuilder(builder: (context, constraints) {
+              // 外层给了宽度(筛选行里)时箭头靠右;没给时紧挨着文字。
+              final bounded = constraints.hasBoundedWidth;
+              final label = Text(
+                value.label(now()),
+                style: TextStyle(fontSize: 14, color: t.fg),
+                overflow: TextOverflow.ellipsis,
+              );
+              return Row(
+                mainAxisSize: bounded ? MainAxisSize.max : MainAxisSize.min,
+                children: [
+                  if (bounded) Expanded(child: label) else label,
+                  const SizedBox(width: 6),
+                  Icon(LucideIcons.chevronDown, size: 16, color: t.muted),
+                ],
+              );
+            }),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _two(int n) => n.toString().padLeft(2, '0');
+
+/// 日期框里的写法:`YYYY-MM-DD`。
+String _ymd(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
+
+/// 范围钮面板里的三段:快捷范围、选择月份、自定义起止。
+///
+/// 年份停在当前范围那一年(当前范围不是某年某月时停在「现在」那一年);
+/// 自定义的起止初值取当前范围换算出的起止,全部时间时取本月。
+class TxnRangeSections extends StatefulWidget {
+  const TxnRangeSections({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.now = DateTime.now,
+  });
+
+  /// 当前范围;决定哪一枚胶囊、哪个月份格是选中态。
+  final TxnRange value;
+
+  /// 点快捷项、点月份格、点「应用」都会带上选定的范围调它。
+  final ValueChanged<TxnRange> onChanged;
+
+  final DateTime Function() now;
+
+  @override
+  State<TxnRangeSections> createState() => _TxnRangeSectionsState();
+}
+
+class _TxnRangeSectionsState extends State<TxnRangeSections> {
+  /// 月份那一段停在的年份。
+  late int _year = widget.value.asMonth?.year ?? widget.now().year;
+
+  /// 自定义那一段的起止草稿。
+  late ({DateTime? from, DateTime? to}) _draft = _draftOf(widget.value);
+
+  ({DateTime? from, DateTime? to}) _draftOf(TxnRange value) {
+    final bounds = value.resolve(widget.now());
+    if (bounds.from != null && bounds.to != null) return bounds;
+    return const TxnRange.preset(TxnRangePreset.thisMonth).resolve(widget.now());
+  }
+
+  @override
+  void didUpdateWidget(TxnRangeSections oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != oldWidget.value) {
+      // 范围换成某年某月时年份跟过去;换成别的取值时停在用户正在看的那一年。
+      _year = widget.value.asMonth?.year ?? _year;
+      _draft = _draftOf(widget.value);
+    }
+  }
+
+  Future<void> _pickDate({required bool isStart}) async {
+    final current = isStart ? _draft.from : _draft.to;
+    // 不用 showDatePicker:面板开着时,它弹出的对话框会排在面板与面板的
+    // 全屏屏障之下,点不到。这里自己建日期选择器的路由,交给
+    // AnchoredPanelScope——在面板里时面板先退场、对话框关掉再回来;不在
+    // 面板里(手机筛选抽屉)时就是弹到根导航的一次普通 push。
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final picked = await AnchoredPanelScope.push(
+      context,
+      DialogRoute<DateTime>(
+        context: context,
+        themes: InheritedTheme.capture(from: context, to: navigator.context),
+        builder: (_) => DatePickerDialog(
+          initialDate: current ?? widget.now(),
+          firstDate: DateTime(2000),
+          lastDate: DateTime(2100),
+        ),
+      ),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _draft = isStart
+          ? (from: picked, to: _draft.to)
+          : (from: _draft.from, to: picked);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = widget.now();
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _sectionTitle('快捷范围'),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final p in TxnRangePreset.values) _presetPill(p, now),
+            ],
+          ),
+          const SizedBox(height: 14),
+          _sectionTitle('选择月份'),
+          const SizedBox(height: 2),
+          _yearRow(),
+          GridView.count(
+            crossAxisCount: 6,
+            shrinkWrap: true,
+            mainAxisExtent: 34,
+            mainAxisSpacing: 6,
+            crossAxisSpacing: 6,
+            physics: const NeverScrollableScrollPhysics(),
+            children: [for (var m = 1; m <= 12; m++) _monthCell(m)],
+          ),
+          const SizedBox(height: 14),
+          _sectionTitle('自定义起止'),
+          const SizedBox(height: 8),
+          _customRow(),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title) {
+    final t = context.yucai;
+    return Text(
+      title,
+      style: TextStyle(
+          fontSize: 12, color: t.muted, fontWeight: FontWeight.w600),
+    );
+  }
+
+  /// 当前项:强调色淡底、强调色文字(accentDeep 在深浅两套主题下都压得住淡底)。
+  Widget _presetPill(TxnRangePreset p, DateTime now) {
+    final t = context.yucai;
+    final range = TxnRange.preset(p);
+    final selected = range == widget.value;
+    return InkWell(
+      key: ValueKey('txn-range-preset-${p.name}'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => widget.onChanged(range),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? t.accentSoft : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          range.label(now),
+          style: TextStyle(
+            fontSize: 13,
+            color: selected ? t.accentDeep : t.fg,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _yearRow() {
+    final t = context.yucai;
+    return Row(children: [
+      _iconButton(
+        key: 'txn-range-prev-year',
+        icon: LucideIcons.chevronLeft,
+        tip: '上一年',
+        onTap: () => setState(() => _year -= 1),
+      ),
+      Expanded(
+        child: Text(
+          '$_year',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+              fontSize: 14, color: t.fg, fontWeight: FontWeight.w600),
+        ),
+      ),
+      _iconButton(
+        key: 'txn-range-next-year',
+        icon: LucideIcons.chevronRight,
+        tip: '下一年',
+        onTap: () => setState(() => _year += 1),
+      ),
+    ]);
+  }
+
+  Widget _iconButton({
+    required String key,
+    required IconData icon,
+    required String tip,
+    required VoidCallback onTap,
+  }) {
+    final t = context.yucai;
+    return IconButton(
+      key: ValueKey(key),
+      tooltip: tip,
+      icon: Icon(icon, size: 16),
+      color: t.muted,
+      visualDensity: VisualDensity.compact,
+      onPressed: onTap,
+    );
+  }
+
+  /// 当前月:强调色描边。
+  Widget _monthCell(int month) {
+    final t = context.yucai;
+    final selected = TxnRange.month(_year, month) == widget.value;
+    return DecoratedBox(
+      key: ValueKey('txn-range-month-$month'),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: selected ? t.accent : t.border,
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => widget.onChanged(TxnRange.month(_year, month)),
+        child: Center(
+          child: Text(
+            '$month 月',
+            style: TextStyle(
+              fontSize: 12,
+              color: selected ? t.accentDeep : t.fg,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _customRow() {
+    final canApply = _draft.from != null && _draft.to != null;
+    return Row(children: [
+      Expanded(
+        child: _dateBox(
+          key: 'txn-range-start',
+          date: _draft.from,
+          hint: '开始',
+          onTap: () => _pickDate(isStart: true),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: _dateBox(
+          key: 'txn-range-end',
+          date: _draft.to,
+          hint: '结束',
+          onTap: () => _pickDate(isStart: false),
+        ),
+      ),
+      const SizedBox(width: 8),
+      // 两个日期都有才能点;起止选反时 TxnRange.custom 自己对调。
+      TextButton(
+        key: const ValueKey('txn-range-apply'),
+        onPressed: canApply
+            ? () => widget.onChanged(TxnRange.custom(_draft.from!, _draft.to!))
+            : null,
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          minimumSize: const Size(0, 34),
+        ),
+        child: const Text('应用'),
+      ),
+    ]);
+  }
+
+  Widget _dateBox({
+    required String key,
+    required DateTime? date,
+    required String hint,
+    required VoidCallback onTap,
+  }) {
+    final t = context.yucai;
+    return InkWell(
+      key: ValueKey(key),
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        height: 34,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: t.border),
+        ),
+        alignment: Alignment.centerLeft,
+        child: Text(
+          date == null ? hint : _ymd(date),
+          style: TextStyle(fontSize: 12, color: date == null ? t.muted : t.fg),
+        ),
+      ),
+    );
+  }
+}
