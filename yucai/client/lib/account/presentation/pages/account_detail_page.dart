@@ -49,6 +49,7 @@ import 'package:yucai_client/transaction/presentation/widgets/txn_category_icon.
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
+import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 import 'package:yucai_client/core/widgets/error_retry_view.dart';
 
@@ -1804,15 +1805,15 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
                       style: TextStyle(
                           color: context.yucai.muted, fontSize: 12)),
                   const SizedBox(width: AppSpacing.md),
-                  // 查看全部 → 交易列表(/transactions 在独立 branch)。携
-                  // accountId 预筛,只看本账户交易;必须 push(go 复用
-                  // IndexedStack 已建分支会忽略 extra,照标签页卡先例)。
+                  // 查看本账户本月交易 → 交易记录页(/transactions 在独立
+                  // branch)。F81 FR-14/ADR-9:入口文案与点进去看到的内容一致
+                  // (该账户加本月);带着进入意图 go —— 交易记录页之前打开过、
+                  // 选了别的账户和范围的话,这次进入也会被替换(页面已挂载时
+                  // 意图经 didUpdateWidget 送达)。
                   InkWell(
-                    onTap: () =>
-                        context.go('/transactions', extra: {
-                      'accountId': widget.id,
-                    }),
-                    child: Text('查看全部 →',
+                    onTap: () => context.go('/transactions',
+                        extra: txnEntryForAccountExtra(widget.id)),
+                    child: Text('查看本账户本月交易',
                         style: TextStyle(
                             color: context.yucai.accent, fontSize: 12)),
                   ),

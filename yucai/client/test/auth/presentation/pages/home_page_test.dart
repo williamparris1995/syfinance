@@ -449,6 +449,9 @@ Widget _routerHarness() {
       GoRoute(
           path: '/reports',
           builder: (_, __) => const Scaffold(body: Center(child: Text('reports_page')))),
+      GoRoute(
+          path: '/transactions',
+          builder: (_, __) => const Scaffold(body: Center(child: Text('txns_page')))),
     ],
   );
   return MaterialApp.router(
@@ -642,6 +645,23 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('holdings_new'), findsOneWidget);
+  });
+
+  // ───────────────────── F81 FR-13:近期交易面板的入口 ─────────────────────
+
+  testWidgets('近期交易面板的入口写「查看本月交易」,点了去交易记录页(F81 FR-13)',
+      (t) async {
+    await t.pumpWidget(_routerHarness());
+    await t.pumpAndSettle();
+
+    // 面板在首屏之下,先滚入。
+    await t.ensureVisible(find.text('查看本月交易'));
+    expect(find.text('查看本月交易'), findsOneWidget);
+    expect(find.text('查看全部'), findsNothing, reason: '入口文案不再是「查看全部」');
+    await t.tap(find.text('查看本月交易'));
+    await t.pumpAndSettle();
+
+    expect(find.text('txns_page'), findsOneWidget);
   });
 
   // ───────────────────── P0-1: 3 摘要卡(income/expense · budget · goal) ─────────────────────

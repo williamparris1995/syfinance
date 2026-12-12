@@ -106,10 +106,10 @@ void main() {
     expect((capturedExtra as Map)['tagId'], 't1');
   });
 
-  // O-1(fix round 1):boundRemote(在线绑定)态标签卡不可点入交易列表 ——
-  // 与 filter_bar.tagFilterAvailable 同一论证:junction 本地私有 → 远端
-  // proto 无标签维度 → tagId 被静默忽略 → 入口一并隐藏(onOpen = null)。
-  testWidgets('boundRemote 态:标签卡 tap 不跳转(onOpen null)', (t) async {
+  // F81 FR-2:绑定在线时标签卡也能点进交易列表 —— 交易列表一律读本机,
+  // 标签筛选在三种使用模式下都生效,入口不再按使用模式隐藏。push 的 extra
+  // 仍带 tagId(FR-15:该标签加全部时间)。
+  testWidgets('绑定在线:标签卡 tap 照样进交易列表(F81 FR-2)', (t) async {
     final repo = _MockRepo();
     when(() => repo.list()).thenAnswer((_) async => const Right([_sample]));
     final tracker = SessionModeTracker()
@@ -117,7 +117,7 @@ void main() {
       ..online = true; // 绑定 + 在线 → boundRemote
     getIt.registerSingleton<SessionModeTracker>(tracker);
 
-    var navigated = false;
+    Object? capturedExtra;
     final router = GoRouter(
       initialLocation: '/settings/tags',
       routes: [
@@ -131,7 +131,7 @@ void main() {
         GoRoute(
           path: '/transactions',
           builder: (_, state) {
-            navigated = true;
+            capturedExtra = state.extra;
             return const Scaffold(body: Text('txns'));
           },
         ),
@@ -144,7 +144,7 @@ void main() {
     await t.tap(find.text('日常'));
     await t.pumpAndSettle();
 
-    expect(navigated, isFalse, reason: 'boundRemote 态入口应隐藏,不可点入');
-    expect(find.text('标签管理'), findsOneWidget, reason: '仍停留在标签页');
+    expect(find.text('txns'), findsOneWidget, reason: '入口不再隐藏');
+    expect((capturedExtra as Map)['tagId'], 't1');
   });
 }

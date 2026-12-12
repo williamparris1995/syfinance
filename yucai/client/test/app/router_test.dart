@@ -85,6 +85,7 @@ import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/pages/transactions_page.dart';
+import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/report/domain/report_assembly_service.dart';
 import 'package:yucai_client/report/presentation/financial_report_bloc.dart';
 import 'package:yucai_client/report/presentation/pages/financial_report_page.dart';
@@ -426,6 +427,54 @@ void main() {
           ),
         ),
       );
+
+  // F81 入口意图(ADR-9)用例的几个挂法:真路由 + 真壳,仓库是替身。
+  //
+  // 把交易仓库的列表查询换成带记录的桩(每次查询的参数按先后记下),回空页。
+  List<ListTransactionsParams> recordListCalls() {
+    final calls = <ListTransactionsParams>[];
+    when(() => getIt<TransactionRepository>().list(any()))
+        .thenAnswer((inv) async {
+      calls.add(inv.positionalArguments.single as ListTransactionsParams);
+      return const dartz.Right(ListTransactionsResult(transactions: [], nextPageToken: ''));
+    });
+    return calls;
+  }
+
+  // 固定泵几帧让路由与查询落定。
+  Future<void> settleShell(WidgetTester t) async {
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 100));
+    await t.pump();
+  }
+
+  // 宽屏(侧栏在)。这个挂法里不 pumpAndSettle。
+  Future<void> pumpShell(WidgetTester t, GoRouter router, AuthBloc authBloc,
+      {Size size = const Size(1400, 900)}) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(app(router, authBloc));
+    await settleShell(t);
+  }
+
+  // 侧栏里的导航项。同名文字还出现在顶栏面包屑与页面标题里(「交易记录」);
+  // 侧栏在树序上排在它们前面,取第一个。
+  Finder sidebarItem(String label) => find.text(label).first;
+
+  // 在交易记录页把范围改成全部时间:这个挂法里列表是空的,范围是本月,点空
+  // 状态里的「查看全部时间」。
+  Future<void> switchToAllTime(WidgetTester t) async {
+    await t.tap(find.text('查看全部时间'));
+    await settleShell(t);
+  }
+
+  // 首页「近期交易」面板的入口(在首屏之下,先滚进来)。
+  Future<void> scrollHomeEntryIntoView(WidgetTester t) async {
+    await t.scrollUntilVisible(find.text('查看本月交易'), 200,
+        scrollable: find.byType(Scrollable).first);
+  }
 
   testWidgets('/transactions resolves inside the transaction branch',
       (tester) async {
@@ -1076,7 +1125,7 @@ void main() {
   });
   // F8 FR-3/ADR-4:标签页卡 onTap → push /transactions(extra 携 tagId)→
   // 路由 builder 构造初始 filter 注入 TransactionsPage(首查 list 带 tagId)。
-  testWidgets('标签页 tap 标签卡 → /transactions 以 tagId 初始筛选首查',
+  testWidgets('标签页 tap 标签卡 → /transactions 以 tagId 初始筛选、范围全部时间首查(F81 FR-15)',
       (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;
@@ -1110,6 +1159,237 @@ void main() {
         .cast<ListTransactionsParams>();
     expect(captured.last.tagId, 'tag-1',
         reason: '路由 builder 应把 extra tagId 转成 TxnFilterState.tagId 首查');
+    // F81 FR-15:标签入口的范围是全部时间。
+    expect(captured.last.dateFrom, isNull);
+    expect(captured.last.dateTo, isNull);
+  });
+
+  // ───────── F81 入口意图(ADR-9):真路由 + 真壳 ─────────
+  // 首页与账户详情页的入口经路由参数带「进入意图」,侧栏进入不带。页面第一次
+  // 创建时按意图初始化(路由层发首查);页面已经挂载时在 didUpdateWidget 里按
+  // 新的序号重新加载(页面级的用例在 txn_entry_intent_test.dart)。
+
+  testWidgets('侧栏进入:范围是本月;切走再切回保留改过的范围(FR-11、FR-12)',
+      (t) async {
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/home');
+    await pumpShell(t, router, authBloc);
+    // 首页挂载时自己也查一次近期交易(不带范围),先清空。
+    calls.clear();
+
+    // 本次运行第一次进入:范围是本月。
+    await t.tap(sidebarItem('交易记录'));
+    await settleShell(t);
+    expect(find.byType(TransactionsPage), findsOneWidget);
+    final now = DateTime.now();
+    expect(calls, hasLength(1));
+    expect(calls.single.dateFrom, DateTime(now.year, now.month, 1));
+    expect(calls.single.dateTo, DateTime(now.year, now.month + 1, 0));
+    expect(find.text('本月 · 共 0 笔'), findsOneWidget);
+
+    // 把范围改成「全部时间」。
+    await switchToAllTime(t);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget);
+    final before = calls.length;
+
+    // 切到别的页面,再从侧栏点「交易记录」。
+    await t.tap(sidebarItem('仪表盘'));
+    await settleShell(t);
+    expect(find.byType(TransactionsPage), findsNothing);
+    await t.tap(sidebarItem('交易记录'));
+    await settleShell(t);
+
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget,
+        reason: '切走再切回,仍显示离开时的范围');
+    expect(find.text('本月 · 共 0 笔'), findsNothing);
+    // 就算有重新查询,查的也还是全部时间(侧栏进入不带意图)。
+    expect(
+        calls.skip(before).every((c) => c.dateFrom == null && c.dateTo == null),
+        isTrue);
+  });
+
+  testWidgets('首页入口:文案「查看本月交易」;之前改过范围,点进去是本月(FR-13)',
+      (t) async {
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/transactions');
+    await pumpShell(t, router, authBloc);
+    // 之前在交易记录页把范围改成了「全部时间」。
+    await switchToAllTime(t);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget);
+
+    // 回到首页。
+    await t.tap(sidebarItem('仪表盘'));
+    await settleShell(t);
+    await scrollHomeEntryIntoView(t);
+    expect(find.text('查看本月交易'), findsOneWidget);
+    expect(find.text('查看全部'), findsNothing, reason: '入口文案不再是「查看全部」');
+    final before = calls.length;
+
+    await t.tap(find.text('查看本月交易'));
+    await settleShell(t);
+
+    expect(find.byType(TransactionsPage), findsOneWidget);
+    final now = DateTime.now();
+    final after = calls.skip(before).where((c) => c.pageSize == TransactionsPage.listPageSize);
+    expect(after, isNotEmpty, reason: '入口带意图,页面重新加载');
+    expect(after.last.dateFrom, DateTime(now.year, now.month, 1));
+    expect(after.last.dateTo, DateTime(now.year, now.month + 1, 0));
+    expect(after.last.accountId, isNull, reason: '去掉其余筛选');
+    expect(after.last.tagId, isNull);
+    expect(find.text('本月 · 共 0 笔'), findsOneWidget,
+        reason: '页头与范围钮都显示本月');
+    expect(find.text('全部时间 · 共 0 笔'), findsNothing);
+  });
+
+  testWidgets('首页入口进第二次:页面已经挂着,仍然重置为本月(FR-13)', (t) async {
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/home');
+    await pumpShell(t, router, authBloc);
+    await scrollHomeEntryIntoView(t);
+
+    // 第一次:点进去是本月。
+    await t.tap(find.text('查看本月交易'));
+    await settleShell(t);
+    expect(find.text('本月 · 共 0 笔'), findsOneWidget);
+
+    // 在交易记录页把范围改掉,再回到首页。
+    await switchToAllTime(t);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget);
+    await t.tap(sidebarItem('仪表盘'));
+    await settleShell(t);
+    await scrollHomeEntryIntoView(t);
+
+    // 第二次:交易记录页一直挂着(分支常驻),这次进入要把它重置回来。
+    await t.tap(find.text('查看本月交易'));
+    await settleShell(t);
+
+    expect(find.text('本月 · 共 0 笔'), findsOneWidget);
+    expect(find.text('全部时间 · 共 0 笔'), findsNothing);
+    final now = DateTime.now();
+    expect(calls.last.dateFrom, DateTime(now.year, now.month, 1));
+    expect(calls.last.dateTo, DateTime(now.year, now.month + 1, 0));
+  });
+
+  testWidgets('账户详情页入口:本次运行还没打开过交易记录页,点进去是该账户加本月(FR-14)',
+      (t) async {
+    final savings = _account().copyWith(id: 'a2', name: '储蓄卡');
+    when(() => getIt<AccountRepository>().list())
+        .thenAnswer((_) async => dartz.Right([_account(), savings]));
+    when(() => getIt<AccountRepository>().getById(any()))
+        .thenAnswer((_) async => dartz.Right(savings));
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/accounts/a2');
+    await pumpShell(t, router, authBloc);
+    expect(find.byType(TransactionsPage), findsNothing);
+    await t.scrollUntilVisible(find.text('查看本账户本月交易'), 200,
+        scrollable: find.byType(Scrollable).first);
+    final before = calls.length;
+
+    await t.tap(find.text('查看本账户本月交易'));
+    await settleShell(t);
+
+    expect(find.byType(TransactionsPage), findsOneWidget);
+    final now = DateTime.now();
+    // 只看交易记录页自己的查询(账户详情页的「近期交易」也查这个仓库)。
+    final after = calls
+        .skip(before)
+        .where((c) => c.pageSize == TransactionsPage.listPageSize);
+    expect(after, hasLength(1),
+        reason: '页面第一次创建:路由层按意图发首查,页面不另发');
+    expect(after.single.accountId, 'a2');
+    expect(after.single.dateFrom, DateTime(now.year, now.month, 1));
+    expect(after.single.dateTo, DateTime(now.year, now.month + 1, 0));
+    // 账户下拉显示该账户(选项是异步取的,取回来之前的那一帧也不能出错)。
+    expect(find.text('储蓄卡'), findsOneWidget);
+    expect(find.text('本月 · 共 0 笔'), findsOneWidget);
+  });
+
+  testWidgets('账户详情页入口:之前打开过并选了别的账户和范围,点进去是该账户加本月(FR-14)',
+      (t) async {
+    // 两个账户:现金 a1、储蓄卡 a2。
+    final savings = _account().copyWith(id: 'a2', name: '储蓄卡');
+    when(() => getIt<AccountRepository>().list())
+        .thenAnswer((_) async => dartz.Right([_account(), savings]));
+    when(() => getIt<AccountRepository>().getById(any())).thenAnswer((inv) async =>
+        dartz.Right(
+            inv.positionalArguments.single == 'a2' ? savings : _account()));
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/transactions');
+    await pumpShell(t, router, authBloc);
+
+    // 之前打开过交易记录页,选了别的账户(现金)和别的范围(全部时间)。
+    await _openDropdownAndPick(t, '全部账户', '现金');
+    await settleShell(t);
+    await switchToAllTime(t);
+    expect(calls.last.accountId, 'a1');
+    expect(calls.last.dateFrom, isNull);
+
+    // 随后在「储蓄卡」的详情页。
+    router.go('/accounts/a2');
+    await settleShell(t);
+    expect(find.byType(AccountDetailPage), findsOneWidget);
+    await t.scrollUntilVisible(find.text('查看本账户本月交易'), 200,
+        scrollable: find.byType(Scrollable).first);
+    expect(find.text('查看全部 →'), findsNothing, reason: '入口文案不再是「查看全部」');
+    final before = calls.length;
+
+    await t.tap(find.text('查看本账户本月交易'));
+    await settleShell(t);
+
+    expect(find.byType(TransactionsPage), findsOneWidget);
+    final now = DateTime.now();
+    // 只看交易记录页自己的查询(账户详情页的「近期交易」也查这个仓库)。
+    final after = calls
+        .skip(before)
+        .where((c) => c.pageSize == TransactionsPage.listPageSize);
+    expect(after, isNotEmpty, reason: '入口带意图,页面重新加载');
+    expect(after.last.accountId, 'a2', reason: '原来的账户选择被替换');
+    expect(after.last.dateFrom, DateTime(now.year, now.month, 1), reason: '范围是本月');
+    expect(after.last.dateTo, DateTime(now.year, now.month + 1, 0));
+    expect(find.text('储蓄卡'), findsOneWidget, reason: '账户下拉显示该账户');
+    expect(find.text('本月 · 共 0 笔'), findsOneWidget);
+  });
+
+  testWidgets('上层重建(同一个意图又送了一遍):筛选不变', (t) async {
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/home');
+    await pumpShell(t, router, authBloc);
+    final intent = txnEntryResetThisMonthExtra();
+    router.go('/transactions', extra: intent);
+    await settleShell(t);
+    expect(find.text('本月 · 共 0 笔'), findsOneWidget);
+
+    // 用户在页面上把范围改成「全部时间」。
+    await switchToAllTime(t);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget);
+    final before = calls.length;
+
+    // 窗口缩放:上层重建。
+    t.view.physicalSize = const Size(1500, 900);
+    await settleShell(t);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget);
+
+    // 带着同一份路由参数(同一个序号)再进一次:切到别的分支,再带着它切回来。
+    // 不论页面有没有被重建,都不该重放这个意图。
+    router.go('/home');
+    await settleShell(t);
+    router.go('/transactions', extra: intent);
+    await settleShell(t);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget,
+        reason: '序号没变,不重放');
+    expect(calls.length, before, reason: '没有重新查询');
   });
 
   // ───────── F14 疑点 #1:订阅管理路由 ─────────

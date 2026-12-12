@@ -24,8 +24,9 @@ class TxnFilterState {
     this.range = TxnRange.allTime,
   });
 
-  /// 交易记录页自己的缺省筛选:范围是本月,其余不限(F81 FR-11)。账户详情页
-  /// 「近期交易」面板、标签页跳转过来的列表沿用构造函数的缺省(全部时间)。
+  /// 交易记录页自己的缺省筛选:范围是本月,其余不限(F81 FR-11)。首页入口
+  /// (重置为本月)用的也是它;标签页跳转过来的列表沿用构造函数的缺省(全部
+  /// 时间)。
   static const listPageDefault =
       TxnFilterState(range: TxnRange.preset(TxnRangePreset.thisMonth));
 

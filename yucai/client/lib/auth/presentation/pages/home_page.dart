@@ -37,6 +37,7 @@ import 'package:yucai_client/holding/presentation/widgets/holding_pie_chart.dart
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
+import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/core/widgets/error_retry_view.dart';
 
 /// 仪表盘（侧栏「概览」）。严格还原 desktop-dashboard.html 结构：
@@ -1272,10 +1273,14 @@ class _RecentTxnPanelState extends State<_RecentTxnPanel> {
                   ],
                 );
         }
+        // F81 FR-13/ADR-9:入口文案与点进去看到的范围一致(本月),不再写
+        // 「查看全部」。带着「重置为本月」的进入意图:交易记录页之前打开过、
+        // 范围被改过的话,这次进入也重置回本月。
         return _Panel(
           title: '近期交易',
-          linkText: '查看全部',
-          onViewAll: () => context.go('/transactions'),
+          linkText: '查看本月交易',
+          onViewAll: () => context
+              .go('/transactions', extra: txnEntryResetThisMonthExtra()),
           body: body,
         );
       },

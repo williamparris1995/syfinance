@@ -28,6 +28,7 @@ import 'package:yucai_client/transaction/presentation/pages/transaction_form_pag
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_range_button.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_split_summary.dart';
+import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_view_calc.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
 import 'package:yucai_client/transaction/presentation/widgets/summary_card.dart';
@@ -56,7 +57,12 @@ import 'package:yucai_client/transaction/presentation/widgets/txn_category_icon.
 ///   1. [bloc] 构造参数 —— 测试注入预构造 bloc。
 ///   2. 路由层 BlocProvider —— 生产路径（见 router.dart `/transactions` 分支）。
 class TransactionsPage extends StatelessWidget {
-  const TransactionsPage({super.key, this.bloc, this.initialFilter});
+  const TransactionsPage({
+    super.key,
+    this.bloc,
+    this.initialFilter,
+    this.entryIntent,
+  });
 
   /// 无限滚动首页/追加页大小（反馈#2-B 拍板 50）。路由层首查与本页内的
   /// 筛选/回拉/滚动追加共用同一常量;account_detail 近期交易不经过本页,
@@ -66,10 +72,14 @@ class TransactionsPage extends StatelessWidget {
   /// 测试可注入预构造 bloc；生产路径留空，bloc 由路由层 BlocProvider 提供。
   final TransactionBloc? bloc;
 
-  /// 初始筛选(F8 FR-3:标签页跳转携 tagId 经路由 extra 注入);null = 默认。
-  /// 列表首查由路由层 bloc.create 派发(同一 filter),这里留着给入口意图
-  /// 对齐口径。
+  /// 初始筛选:路由层按进入意图(或本页缺省)算出来的,首查与它同口径;null = 默认。
+  /// 列表首查由路由层 bloc.create 派发,这里只给页面内的筛选状态对齐口径。
   final TxnFilterState? initialFilter;
+
+  /// 进入意图(F81 ADR-9):首页与账户详情页的入口经路由参数带来;null = 没有
+  /// 意图(侧栏、命令面板)。页面第一次创建时首查已按它发;页面已经挂载时又
+  /// 收到新的意图(序号变了),页面按它重新加载。
+  final TxnEntryIntent? entryIntent;
 
   @override
   Widget build(BuildContext context) {
@@ -77,25 +87,59 @@ class TransactionsPage extends StatelessWidget {
     if (injected != null) {
       return BlocProvider<TransactionBloc>.value(
         value: injected,
-        child: _TransactionsView(initialFilter: initialFilter),
+        child: _TransactionsView(
+          initialFilter: initialFilter,
+          entryIntent: entryIntent,
+        ),
       );
     }
     // 生产路径：bloc 由路由层 `/transactions` 分支的 BlocProvider 提供。
-    return _TransactionsView(initialFilter: initialFilter);
+    return _TransactionsView(
+      initialFilter: initialFilter,
+      entryIntent: entryIntent,
+    );
   }
 }
 
 class _TransactionsView extends StatefulWidget {
-  const _TransactionsView({this.initialFilter});
+  const _TransactionsView({this.initialFilter, this.entryIntent});
 
   /// 见 [TransactionsPage.initialFilter]。
   final TxnFilterState? initialFilter;
+
+  /// 见 [TransactionsPage.entryIntent]。
+  final TxnEntryIntent? entryIntent;
 
   @override
   State<_TransactionsView> createState() => _TransactionsViewState();
 }
 
 class _TransactionsViewState extends State<_TransactionsView> with RouteAware {
+  /// 上一次应用过的进入意图的序号(F81 ADR-9);挂载时没有意图是 null。
+  int? _appliedNonce;
+
+  @override
+  void initState() {
+    super.initState();
+    // 挂载时的意图由路由层负责(首查就是按它发的),这里只记下序号:之后上层
+    // 重建把同一个意图再送一遍,不重放。
+    _appliedNonce = widget.entryIntent?.nonce;
+  }
+
+  @override
+  void didUpdateWidget(covariant _TransactionsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // F81 ADR-9:页面已经挂载(分支常驻)时又从入口进来 —— 路由层的构建函数
+    // 重跑,新的意图送到这里。没有意图(侧栏进入)或序号没变(上层重建)不动,
+    // 用户改过的范围与筛选保留(FR-12);序号变了就按意图的筛选重新加载
+    // (与首查同口径:带合计、同一页大小)。
+    final intent = widget.entryIntent;
+    if (intent == null || intent.nonce == _appliedNonce) return;
+    _appliedNonce = intent.nonce;
+    context.read<TransactionBloc>().add(LoadTransactionsRequested(
+        filter: intent.filter, pageSize: TransactionsPage.listPageSize));
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -509,6 +553,22 @@ class _ContentState extends State<_Content> {
     final accountOptions = [
       for (final a in visibleAccounts) FilterOption(a.id, a.name),
     ];
+    // 选中的账户不在选项里时补一项,免得下拉断言「当前值必须在选项里」:账户
+    // 选项是异步取的,带着账户筛选挂载的那一帧还没有(F81 FR-14:从账户详情页
+    // 进来);载体户不在可选范围里,也可能被入口选中。补的这项写账户名,账户
+    // 列表还没回来时先写占位。
+    final selectedAccount = _filter.accountId;
+    if (selectedAccount != null &&
+        !accountOptions.any((o) => o.value == selectedAccount)) {
+      for (final a in accounts) {
+        if (a.id == selectedAccount) {
+          accountOptions.add(FilterOption(a.id, a.name));
+        }
+      }
+      if (!accountOptions.any((o) => o.value == selectedAccount)) {
+        accountOptions.add(FilterOption(selectedAccount, '…'));
+      }
+    }
     final categoryOptions = _categoryOptions(visibleAccounts);
     if (isMobile) {
       return Column(
