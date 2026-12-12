@@ -346,7 +346,7 @@ void main() {
         t.getSemantics(_key('txn-range-start')).getSemanticsData();
     expect(startData.label, '开始');
     expect(startData.value, '2026-12-01');
-    expect(startData.hasFlag(SemanticsFlag.isButton), isTrue);
+    expect(startData.flagsCollection.isButton, isTrue);
     expect(startData.hasAction(SemanticsAction.tap), isTrue);
     final endData =
         t.getSemantics(_key('txn-range-end')).getSemanticsData();

@@ -139,7 +139,7 @@ class _AnchoredPanelState extends State<AnchoredPanel> {
             child: ConstrainedBox(
               constraints: maxPanelHeight == null
                   ? const BoxConstraints()
-                  : BoxConstraints(maxHeight: maxPanelHeight!),
+                  : BoxConstraints(maxHeight: maxPanelHeight),
               child: FocusScope(
                 node: _panelScope,
                 child: CallbackShortcuts(

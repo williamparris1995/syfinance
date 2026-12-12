@@ -135,11 +135,11 @@ void main() {
         transactionDate: seedTime,
         description: '午饭',
         version: 2,
-        entries: [
-          const TransactionEntry(
+        entries: const [
+          TransactionEntry(
               id: 's-t1-out', accountId: 'acc',
               debitCents: 100, creditCents: 0, note: '食堂'),
-          const TransactionEntry(
+          TransactionEntry(
               id: 's-t1-in', accountId: 'acc',
               debitCents: 0, creditCents: 100),
         ],

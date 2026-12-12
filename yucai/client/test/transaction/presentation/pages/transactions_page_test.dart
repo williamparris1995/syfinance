@@ -805,8 +805,8 @@ void main() {
 
   testWidgets('MobileHeader:净额为负时,展开区的日均带负号(FR-10:日均 = 净额 ÷ 天数)',
       (t) async {
-    await t.pumpWidget(MaterialApp(
-      home: const Scaffold(
+    await t.pumpWidget(const MaterialApp(
+      home: Scaffold(
         body: MobileHeader(
           filter: TxnFilterState(range: TxnRange.month(2026, 6)),
           count: 12,
