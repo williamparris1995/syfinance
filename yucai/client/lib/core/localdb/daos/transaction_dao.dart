@@ -43,6 +43,11 @@ class TransactionDao extends DatabaseAccessor<AppDatabase>
   /// One-shot reads for the seam's list/assembly paths.
   Future<List<Transaction>> getAllTransactions() => select(transactions).get();
 
+  /// F81(ADR-15):本机全部交易的 id,一次查询取成集合(镜像重建后写回
+  /// 标签关联时筛选用)。
+  Future<Set<String>> getAllTransactionIds() async =>
+      (await select(transactions).get()).map((t) => t.id).toSet();
+
   Future<List<TransactionEntry>> getAllEntries() =>
       select(transactionEntries).get();
 

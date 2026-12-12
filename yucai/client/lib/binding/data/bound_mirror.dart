@@ -128,6 +128,9 @@ class BoundMirror {
     ));
     await result.fold((_) async {}, (page) async {
       await _db.transaction(() async {
+        // F81(ADR-15):标签关联只存本机,下面删已同步的交易会把它级联删掉;
+        // 先读出来,重建之后写回(见 _restoreTagLinks)。
+        final tagLinks = await _db.tagDao.getAllTransactionTags();
         // F10 ADR-3:pending 头行及其分录保留(内容与存在性不变),其余
         // delete-all + rebuild(在线全 synced 与旧行为逐位等价)。
         await _db.transactionDao.deleteEntriesOfSyncedTransactions();
@@ -144,6 +147,7 @@ class BoundMirror {
                 .insertEntry(mirrorEntryToRow(t.id, e));
           }
         }
+        await _restoreTagLinks(tagLinks);
       });
     });
   }
@@ -301,6 +305,9 @@ class BoundMirror {
       await _db.transaction(() async {
         // F10 ADR-3:pending 标签及其本地联表保留(联表不在备份契约,属
         // 本地私有数据);其余 delete-all + rebuild。
+        // F81(ADR-15):删已同步的标签会级联删掉它的关联——同交易模块,
+        // 先读出来,重建之后写回。
+        final tagLinks = await _db.tagDao.getAllTransactionTags();
         await _db.tagDao.deleteAllSyncedTags();
         await _db.tagDao.deleteTransactionTagsOfSyncedTags();
         final pendingIds = (await _db.tagDao.getPendingTags())
@@ -310,8 +317,25 @@ class BoundMirror {
           if (pendingIds.contains(t.id)) continue;
           await _db.tagDao.insertTag(mirrorTagToRow(t));
         }
+        await _restoreTagLinks(tagLinks);
       });
     });
+  }
+
+  /// F81(ADR-15):把重建前读出的标签关联写回。交易与标签都还在的才写——
+  /// 服务端已经没有的那一头,关联跟着消失;已经在的那一对忽略(待上传的
+  /// 交易或标签的关联从没被删过)。两个存在性各用一次查询取成集合,不逐对
+  /// 查库。
+  Future<void> _restoreTagLinks(List<db.TransactionTag> links) async {
+    if (links.isEmpty) return;
+    final txnIds = await _db.transactionDao.getAllTransactionIds();
+    final tagIds = await _db.tagDao.getAllTagIds();
+    await _db.tagDao.insertTransactionTagsIgnoringConflicts([
+      for (final l in links)
+        if (txnIds.contains(l.transactionId) && tagIds.contains(l.tagId))
+          db.TransactionTagsCompanion.insert(
+              transactionId: l.transactionId, tagId: l.tagId),
+    ]);
   }
 
   Future<void> _refreshTemplates() async {

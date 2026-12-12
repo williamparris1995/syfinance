@@ -106,6 +106,27 @@ class TagDao extends DatabaseAccessor<AppDatabase> with _$TagDaoMixin {
     return updated;
   }
 
+  // ---- F81(ADR-15):镜像重建保留标签关联 ----
+
+  /// 重建前读出本机全部的标签关联——关联只存本机,删交易或标签的表会把它
+  /// 们级联删掉,重建之后要写回。
+  Future<List<TransactionTag>> getAllTransactionTags() =>
+      select(transactionTags).get();
+
+  /// 写回标签关联:已经在的那一对忽略、不报错(待上传的交易或标签的关联
+  /// 从没被删过,写回时会撞上)。空集合时不做任何事。
+  Future<void> insertTransactionTagsIgnoringConflicts(
+      Iterable<TransactionTagsCompanion> rows) async {
+    if (rows.isEmpty) return;
+    await batch((b) {
+      b.insertAll(transactionTags, rows, mode: InsertMode.insertOrIgnore);
+    });
+  }
+
+  /// 本机全部标签的 id,一次查询取成集合(写回关联时筛选用)。
+  Future<Set<String>> getAllTagIds() async =>
+      (await select(tags).get()).map((t) => t.id).toSet();
+
   /// F19-T1(spec FR-2,design ADR-2):合并前全量标记 —— synced → pending,
   /// guest 期行由此进入 PendingCollector 通路(单条 UPDATE,非逐行)。仅动
   /// synced 行(pending 行原样),幂等;返回影响行数。guest 无墓碑(F10
