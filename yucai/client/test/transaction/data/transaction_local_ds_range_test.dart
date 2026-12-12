@@ -2,10 +2,15 @@
 // L4 第 2 步):同一笔记账日的几种存储形态(表单写入的 UTC 零点、带时间的
 // 本地时间、镜像写入的 UTC 零点)必须归到同一天;上界是「YYYY-MM-DD」解析
 // 出的本地零点时(AI 助手的工具就是这么传的),当天整天都算在内。
+// 镜像写入的那几笔经真实的 TransactionMapper 种下(整功能评审 A-Sp-1):
+// 直接给 UTC 零点的实体,镜像里的 .toUtc() 成了空操作,绕开了真实链路。
+import 'package:fixnum/fixnum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
+import 'package:yucai_client/proto/transaction/v1/transaction.pb.dart' as pb;
+import 'package:yucai_client/transaction/data/mappers/transaction_mapper.dart';
 import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
@@ -79,11 +84,36 @@ void main() {
         (food, 300, 0),
         (cash, 0, 300),
       ]);
+      // 镜像写入的「十月一日」:服务端的纯日期经真实的 mapper 解析成本地零点,
+      // 再由镜像落库——存得不对的话它会是前一天 16:00Z,漏进 9 月。
+      await seedMirrorTxn(
+        database,
+        const TransactionMapper().toDomain(pb.TransactionDTO()
+          ..id = 'mirror-2'
+          ..transactionDate = '2026-10-01'
+          ..description = '十月一日 镜像写入'
+          ..entries.addAll([
+            pb.EntryDTO()
+              ..id = 'mirror-2-in'
+              ..accountId = food
+              ..debitCents = Int64(900)
+              ..creditCents = Int64(0),
+            pb.EntryDTO()
+              ..id = 'mirror-2-out'
+              ..accountId = cash
+              ..debitCents = Int64(0)
+              ..creditCents = Int64(900),
+          ])),
+      );
 
       expect(await descriptions(DateTime(2026, 9, 1), DateTime(2026, 9, 30)), {
         '九月三十日 UTC 零点',
         '九月三十日 十八点',
         '九月三十日 镜像写入',
+      });
+      expect(await descriptions(DateTime(2026, 10, 1), DateTime(2026, 10, 31)), {
+        '十月一日',
+        '十月一日 镜像写入',
       });
     });
 
