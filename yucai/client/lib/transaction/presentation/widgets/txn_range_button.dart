@@ -6,10 +6,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/transaction/domain/txn_range.dart';
 
-/// 范围钮(F81 FR-11;design ADR-9):钮面写着当前范围,点开是三段选择面板
-/// (快捷范围 / 选择月份 / 自定义起止)。面板里的选择一经上报就收起。
+/// 范围钮(F81 FR-11、FR-16;design ADR-8、ADR-13):钮面写着当前范围,
+/// 点开是三段选择面板(快捷范围 / 选择月份 / 自定义起止)。面板里的选择
+/// 一经上报就收起。
 ///
 /// 桌面的筛选行用这个钮;手机的筛选抽屉直接放面板里的 [TxnRangeSections]。
+/// 面板用键盘走得完(整功能评审 E-Sp-2、G2-St-1):回车打开后焦点进面板,
+/// Tab 在面板里循环,Esc 收起并把焦点还给范围钮;聚焦的控件描边是强调色。
 class TxnRangeButton extends StatelessWidget {
   const TxnRangeButton({
     super.key,
@@ -30,8 +33,10 @@ class TxnRangeButton extends StatelessWidget {
   /// 面板的宽度。翻转判断与面板本体用的是同一个数。
   static const panelWidth = 300.0;
 
-  /// 面板高度的估计值,只给锚定浮层判断下方放不放得下。
-  static const estimatedPanelHeight = 330.0;
+  /// 面板高度的估计值,只给锚定浮层判断下方放不放得下(实测 367:日期框
+  /// 加了「开始」「结束」小标之后高了约 19)。估大了会不必要地向上弹,
+  /// 估小了会触发面板限高、内容滚动,所以贴着实测值。
+  static const estimatedPanelHeight = 368.0;
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +45,9 @@ class TxnRangeButton extends StatelessWidget {
       offset: const Offset(0, 6),
       panelWidth: panelWidth,
       estimatedHeight: estimatedPanelHeight,
+      // F81(整功能评审 E-Sp-2、G2-St-1):键盘走得完——打开后焦点进面板,
+      // Tab 不出去,Esc 收起(见类注释)。
+      focusOnOpen: true,
       panelBuilder: (context, close) => SizedBox(
         width: panelWidth,
         child: TxnRangeSections(
@@ -53,42 +61,103 @@ class TxnRangeButton extends StatelessWidget {
       ),
       builder: (context, toggle) => Tooltip(
         message: '范围',
-        child: InkWell(
+        child: _FocusInk(
           onTap: toggle,
           borderRadius: AppRadius.smBorder,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: t.surface,
-              borderRadius: AppRadius.smBorder,
-              border: Border.all(color: t.border),
-            ),
-            child: LayoutBuilder(builder: (context, constraints) {
-              // 三种宽度约束:定宽(外层给定了宽度)拉满、箭头靠右;有上界但
-              // 可以更窄(筛选行里)随文字伸缩、放不下时省略;没有上界紧挨着
-              // 文字。
-              final bounded = constraints.hasBoundedWidth;
-              final tight = bounded && constraints.minWidth >= constraints.maxWidth;
-              final label = Text(
-                value.label(now()),
-                style: TextStyle(fontSize: 14, color: t.fg),
-                overflow: TextOverflow.ellipsis,
-              );
-              return Row(
-                mainAxisSize: tight ? MainAxisSize.max : MainAxisSize.min,
-                children: [
-                  if (tight)
-                    Expanded(child: label)
-                  else if (bounded)
-                    Flexible(child: label)
-                  else
-                    label,
-                  const SizedBox(width: 6),
-                  Icon(LucideIcons.chevronDown, size: 16, color: t.muted),
-                ],
-              );
-            }),
+          decoration: BoxDecoration(
+            color: t.surface,
+            borderRadius: AppRadius.smBorder,
+            border: Border.all(color: t.border),
           ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: LayoutBuilder(builder: (context, constraints) {
+            // 三种宽度约束:定宽(外层给定了宽度)拉满、箭头靠右;有上界但
+            // 可以更窄(筛选行里)随文字伸缩、放不下时省略;没有上界紧挨着
+            // 文字。
+            final bounded = constraints.hasBoundedWidth;
+            final tight = bounded && constraints.minWidth >= constraints.maxWidth;
+            final label = Text(
+              value.label(now()),
+              style: TextStyle(fontSize: 14, color: t.fg),
+              overflow: TextOverflow.ellipsis,
+            );
+            return Row(
+              mainAxisSize: tight ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                if (tight)
+                  Expanded(child: label)
+                else if (bounded)
+                  Flexible(child: label)
+                else
+                  label,
+                const SizedBox(width: 6),
+                Icon(LucideIcons.chevronDown, size: 16, color: t.muted),
+              ],
+            );
+          }),
+        ),
+      ),
+    );
+  }
+}
+
+/// 钮面、胶囊、月份格、日期框共用的一层(F81 整功能评审 G2-St-1):底色与
+/// 描边画在 [Ink] 上,InkWell 的悬停、按压、焦点高亮才盖得住(原先是不
+/// 透明的 Container 压在高亮上面);聚焦时描边换成强调色,键盘走到哪看
+/// 得出。点击与 [InkWell] 一致:鼠标、触摸、回车与空格键。
+class _FocusInk extends StatefulWidget {
+  const _FocusInk({
+    super.key,
+    required this.onTap,
+    required this.decoration,
+    required this.borderRadius,
+    required this.child,
+    this.padding,
+    this.height,
+  });
+
+  final VoidCallback onTap;
+
+  /// 没聚焦时的装饰;聚焦时只换描边的颜色。
+  final BoxDecoration decoration;
+
+  final BorderRadius borderRadius;
+
+  final EdgeInsetsGeometry? padding;
+
+  final double? height;
+
+  final Widget child;
+
+  @override
+  State<_FocusInk> createState() => _FocusInkState();
+}
+
+class _FocusInkState extends State<_FocusInk> {
+  final _states = WidgetStatesController();
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: widget.onTap,
+      borderRadius: widget.borderRadius,
+      statesController: _states,
+      child: ListenableBuilder(
+        listenable: _states,
+        builder: (context, _) => Ink(
+          height: widget.height,
+          padding: widget.padding,
+          decoration: _states.value.contains(WidgetState.focused)
+              ? widget.decoration.copyWith(
+                  border: Border.all(color: context.yucai.accent))
+              : widget.decoration,
+          child: widget.child,
         ),
       ),
     );
@@ -237,24 +306,22 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
     final t = context.yucai;
     final range = TxnRange.preset(p);
     final selected = range == widget.value;
-    return InkWell(
+    return _FocusInk(
       key: ValueKey('txn-range-preset-${p.name}'),
       borderRadius: _pillRadius,
       onTap: () => widget.onChanged(range),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected ? t.accentSoft : t.surfaceAlt,
-          border: Border.all(color: selected ? t.accent : t.border),
-          borderRadius: _pillRadius,
-        ),
-        child: Text(
-          range.label(now),
-          style: TextStyle(
-            fontSize: 13,
-            color: selected ? t.accentDeep : t.muted,
-            fontWeight: FontWeight.w600,
-          ),
+      decoration: BoxDecoration(
+        color: selected ? t.accentSoft : t.surfaceAlt,
+        border: Border.all(color: selected ? t.accent : t.border),
+        borderRadius: _pillRadius,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      child: Text(
+        range.label(now),
+        style: TextStyle(
+          fontSize: 13,
+          color: selected ? t.accentDeep : t.muted,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -307,8 +374,10 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
   Widget _monthCell(int month) {
     final t = context.yucai;
     final selected = TxnRange.month(_year, month) == widget.value;
-    return DecoratedBox(
+    return _FocusInk(
       key: ValueKey('txn-range-month-$month'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => widget.onChanged(TxnRange.month(_year, month)),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
@@ -316,16 +385,12 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
           width: selected ? 1.5 : 1,
         ),
       ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: () => widget.onChanged(TxnRange.month(_year, month)),
-        child: Center(
-          child: Text(
-            '$month 月',
-            style: TextStyle(
-              fontSize: 12,
-              color: selected ? t.accentDeep : t.fg,
-            ),
+      child: Center(
+        child: Text(
+          '$month 月',
+          style: TextStyle(
+            fontSize: 12,
+            color: selected ? t.accentDeep : t.fg,
           ),
         ),
       ),
@@ -334,69 +399,109 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
 
   Widget _customRow() {
     final canApply = _draft.from != null && _draft.to != null;
-    return Row(children: [
-      Expanded(
-        child: _dateBox(
-          key: 'txn-range-start',
-          date: _draft.from,
-          hint: '开始',
-          onTap: () => _pickDate(isStart: true),
+    return Row(
+      // 「应用」与值框底边对齐(照原型:小标在上,值框与按钮一排)。
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: _dateField(
+            key: 'txn-range-start',
+            label: '开始',
+            date: _draft.from,
+            onTap: () => _pickDate(isStart: true),
+          ),
         ),
-      ),
-      const SizedBox(width: 8),
-      Expanded(
-        child: _dateBox(
-          key: 'txn-range-end',
-          date: _draft.to,
-          hint: '结束',
-          onTap: () => _pickDate(isStart: false),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _dateField(
+            key: 'txn-range-end',
+            label: '结束',
+            date: _draft.to,
+            onTap: () => _pickDate(isStart: false),
+          ),
         ),
-      ),
-      const SizedBox(width: 8),
-      // 两个日期都有才能点;起止选反时 TxnRange.custom 自己对调。
-      // 主按钮照原型:与日期框同高,不吃主题给主按钮的大内边距;密度写死,
-      // 桌面与手机上一样高。字号从主题的 labelLarge 起(带着正文的字体族;
-      // FilledButton 主题里的 textStyle 不带字体族)。
-      FilledButton(
-        key: const ValueKey('txn-range-apply'),
-        onPressed: canApply
-            ? () => widget.onChanged(TxnRange.custom(_draft.from!, _draft.to!))
-            : null,
-        style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          minimumSize: const Size(0, 34),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.standard,
-          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-              fontSize: 13, fontWeight: FontWeight.w600),
+        const SizedBox(width: 8),
+        // 两个日期都有才能点;起止选反时 TxnRange.custom 自己对调。
+        // 主按钮照原型:与日期框同高,不吃主题给主按钮的大内边距;密度写死,
+        // 桌面与手机上一样高。字号从主题的 labelLarge 起(带着正文的字体族;
+        // FilledButton 主题里的 textStyle 不带字体族)。
+        FilledButton(
+          key: const ValueKey('txn-range-apply'),
+          onPressed: canApply
+              ? () => widget.onChanged(TxnRange.custom(_draft.from!, _draft.to!))
+              : null,
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            minimumSize: const Size(0, 34),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.standard,
+            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          child: const Text('应用'),
         ),
-        child: const Text('应用'),
-      ),
-    ]);
+      ],
+    );
+  }
+
+  /// 一个日期框连同它上面的小标(照原型:小标在上、值框在下)。
+  Widget _dateField({
+    required String key,
+    required String label,
+    required DateTime? date,
+    required VoidCallback onTap,
+  }) {
+    final t = context.yucai;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // F81(整功能评审 G2-Sp-1):小标一直在。原先「开始」「结束」只在
+        // 日期为空时当提示,可草稿的初值永远有日期,这两个字在界面上
+        // 一次也不出现,两个框分不出哪个是起点哪个是终点。
+        Text(
+          label,
+          style: TextStyle(
+              fontSize: 11, color: t.muted, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 4),
+        _dateBox(key: key, date: date, label: label, onTap: onTap),
+      ],
+    );
   }
 
   Widget _dateBox({
     required String key,
     required DateTime? date,
-    required String hint,
+    required String label,
     required VoidCallback onTap,
   }) {
     final t = context.yucai;
-    return InkWell(
+    // 读屏念得出这是哪一头:标签与日期挂在框自己身上。
+    return Semantics(
       key: ValueKey(key),
-      borderRadius: BorderRadius.circular(8),
+      label: label,
+      value: date == null ? null : _ymd(date),
+      button: true,
+      enabled: true,
       onTap: onTap,
-      child: Container(
+      excludeSemantics: true,
+      child: _FocusInk(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
         height: 34,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: t.border),
         ),
-        alignment: Alignment.centerLeft,
-        child: Text(
-          date == null ? hint : _ymd(date),
-          style: TextStyle(fontSize: 12, color: date == null ? t.muted : t.fg),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            date == null ? label : _ymd(date),
+            style:
+                TextStyle(fontSize: 12, color: date == null ? t.muted : t.fg),
+          ),
         ),
       ),
     );

@@ -2,6 +2,8 @@
 // 范围,点开是「快捷范围 / 选择月份 / 自定义起止」三段;面板里的选择一经
 // 上报就收起;起止选反按对调后的区间上报。
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/core/theme/app_design.dart';
@@ -14,14 +16,19 @@ final _now = DateTime(2026, 12, 12);
 Finder _key(String name) => find.byKey(ValueKey(name));
 
 Future<void> _pump(
-    WidgetTester t, TxnRange initial, ValueChanged<TxnRange> onChanged) async {
+    WidgetTester t, TxnRange initial, ValueChanged<TxnRange> onChanged,
+    {Size win = const Size(800, 600), double top = 40}) async {
+  t.view.physicalSize = win;
+  t.view.devicePixelRatio = 1.0;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
   await t.pumpWidget(MaterialApp(
     home: Scaffold(
       body: Align(
         // 触发器放在左上:面板在它下方展开,窗口里放得下。
         alignment: Alignment.topLeft,
         child: Padding(
-          padding: const EdgeInsets.only(left: 40, top: 40),
+          padding: EdgeInsets.only(left: 40, top: top),
           child: SizedBox(
             width: 220,
             child: TxnRangeButton(
@@ -56,17 +63,39 @@ Future<void> _pickDate(WidgetTester t, String boxKey, String day) async {
 
 /// 某个月份格的描边。
 BorderSide _monthBorder(WidgetTester t, int month) {
-  final decoration =
-      t.widget<DecoratedBox>(_key('txn-range-month-$month')).decoration
-          as BoxDecoration;
+  final decoration = t
+      .widget<Ink>(find.descendant(
+          of: _key('txn-range-month-$month'), matching: find.byType(Ink)))
+      .decoration as BoxDecoration;
   return (decoration.border as Border).top;
 }
 
-/// 某一枚快捷项胶囊的整个装饰。
+/// 某一枚快捷项胶囊的整个装饰。底色与描边画在 Ink 上(InkWell 的悬停、
+/// 按压、焦点高亮画在它上面,不被不透明底色盖住;整功能评审 G2-St-1)。
 BoxDecoration _pillDecoration(WidgetTester t, String name) => t
-    .widget<Container>(
-        find.descendant(of: _key(name), matching: find.byType(Container)))
+    .widget<Ink>(find.descendant(of: _key(name), matching: find.byType(Ink)))
     .decoration as BoxDecoration;
+
+/// 范围钮钮面的装饰。
+BoxDecoration _faceDecoration(WidgetTester t) => t
+    .widget<Ink>(
+        find.descendant(of: find.byTooltip('范围'), matching: find.byType(Ink)))
+    .decoration as BoxDecoration;
+
+BorderSide _borderSide(BoxDecoration d) => (d.border as Border).top;
+
+/// 范围钮钮面上那枚 InkWell 的焦点节点([faceLabel] 是钮面上的文字)。
+FocusNode _triggerFocus(WidgetTester t, String faceLabel) => Focus.of(t.element(
+    find.descendant(of: find.byTooltip('范围'), matching: find.text(faceLabel))));
+
+/// 面板所在的作用域(「快捷范围」标题的最近作用域)。
+FocusScopeNode _panelScope(WidgetTester t) =>
+    FocusScope.of(t.element(find.text('快捷范围')));
+
+/// 面板本体(那一块 Material)的矩形。
+Rect _panelRect(WidgetTester t) => t.getRect(find
+    .ancestor(of: find.text('快捷范围'), matching: find.byType(Material))
+    .first);
 
 /// 某一枚快捷项胶囊的描边色。
 Color _pillBorder(WidgetTester t, String name) =>
@@ -211,6 +240,119 @@ void main() {
 
     expect(find.text('2026-12-01'), findsOneWidget);
     expect(find.text('2026-12-31'), findsOneWidget);
+  });
+
+  // ───────── 整功能评审 E-Sp-1:面板不出窗 ─────────
+  testWidgets('上下都放不下时(缺省窗口高度、范围钮在页面中段):面板不出窗',
+      (t) async {
+    // 窗高 576(缺省窗口 1024×576),范围钮顶边在 250:下方约 268、上方
+    // 232,面板三百多高,上下都放不下。原先一律向上弹,顶边伸到窗外。
+    await _pump(t, TxnRange.allTime, (_) {},
+        win: const Size(1024, 576), top: 250);
+    await _open(t);
+
+    final panel = _panelRect(t);
+    expect(panel.top, greaterThanOrEqualTo(12 - 0.5), reason: '顶边不出窗');
+    expect(panel.bottom, lessThanOrEqualTo(576 - 12 + 0.5),
+        reason: '底边不出窗');
+  });
+
+  // ───────── 整功能评审 E-Sp-2、G2-St-1:键盘走得了范围面板 ─────────
+  testWidgets('键盘:回车打开面板,Esc 收起,焦点回到范围钮', (t) async {
+    await _pump(t, TxnRange.allTime, (_) {});
+    final trigger = _triggerFocus(t, '全部时间');
+    trigger.requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(find.text('快捷范围'), findsOneWidget, reason: '回车打开面板');
+
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+
+    expect(find.text('快捷范围'), findsNothing, reason: 'Esc 收起面板');
+    expect(trigger.hasPrimaryFocus, isTrue, reason: '焦点回到范围钮');
+  });
+
+  testWidgets('键盘:打开后焦点在面板里;Tab 把面板里的控件走一圈回到第一个,不落到面板外',
+      (t) async {
+    await _pump(t, TxnRange.allTime, (_) {});
+    _triggerFocus(t, '全部时间').requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+
+    final scope = _panelScope(t);
+    final first = FocusManager.instance.primaryFocus!;
+    expect(first.nearestScope, same(scope), reason: '焦点进了面板');
+    expect(first, isNot(same(scope)), reason: '落在面板里的控件上');
+    expect(_pillBorder(t, 'txn-range-preset-thisMonth'),
+        YucaiTheme.light().accent,
+        reason: '聚焦的第一枚胶囊(本月)描边是强调色,看得出焦点在哪');
+
+    // 面板里能聚焦的:5 枚胶囊、2 个年切换钮、12 个月份格、2 个日期框、「应用」。
+    final seen = <FocusNode>{};
+    for (var i = 0; i < 22; i++) {
+      final f = FocusManager.instance.primaryFocus!;
+      expect(f.nearestScope, same(scope),
+          reason: '第 $i 次 Tab 之后焦点还在面板里');
+      seen.add(f);
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pump();
+    }
+    expect(seen, hasLength(22), reason: '22 个控件各到一次');
+    expect(FocusManager.instance.primaryFocus, same(first),
+        reason: '回到第一个');
+  });
+
+  testWidgets('键盘:聚焦时范围钮的描边换成强调色(看得出焦点在哪)', (t) async {
+    await _pump(t, TxnRange.allTime, (_) {});
+    final theme = YucaiTheme.light();
+    expect(_borderSide(_faceDecoration(t)).color, theme.border,
+        reason: '没聚焦');
+
+    final trigger = _triggerFocus(t, '全部时间');
+    trigger.requestFocus();
+    // InkWell 盯焦点状态晚一帧,等它落定。
+    await t.pumpAndSettle();
+    expect(_borderSide(_faceDecoration(t)).color, theme.accent,
+        reason: '聚焦');
+
+    trigger.unfocus();
+    await t.pumpAndSettle();
+    expect(_borderSide(_faceDecoration(t)).color, theme.border,
+        reason: '焦点移开之后换回来');
+  });
+
+  // ───────── 整功能评审 G2-Sp-1:日期框的标签 ─────────
+  testWidgets('自定义起止的两个日期框各带「开始」「结束」标签:看得见,读屏也念得出',
+      (t) async {
+    final semantics = t.ensureSemantics();
+    await _pump(t, TxnRange.allTime, (_) {});
+    await _open(t);
+
+    final start = find.text('开始');
+    final end = find.text('结束');
+    expect(start, findsOneWidget);
+    expect(end, findsOneWidget);
+    // 标签在日期框上方(照原型:小标在上、值框在下)。
+    expect(t.getBottomLeft(start).dy,
+        lessThanOrEqualTo(t.getTopLeft(_key('txn-range-start')).dy));
+    expect(t.getBottomLeft(end).dy,
+        lessThanOrEqualTo(t.getTopLeft(_key('txn-range-end')).dy));
+
+    // 标签挂在日期框自己身上:读屏念的是「开始, 2026-12-01, 按钮」。
+    final startData =
+        t.getSemantics(_key('txn-range-start')).getSemanticsData();
+    expect(startData.label, '开始');
+    expect(startData.value, '2026-12-01');
+    expect(startData.hasFlag(SemanticsFlag.isButton), isTrue);
+    expect(startData.hasAction(SemanticsAction.tap), isTrue);
+    final endData =
+        t.getSemantics(_key('txn-range-end')).getSemanticsData();
+    expect(endData.label, '结束');
+    expect(endData.value, '2026-12-31');
+    semantics.dispose();
   });
 
   testWidgets('范围是某年某月时:年切换停在那一年,该月描边', (t) async {
