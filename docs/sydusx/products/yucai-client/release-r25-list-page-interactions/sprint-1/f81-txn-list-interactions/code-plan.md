@@ -37,7 +37,7 @@ spec 没有明写、但用户会先撞到的输入和情形,每条在归属任�
 
 ## Task 1 — 领域:日历日、类型判断、时间范围
 
-- [ ] 提交:`feat(transaction): F81(1/12) 领域 — 日历日、按账户类型判断类型、时间范围`
+- [x] 提交:`feat(transaction): F81(1/12) 领域 — 日历日、按账户类型判断类型、时间范围`
 
 **Files**:Create `lib/transaction/domain/txn_calendar.dart`;Create `lib/transaction/domain/txn_flavour.dart`;Create `lib/transaction/domain/txn_range.dart`;Modify `lib/transaction/presentation/widgets/txn_view_calc.dart`(`txnIsTransfer` L19-26、`txnFlavourOf` L30-38)。Test:`test/transaction/domain/txn_calendar_test.dart`(Create)、`test/transaction/domain/txn_flavour_test.dart`(Create)、`test/transaction/domain/txn_range_test.dart`(Create);`test/transaction/presentation/widgets/txn_view_calc_test.dart` 不改,必须照旧全绿。
 
@@ -158,7 +158,7 @@ test('按值比较相等', () {
 
 ## Task 2 — 本机查询:类型分段、日历日区间、合计
 
-- [ ] 提交:`feat(transaction): F81(2/12) 数据 — 本机查询的类型分段、日历日区间与合计`
+- [x] 提交:`feat(transaction): F81(2/12) 数据 — 本机查询的类型分段、日历日区间与合计`
 
 **Files**:Modify `lib/transaction/domain/value_objects.dart`(`ListTransactionsParams` L95-155;新增两个合计类);Modify `lib/transaction/domain/repositories/transaction_repository.dart`(`ListTransactionsResult` L18-30);Modify `lib/transaction/data/transaction_local_ds.dart`(`list` L178-275;新增 `isPending`)。Test:Create `test/transaction/data/transaction_local_ds_flavour_test.dart`、`test/transaction/data/transaction_local_ds_range_test.dart`、`test/transaction/data/transaction_local_ds_totals_test.dart`;Modify `test/transaction/data/transaction_local_ds_list_query_test.dart`、`transaction_local_ds_tag_filter_test.dart`、`transaction_local_ds_test.dart` 里受类型分段影响的断言(夹具照这些文件现有的 `seedAccount` / `seedTxn`)。
 
@@ -256,7 +256,7 @@ test('NFR-3:一万笔交易,改排序、选月份、输入搜索词都在 1 秒�
 
 ## Task 3 — 仓库:读本机,新增 `listFromServer`
 
-- [ ] 提交:`feat(transaction): F81(3/12) 数据 — 列表与单笔读取走本机,新增 listFromServer`
+- [x] 提交:`feat(transaction): F81(3/12) 数据 — 列表与单笔读取走本机,新增 listFromServer`
 
 **Files**:Modify `lib/transaction/domain/repositories/transaction_repository.dart`(`list` 之后加一个方法);Modify `lib/transaction/data/transaction_repository_impl.dart`(`list` L62-64、`getById` L67-68;新增 `listFromServer`;`_useLocalDs` L32-35 只剩写路由用);Modify `lib/binding/data/bound_mirror.dart`(L124)、`lib/binding/presentation/bloc/binding_bloc.dart`(L71-72)。Test:Modify `test/transaction/data/transaction_repository_impl_test.dart`(`list`、`getById` 两组)、`test/transaction/data/dual_source_routing_test.dart`;把绑定模块测试里替身 `list` 的桩改成 `listFromServer`——`test/binding/data/bound_mirror_pending_test.dart`、`test/binding/presentation/bloc/binding_bloc_test.dart`、`test/e2e/r6_acceptance_test.dart`、`test/binding/offline_sync_pipeline_test.dart`、`integration_test/link_bind_merge_e2e_test.dart`(逐个 grep 确认,没有桩的不动)。
 
@@ -297,7 +297,7 @@ test('listFromServer:远端不可用 → NetworkFailure', () async { /* 原有�
 
 ## Task 4 — 镜像:重建保留标签关联
 
-- [ ] 提交:`fix(binding): F81(4/12) 镜像 — 重建保留标签关联`
+- [x] 提交:`fix(binding): F81(4/12) 镜像 — 重建保留标签关联`
 
 **Files**:Modify `lib/core/localdb/daos/tag_dao.dart`;Modify `lib/core/localdb/daos/transaction_dao.dart`;Modify `lib/binding/data/bound_mirror.dart`(`_refreshTransactions` L128-145、`_refreshTags` L299-312;新增私有方法 `_restoreTagLinks`)。Test:Create `test/binding/data/bound_mirror_tag_links_test.dart`(内存库,仓库用替身登记进 getIt,挂法照 `bound_mirror_pending_test.dart`)。
 
@@ -334,7 +334,7 @@ test('写回忽略冲突:关联已经在时不报错', () async { /* */ });
 
 ## Task 5 — 镜像:应用一次远端写的结果;间接写之后刷新交易
 
-- [ ] 提交:`feat(binding): F81(5/12) 镜像 — 应用一次远端写的结果、间接写之后刷新交易`
+- [x] 提交:`feat(binding): F81(5/12) 镜像 — 应用一次远端写的结果、间接写之后刷新交易`
 
 **Files**:Modify `lib/binding/data/bound_mirror.dart`(`_inFlight` L59、`refreshModule` L68-96;新增两个公开方法与私有的 `_waitWhileRebuilding`);Modify `lib/core/localdb/daos/transaction_dao.dart`(新增 `upsertTransaction`)。Test:Create `test/binding/data/bound_mirror_remote_write_test.dart`。
 
@@ -376,7 +376,7 @@ test('回填只动目标行:库里其余交易的头行与分录逐位不变', (
 
 ## Task 6 — 写路由:待上传的改删走本机;远端写后回填;三个模块的间接写
 
-- [ ] 提交:`feat(transaction): F81(6/12) 数据 — 待上传的改删走本机,远端写后回填镜像`
+- [x] 提交:`feat(transaction): F81(6/12) 数据 — 待上传的改删走本机,远端写后回填镜像`
 
 **Files**:Modify `lib/transaction/data/transaction_repository_impl.dart`(`update` L71-74、`delete` L77-79、`_routedWrite` L135-153、`_mirrored` L118-125);Modify `lib/debt/data/debt_repository_impl.dart`(`_mirrored` L369-376)、`lib/holding/data/holding_repository_impl.dart`(L315-322)、`lib/template/data/template_repository_impl.dart`(L187-194)。Test:Modify `test/transaction/data/offline_write_routing_test.dart`;Create `test/transaction/data/remote_write_backfill_test.dart`、`test/binding/data/indirect_write_refresh_test.dart`。
 
@@ -409,7 +409,7 @@ for (final m in ['debt', 'holding', 'template']) {
 
 ## Task 7 — 范围钮与锚定浮层
 
-- [ ] 提交:`feat(design_kit): F81(7/12) 通用 — 锚定浮层;交易记录页的范围钮`
+- [x] 提交:`feat(design_kit): F81(7/12) 通用 — 锚定浮层;交易记录页的范围钮`
 
 **Files**:Create `packages/design_kit/lib/src/anchored_panel.dart`;Modify `packages/design_kit/lib/src/anchored_menu.dart`、`packages/design_kit/lib/design_kit.dart`;Create `lib/transaction/presentation/widgets/txn_range_button.dart`。Test:Create `packages/design_kit/test/anchored_panel_test.dart`;`packages/design_kit/test/anchored_menu_test.dart` 与 `test/core/widgets/menu_shell_overlay_test.dart`(两张金图)不改,必须照旧全绿;Create `test/transaction/presentation/widgets/txn_range_button_test.dart`。
 
@@ -462,7 +462,7 @@ testWidgets('范围是某年某月时:年切换停在那一年,该月描边', (t
 
 ## Task 8 — 状态层与筛选迁移(含手机页头与筛选抽屉)
 
-- [ ] 提交:`feat(transaction): F81(8/12) 表现 — 筛选状态换时间范围,状态层带总数与合计`
+- [x] 提交:`feat(transaction): F81(8/12) 表现 — 筛选状态换时间范围,状态层带总数与合计`
 
 **Files**:Modify `lib/transaction/presentation/widgets/filter_bar.dart`(`TxnFilterState` L13-87、`TxnTagPicker` L375-376、`TxnFilterBar` L399-549);Modify `lib/transaction/presentation/bloc/transaction_bloc.dart`(`_onLoad` L62-93、`_onLoadMore` L204-240、`_onGoToPageRequested` L252-309、`_params` L319-344、`_flavourOf` L360-370、`summaryScope` L135-145);Modify `lib/transaction/presentation/bloc/transaction_state.dart`(`TransactionsLoaded` L44-74、`TransactionsLoadingMore` L78-103);Modify `lib/transaction/presentation/pages/transactions_page.dart`(`_requestSummary` 及它的调用 L97、L130-137、L141-146、L163-172;`_monthOptions` L627-638;`_currentMonthLabel` L641-651;`_showMobileFilterSheet` L566-591;`MobileFilterSheet` L1896-2116;`MobileHeader` L2161-2350);Modify `lib/app/router.dart`(L302 的缺省筛选);`integration_test/ui_list_filter_test.dart`(L171-216 的月份下拉步骤)。Test:Modify `test/transaction/presentation/bloc/transaction_bloc_test.dart`、`transaction_bloc_list_query_test.dart`、`transaction_bloc_tag_filter_test.dart`、`transaction_bloc_infinite_scroll_test.dart`、`test/transaction/presentation/widgets/list_query_widgets_test.dart`、`tag_filter_widgets_test.dart`、`test/transaction/presentation/pages/transactions_page_test.dart`、`transactions_page_f49_filter_test.dart`;Create `test/transaction/presentation/bloc/transaction_bloc_range_test.dart`。
 
@@ -513,7 +513,7 @@ testWidgets('手机筛选抽屉:三段范围,应用后上报(FR-23)', (t) async 
 
 ## Task 9 — 列表与桌面页头:按月分段、合计、空状态、页面名称
 
-- [ ] 提交:`feat(transaction): F81(9/12) 表现 — 按月分段、页头与汇总卡、空状态、页面名称`
+- [x] 提交:`feat(transaction): F81(9/12) 表现 — 按月分段、页头与汇总卡、空状态、页面名称`
 
 **Files**:Modify `lib/transaction/presentation/pages/transactions_page.dart`(`_Header` L715-756、汇总卡调用 L541-546、`_ContentState.build` L341-429、`_groupByMonth` L660-682、`_MonthRow` L911-965、`_DayRow` L1070-1096、`_DayHeader` L1757-1781、`_ListFooter` L1002-1033、`_EmptyListHint` L1786-1813、`_MobileAppBar` L2119-2149);Modify `lib/transaction/presentation/widgets/summary_card.dart`;Modify `lib/app/widgets/app_shell.dart`(L69);Modify `integration_test/ui_record_form_test.dart`(L84)、`integration_test/ui_list_unify_test.dart`(L474)——两处地标断言改成「交易记录」。Test:Modify `test/transaction/presentation/pages/transactions_page_test.dart`、`test/app/widgets/app_shell_breadcrumb_test.dart`(L638-642、L688-695);Create `test/transaction/presentation/pages/transactions_page_grouping_test.dart`。
 
@@ -553,7 +553,7 @@ testWidgets('从账户详情页进入交易记录页:面包屑是「财务 › �
 
 ## Task 10 — 入口意图与文案
 
-- [ ] 提交:`feat(app): F81(10/12) 表现 — 入口意图与文案`
+- [x] 提交:`feat(app): F81(10/12) 表现 — 入口意图与文案`
 
 **Files**:Create `lib/transaction/presentation/txn_entry_intent.dart`;Modify `lib/app/router.dart`(L288-321)、`lib/transaction/presentation/pages/transactions_page.dart`(`TransactionsPage` L48-76 加参数;`_TransactionsViewState` L88-232 加 `didUpdateWidget`)、`lib/auth/presentation/pages/home_page.dart`(L1276-1278)、`lib/account/presentation/pages/account_detail_page.dart`(L1807-1818)、`lib/tag/presentation/pages/tag_page.dart`(L173-186)。Test:Modify `test/app/router_test.dart`(L1059-1087)、`test/app/widgets/app_shell_breadcrumb_test.dart`、`test/auth/presentation/pages/home_page_test.dart`、`test/account/presentation/pages/account_detail_page_test.dart`、`test/tag/presentation/pages/tag_page_test.dart`;Create `test/app/txn_entry_intent_test.dart`。
 
@@ -598,7 +598,7 @@ testWidgets('标签页入口:该标签加全部时间(FR-15);绑定在线时也�
 
 ## Task 11 — 行上的右键:选区菜单与「复制交易」
 
-- [ ] 提交:`feat(transaction): F81(11/12) 表现 — 行右键的选区菜单与复制交易`
+- [x] 提交:`feat(transaction): F81(11/12) 表现 — 行右键的选区菜单与复制交易`
 
 **Files**:Modify `packages/design_kit/lib/src/context_menu_region.dart`(L24-96);Create `lib/transaction/presentation/widgets/txn_selection_menu.dart`;Modify `lib/transaction/presentation/pages/transactions_page.dart`(`_TxTableRow.build` L1172-1190)。Test:Modify `test/core/widgets/context_menu_region_test.dart`;Create `test/transaction/presentation/pages/transactions_page_row_menu_test.dart`。
 
@@ -639,7 +639,7 @@ testWidgets('「复制交易」:带着这一笔打开新建表单(FR-19)', (t) a
 
 ## Task 12 — 质量门与验收核对
 
-- [ ] 提交:`test(client): F81(12/12) 质量门与验收核对`(只在端到端需要改动时才有提交)
+- [x] 提交:`test(client): F81(12/12) 质量门与验收核对`(只在端到端需要改动时才有提交)
 
 **Files**:Modify `integration_test/` 下因本票改动而失真的步骤(已在任务 8、9 改过的两处地标与月份下拉,这里只跑)。不动生产代码;发现问题回到对应的任务修。
 
