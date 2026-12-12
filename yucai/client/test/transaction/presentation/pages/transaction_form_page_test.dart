@@ -1026,6 +1026,31 @@ void main() {
       verifyNever(() => txnRepo.update(any()));
     });
 
+    // F81 FR-19(整功能评审 G1-Sp-5):复制出来的表单里金额、描述、账户、
+    // 分类与原交易相同——提交时逐项与源交易比。
+    testWidgets('复制:不改直接保存,金额、描述、账户、分类与原交易相同(F81 FR-19)',
+        (tester) async {
+      await pumpExisting(tester, isCopy: true);
+      expect(find.text('往年的午饭'), findsOneWidget, reason: '描述预填');
+      when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
+          dartz.Right(Transaction(
+              id: 'copy-1',
+              transactionDate: DateTime.now(),
+              entries: const [])));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final p = verify(() => txnRepo.recordExpense(captureAny()))
+          .captured
+          .single as RecordExpenseParams;
+      expect(p.amountCents, 3500, reason: '金额与原交易相同');
+      expect(p.description, '往年的午饭', reason: '描述与原交易相同');
+      expect(p.assetAccountId, 'cash', reason: '账户与原交易相同');
+      expect(p.expenseAccountId, 'food', reason: '分类与原交易相同');
+    });
+
     // F81 FR-19「取消」:复制模式下不保存就关闭,交易的数量不变(复制走新建,
     // 关掉表单不应留下任何写入)。
     testWidgets('复制:不保存就关闭,不产生新交易(F81 FR-19)', (tester) async {

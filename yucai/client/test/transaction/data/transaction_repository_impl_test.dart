@@ -218,6 +218,37 @@ void main() {
       });
     }
 
+    // F81 FR-1(整功能评审 G1-Sp-9):搜索词与排序要原样交给本机查询,三种
+    // 模式走的是同一条路由。夹具三笔:两笔带「筛」,金额序与日期序相反;
+    // 第三笔不带「筛」。
+    test('搜索词与排序原样交给本机查询:三种模式下结果相同', () async {
+      await seedAccounts();
+      Future<void> record(String desc, DateTime day, int cents) =>
+          local.recordExpense(RecordExpenseParams(
+            transactionDate: day,
+            description: desc,
+            expenseAccountId: 'acc-expense',
+            assetAccountId: 'acc-cash',
+            amountCents: cents,
+          ));
+      await record('筛甲', DateTime(2026, 6, 20), 1000); // 日期晚、金额小
+      await record('筛乙', DateTime(2026, 6, 10), 9000); // 日期早、金额大
+      await record('别的', DateTime(2026, 6, 15), 5000);
+      const params = ListTransactionsParams(
+        searchText: '筛',
+        sortKey: TxnSortKey.amount,
+        sortDir: TxnSortDir.desc,
+      );
+
+      for (final (label, isGuest, online) in routes) {
+        driveRoute(isGuest: isGuest, online: online);
+        final page = (await repo.list(params)).toIterable().single;
+        expect(page.transactions.map((t) => t.description), ['筛乙', '筛甲'],
+            reason: '$label:只剩带「筛」的两笔,按金额降序');
+      }
+      verifyZeroInteractions(remote);
+    });
+
     test('待上传的行也在本机查询结果里(FR-1)', () async {
       await seedAccounts();
       driveRoute(isGuest: false, online: true);
