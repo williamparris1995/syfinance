@@ -123,6 +123,9 @@ GoRouter buildRouter(
   // F22 ADR-4:首关对话框 context 源 —— 每次构建换新 key(见全局声明注),
   // 并同步全局变量供 contextResolver 读取。
   rootNavigatorKey = GlobalKey<NavigatorState>();
+  // F81 FR-12:交易记录页离开时的筛选——页面被「分类管理」换掉、再从侧栏
+  // 回来是新建的,首查按它发(见 TxnListMemory)。
+  final txnListMemory = TxnListMemory();
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     observers: [routeObserver],
@@ -291,7 +294,9 @@ GoRouter buildRouter(
                 // 账户详情页「查看本账户本月交易」(该账户加本月)、标签页的
                 // 标签卡(该标签加全部时间,照旧 push,照 /holdings/trade Map
                 // extra 先例)。没有 extra(侧栏、命令面板、详情页删除后回
-                // 列表)= 没有意图:首查用本页缺省,范围是本月(F81 FR-11)。
+                // 列表)= 没有意图:页面已挂载时不动;新建时首查取离开时的
+                // 筛选(FR-12,见 txnListMemory),本次运行还没打开过交易记录页
+                // 才是本页缺省、范围是本月(F81 FR-11)。
                 //
                 // 页面已经挂载时(分支常驻)带着新的入口意图再 go 到这里(路由
                 // 参数变了):构建函数重跑,但下面的 bloc 不会被重建(只创建
@@ -299,8 +304,11 @@ GoRouter buildRouter(
                 // 决定要不要重新加载;路由参数没变时页面根本不会被重建。
                 builder: (context, state) {
                   final entryIntent = txnEntryIntentOf(state.extra);
-                  final initialFilter =
-                      entryIntent?.filter ?? TxnFilterState.listPageDefault;
+                  // F81 FR-12:没有入口意图(侧栏、命令面板)时取离开时的
+                  // 筛选;本次运行还没打开过交易记录页是本页缺省(FR-11)。
+                  final initialFilter = entryIntent?.filter ??
+                      txnListMemory.lastFilter ??
+                      TxnFilterState.listPageDefault;
                   return BlocProvider<TransactionBloc>(
                     create: (_) {
                       final b =
@@ -311,9 +319,25 @@ GoRouter buildRouter(
                           pageSize: TransactionsPage.listPageSize));
                       return b;
                     },
-                    child: TransactionsPage(
-                      initialFilter: initialFilter,
-                      entryIntent: entryIntent,
+                    // F81 FR-12:列表带筛选的每一个状态都记下当时的筛选——
+                    // 页面被「分类管理」换掉、再从侧栏回来是新建的,首查按
+                    // 它发(见 TxnListMemory)。
+                    child: BlocListener<TransactionBloc, TransactionState>(
+                      listener: (_, next) {
+                        final filter = switch (next) {
+                          TransactionsLoaded(:final filter) ||
+                          TransactionsLoading(:final filter) ||
+                          TransactionsLoadingMore(:final filter) ||
+                          TransactionsError(:final filter) =>
+                            filter,
+                          _ => null,
+                        };
+                        if (filter != null) txnListMemory.lastFilter = filter;
+                      },
+                      child: TransactionsPage(
+                        initialFilter: initialFilter,
+                        entryIntent: entryIntent,
+                      ),
                     ),
                   );
                 },

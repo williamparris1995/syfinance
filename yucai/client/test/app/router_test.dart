@@ -1210,6 +1210,64 @@ void main() {
         isTrue);
   });
 
+  // F81 FR-12(整功能评审 C-Sp-1):「分类管理」和交易记录页在同一个分支里是
+  // 并列的两条路由。从侧栏去「分类管理」会把交易记录页从分支的导航栈上
+  // 换掉(页面销毁),再从侧栏点「交易记录」是一个新页面——离开时的范围和
+  // 筛选要还在(规格:SHALL 显示上一次离开时的范围和筛选)。
+  testWidgets('经「分类管理」回交易记录:页面销毁重建,仍显示离开时的范围和筛选(FR-12)',
+      (t) async {
+    // /categories 路由从 getIt 取四个用例(分类页自己的用例是直接注入替身)。
+    final accountRepo = getIt<AccountRepository>();
+    getIt.registerFactory<ListAccountsUseCase>(
+        () => ListAccountsUseCase(accountRepo));
+    getIt.registerFactory<CreateAccountUseCase>(
+        () => CreateAccountUseCase(accountRepo));
+    getIt.registerFactory<DeleteAccountUseCase>(
+        () => DeleteAccountUseCase(accountRepo));
+    getIt.registerFactory<UpdateAccountUseCase>(
+        () => UpdateAccountUseCase(accountRepo));
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/transactions');
+    await pumpShell(t, router, authBloc);
+
+    // 离开之前:范围改成全部时间,账户选现金。
+    await switchToAllTime(t);
+    await _openDropdownAndPick(t, '全部账户', '现金');
+    await settleShell(t);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget);
+    expect(calls.last.accountId, 'a1');
+    final before = calls.length;
+
+    // 侧栏 →「分类管理」:交易记录页被换掉(页面切换的过渡走完才算——
+    // 过渡期间旧页面还在台上)。
+    await t.tap(sidebarItem('分类管理'));
+    await settleShell(t);
+    await t.pump(const Duration(milliseconds: 500));
+    await t.pump();
+    expect(find.byType(TransactionsPage), findsNothing,
+        reason: '同分支的两条路由互相替换,交易记录页被销毁');
+
+    // 侧栏 →「交易记录」:新页面。
+    await t.tap(sidebarItem('交易记录'));
+    await settleShell(t);
+
+    expect(find.byType(TransactionsPage), findsOneWidget);
+    expect(find.text('全部时间 · 共 0 笔'), findsOneWidget,
+        reason: '离开时的范围还在');
+    expect(find.text('本月 · 共 0 笔'), findsNothing);
+    expect(find.text('现金'), findsOneWidget, reason: '离开时选的账户还在');
+    // 新页面只发一次首查,查的就是离开时的筛选。
+    final after = calls
+        .skip(before)
+        .where((c) => c.pageSize == TransactionsPage.listPageSize);
+    expect(after, hasLength(1));
+    expect(after.single.dateFrom, isNull);
+    expect(after.single.dateTo, isNull);
+    expect(after.single.accountId, 'a1');
+  });
+
   testWidgets('首页入口:文案「查看本月交易」;之前改过范围,点进去是本月(FR-13)',
       (t) async {
     final calls = recordListCalls();
