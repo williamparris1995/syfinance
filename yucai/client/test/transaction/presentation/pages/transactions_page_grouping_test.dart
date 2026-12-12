@@ -447,6 +447,40 @@ void main() {
       expect(find.text('净额 ÷ 有收支的天数(5 天)'), findsOneWidget);
     });
 
+    testWidgets('选了往月:四张卡的数取那个月的合计,标题不写「本月」(FR-9)', (t) async {
+      // 替身只对「2025 年 10 月」这个区间给出收支;区间不对就是 0。
+      await pumpList(
+        t,
+        size: _desktop,
+        filter: const TxnFilterState(range: TxnRange.month(2025, 10)),
+        answer: (p) => ListTransactionsResult(
+          transactions: _day('o', DateTime(2025, 10, 6), 1),
+          nextPageToken: '',
+          totalCount: 1,
+          totals: p.dateFrom == DateTime(2025, 10, 1) &&
+                  p.dateTo == DateTime(2025, 10, 31)
+              ? const TxnTotals(
+                  incomeCents: 500000,
+                  expenseCents: 80000,
+                  activeDays: 1,
+                  dailyAvgCents: 420000)
+              : const TxnTotals(),
+        ),
+      );
+
+      expect(find.text('2025 年 10 月 · 共 1 笔'), findsOneWidget,
+          reason: '范围写在页头');
+      expect(find.text('¥5,000.00'), findsOneWidget, reason: '收入是 2025 年 10 月的');
+      expect(find.text('¥800.00'), findsOneWidget, reason: '支出是 2025 年 10 月的');
+      expect(find.text('¥4,200.00'), findsNWidgets(2),
+          reason: '净额与日均都是 4,200.00(那个月只有一天有收支)');
+      expect(
+          find.descendant(
+              of: find.byType(SummaryCard), matching: find.textContaining('本月')),
+          findsNothing,
+          reason: '选了往月,标题不写「本月」');
+    });
+
     testWidgets('没有符合条件的交易:四张都是 0.00,小字写「0 天」', (t) async {
       await pumpList(
         t,

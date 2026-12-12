@@ -104,6 +104,30 @@ void main() {
           {'十一月二十日 二十三点半'});
     });
 
+    test('起止是同一天:只显示这一天的交易(FR-16)', () async {
+      await seedTxn(ds, DateTime.utc(2026, 11, 10, 23, 30), '十一十日 廿三点半', [
+        (food, 100, 0),
+        (cash, 0, 100),
+      ]);
+      await seedTxn(ds, DateTime.utc(2026, 11, 11), '十一十一日 零点', [
+        (food, 200, 0),
+        (cash, 0, 200),
+      ]);
+      await seedTxn(ds, DateTime.utc(2026, 11, 11, 23, 59), '十一十一日 廿三点五十九分', [
+        (food, 300, 0),
+        (cash, 0, 300),
+      ]);
+      await seedTxn(ds, DateTime.utc(2026, 11, 12), '十一十二日', [
+        (food, 400, 0),
+        (cash, 0, 400),
+      ]);
+
+      expect(await descriptions(DateTime(2026, 11, 11), DateTime(2026, 11, 11)), {
+        '十一十一日 零点',
+        '十一十一日 廿三点五十九分',
+      });
+    });
+
     test('结束日是今天、起始日是今天凌晨,当天的交易都算在内', () async {
       final today = DateTime(DateTime.now().year, DateTime.now().month,
           DateTime.now().day);

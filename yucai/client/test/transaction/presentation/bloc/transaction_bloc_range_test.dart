@@ -217,6 +217,42 @@ void main() {
   );
 
   blocTest<TransactionBloc, TransactionState>(
+    '分批加载:120 笔,首页 50 行,追加两次后 120 行,总数与合计不变(FR-18)',
+    build: () => TransactionBloc(txnRepo),
+    setUp: () {
+      when(() => txnRepo.list(any())).thenAnswer((invocation) async {
+        final p =
+            invocation.positionalArguments.single as ListTransactionsParams;
+        return switch (p.pageToken ?? '') {
+          '' => _page([for (var i = 0; i < 50; i++) _txn('a$i')], nextToken: 'c1'),
+          'c1' => _page([for (var i = 0; i < 50; i++) _txn('b$i')], nextToken: 'c2'),
+          _ => _page([for (var i = 0; i < 20; i++) _txn('c$i')]),
+        };
+      });
+    },
+    act: (b) async {
+      b.add(const LoadTransactionsRequested(pageSize: 50));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      b.add(const LoadMoreTransactionsRequested(pageSize: 50));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      b.add(const LoadMoreTransactionsRequested(pageSize: 50));
+    },
+    wait: const Duration(milliseconds: 300),
+    verify: (b) {
+      final calls = verify(() => txnRepo.list(captureAny())).captured
+          .cast<ListTransactionsParams>();
+      expect(calls.map((c) => c.pageToken ?? ''), ['', 'c1', 'c2'],
+          reason: '每次加载 50 条,按上一批的游标接着取');
+      expect(calls.every((c) => c.pageSize == 50), isTrue);
+      final s = b.state as TransactionsLoaded;
+      expect(s.transactions.length, 120, reason: '50 + 50 + 20');
+      expect(s.hasMore, isFalse, reason: '全部加载完(页脚写「已全部加载」)');
+      expect(s.totalCount, 120);
+      expect(s.totals, _totals);
+    },
+  );
+
+  blocTest<TransactionBloc, TransactionState>(
     '翻页不带 withTotals,totalCount 与 totals 原样携带(FR-18)',
     build: () => TransactionBloc(txnRepo),
     act: (b) async {
