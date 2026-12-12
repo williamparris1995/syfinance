@@ -100,6 +100,9 @@ String _two(int n) => n.toString().padLeft(2, '0');
 /// 日期框里的写法:`YYYY-MM-DD`。
 String _ymd(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 
+/// 快捷项胶囊的圆角:两端全圆。
+const _pillRadius = BorderRadius.all(Radius.circular(999));
+
 /// 范围钮面板里的三段:快捷范围、选择月份、自定义起止。
 ///
 /// 年份停在当前范围那一年(当前范围不是某年某月时停在「现在」那一年);
@@ -228,27 +231,29 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
     );
   }
 
-  /// 当前项:强调色淡底、强调色文字(accentDeep 在深浅两套主题下都压得住淡底)。
+  /// 胶囊照原型:描边、次要底色、灰字;当前项强调色淡底、强调色描边、强调色
+  /// 文字(accentDeep 在深浅两套主题下都压得住淡底)。
   Widget _presetPill(TxnRangePreset p, DateTime now) {
     final t = context.yucai;
     final range = TxnRange.preset(p);
     final selected = range == widget.value;
     return InkWell(
       key: ValueKey('txn-range-preset-${p.name}'),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: _pillRadius,
       onTap: () => widget.onChanged(range),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
         decoration: BoxDecoration(
-          color: selected ? t.accentSoft : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          color: selected ? t.accentSoft : t.surfaceAlt,
+          border: Border.all(color: selected ? t.accent : t.border),
+          borderRadius: _pillRadius,
         ),
         child: Text(
           range.label(now),
           style: TextStyle(
             fontSize: 13,
-            color: selected ? t.accentDeep : t.fg,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            color: selected ? t.accentDeep : t.muted,
+            fontWeight: FontWeight.w600,
           ),
         ),
       ),
@@ -349,14 +354,21 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
       ),
       const SizedBox(width: 8),
       // 两个日期都有才能点;起止选反时 TxnRange.custom 自己对调。
-      TextButton(
+      // 主按钮照原型:与日期框同高,不吃主题给主按钮的大内边距;密度写死,
+      // 桌面与手机上一样高。字号从主题的 labelLarge 起(带着正文的字体族;
+      // FilledButton 主题里的 textStyle 不带字体族)。
+      FilledButton(
         key: const ValueKey('txn-range-apply'),
         onPressed: canApply
             ? () => widget.onChanged(TxnRange.custom(_draft.from!, _draft.to!))
             : null,
-        style: TextButton.styleFrom(
+        style: FilledButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           minimumSize: const Size(0, 34),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.standard,
+          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+              fontSize: 13, fontWeight: FontWeight.w600),
         ),
         child: const Text('应用'),
       ),

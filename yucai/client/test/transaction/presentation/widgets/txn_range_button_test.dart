@@ -62,12 +62,15 @@ BorderSide _monthBorder(WidgetTester t, int month) {
   return (decoration.border as Border).top;
 }
 
-/// 某一枚快捷项胶囊的底色。
-Color? _pillColor(WidgetTester t, String name) => (t
-        .widget<Container>(
-            find.descendant(of: _key(name), matching: find.byType(Container)))
-        .decoration as BoxDecoration)
-    .color;
+/// 某一枚快捷项胶囊的整个装饰。
+BoxDecoration _pillDecoration(WidgetTester t, String name) => t
+    .widget<Container>(
+        find.descendant(of: _key(name), matching: find.byType(Container)))
+    .decoration as BoxDecoration;
+
+/// 某一枚快捷项胶囊的描边色。
+Color _pillBorder(WidgetTester t, String name) =>
+    (_pillDecoration(t, name).border as Border).top.color;
 
 void main() {
   setUp(() {
@@ -98,16 +101,32 @@ void main() {
     }
   });
 
-  testWidgets('当前快捷项是强调色淡底,其余透明', (t) async {
+  testWidgets('快捷项是描边胶囊;当前项强调色淡底加强调色描边(样式照原型)', (t) async {
     await _pump(t, const TxnRange.preset(TxnRangePreset.thisMonth), (_) {});
     await _open(t);
 
-    expect(_pillColor(t, 'txn-range-preset-thisMonth'),
-        YucaiTheme.light().accentSoft);
+    final theme = YucaiTheme.light();
+    final current = _pillDecoration(t, 'txn-range-preset-thisMonth');
+    expect(current.color, theme.accentSoft);
+    expect(_pillBorder(t, 'txn-range-preset-thisMonth'), theme.accent);
+    expect(current.borderRadius, BorderRadius.circular(999));
     for (final name in ['lastMonth', 'last3Months', 'thisYear', 'allTime']) {
-      expect(_pillColor(t, 'txn-range-preset-$name'), Colors.transparent,
+      final key = 'txn-range-preset-$name';
+      // 没选中的也是一枚看得出边界的胶囊,不是一行纯文字。
+      expect(_pillDecoration(t, key).color, theme.surfaceAlt, reason: name);
+      expect(_pillBorder(t, key), theme.border, reason: name);
+      expect(_pillDecoration(t, key).borderRadius, BorderRadius.circular(999),
           reason: name);
     }
+  });
+
+  testWidgets('「应用」是与日期框同高的主按钮(样式照原型)', (t) async {
+    await _pump(t, TxnRange.allTime, (_) {});
+    await _open(t);
+
+    expect(t.widget(_key('txn-range-apply')), isA<FilledButton>());
+    expect(t.getSize(_key('txn-range-apply')).height,
+        t.getSize(_key('txn-range-start')).height);
   });
 
   testWidgets('点快捷项:上报并收起', (t) async {

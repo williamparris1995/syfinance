@@ -799,6 +799,8 @@ void main() {
     // 展开后:日均(行名不再带「支出」)
     expect(find.text('日均'), findsOneWidget);
     expect(find.text('¥611.67'), findsOneWidget);
+    // 展开区里的算法小字(design L10):与桌面日均卡下面那行同一个写法。
+    expect(find.text('净额 ÷ 有收支的天数(30 天)'), findsOneWidget);
   });
 
   // ─────────── Task 4: _Content mobile 分支组装(_MobileAppBar + MobileHeader + _MobileList) ───────────
@@ -882,6 +884,17 @@ void main() {
     expect(calls.last.dateFrom, DateTime(now.year, now.month, 1),
         reason: '抽屉里的重置把范围回到本月');
     expect(find.text('本月 · 共 1 笔'), findsOneWidget);
+  });
+
+  testWidgets('手机筛选抽屉:自定义起止下面写明「两端都算在内」(design L10)',
+      (t) async {
+    await pumpPage(t, const Size(375, 900));
+    await t.tap(find.byTooltip('筛选'));
+    await t.pumpAndSettle();
+
+    await t.scrollUntilVisible(find.text('两端都算在内'), 200,
+        scrollable: _sheetScrollable);
+    expect(find.text('两端都算在内'), findsOneWidget);
   });
 
   // ─────────── Task 2 推迟的端到端 test: filterBtn tap → 筛选 sheet 弹 → 应用筛选 → 关 ───────────

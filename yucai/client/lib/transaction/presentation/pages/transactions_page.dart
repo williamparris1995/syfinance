@@ -2222,6 +2222,13 @@ class _MobileFilterSheetState extends State<MobileFilterSheet> {
                       onChanged: (r) =>
                           setState(() => _draft = _draft.copyWith(range: r)),
                     ),
+                    // 自定义起止是闭区间:两个日期框下面写明(design L10)。
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Text('两端都算在内',
+                          style: TextStyle(
+                              color: context.yucai.muted, fontSize: 11)),
+                    ),
                   ],
                 ),
               ),
@@ -2393,9 +2400,22 @@ class _MobileHeaderState extends State<MobileHeader> {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       // 行名是「日均」:它算的一直是净额的日均,不是支出的。
                       _extraRow('日均', totals?.dailyAvgCents ?? 0),
+                      // 算法小字(design L10):与桌面日均卡下面那行同一个写法。
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          dailyAvgNote(totals?.activeDays ?? 0),
+                          style: TextStyle(
+                            color: context.yucai.muted,
+                            fontSize: 11,
+                            fontFeatures: AppTypography.tabularFigures,
+                          ),
+                        ),
+                      ),
                       // 储蓄率/已对账/较上月 无数据源,本期省略(spec §3.3)
                     ],
                   ),

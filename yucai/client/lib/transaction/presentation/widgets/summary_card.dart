@@ -125,7 +125,7 @@ class SummaryCard extends StatelessWidget {
           if (kind == _SummaryKind.dailyAvg) ...[
             const SizedBox(height: 4),
             Text(
-              '净额 ÷ 有收支的天数($activeDays 天)',
+              dailyAvgNote(activeDays),
               style: TextStyle(
                 color: context.yucai.muted,
                 fontSize: 11,
@@ -165,6 +165,10 @@ String _groupThousands(int yuan) {
   }
   return buf.toString();
 }
+
+/// 日均下面那行小字:「净额 ÷ 有收支的天数(N 天)」。桌面的日均卡与手机
+/// 汇总条的展开区共用(F81 FR-10)。
+String dailyAvgNote(int activeDays) => '净额 ÷ 有收支的天数($activeDays 天)';
 
 enum _SummaryKind { income, expense, net, dailyAvg }
 
