@@ -381,6 +381,51 @@ void main() {
       expect(trigger.hasPrimaryFocus, isTrue);
     });
 
+    testWidgets('打开之前焦点在导航器之外的控件上(如侧栏的一项):鼠标点开、收起之后回到那一个',
+        (t) async {
+      final shellFocus = FocusNode(debugLabel: 'shell');
+      addTearDown(shellFocus.dispose);
+      // builder 里的东西在导航器之外(应用的侧栏就是这样挂的)。
+      await t.pumpWidget(MaterialApp(
+        builder: (context, child) => Row(children: [
+          Focus(
+            focusNode: shellFocus,
+            child: const SizedBox(width: 20, height: 20),
+          ),
+          Expanded(child: child!),
+        ]),
+        home: Scaffold(
+          body: Center(
+            child: AnchoredPanel(
+              offset: Offset.zero,
+              focusOnOpen: true,
+              panelBuilder: (context, close) => _panel(close),
+              builder: (_, toggle) => IconButton(
+                tooltip: '打开面板',
+                icon: const Icon(Icons.expand_more),
+                onPressed: toggle,
+              ),
+            ),
+          ),
+        ),
+      ));
+      await t.pumpAndSettle();
+      shellFocus.requestFocus();
+      await t.pump();
+
+      // 鼠标点触发器打开,再点面板外收起。
+      await t.tap(find.byTooltip('打开面板'));
+      await t.pumpAndSettle();
+      expect(find.byKey(_panelKey), findsOneWidget);
+      expect(shellFocus.hasPrimaryFocus, isFalse, reason: '焦点进了面板');
+      await t.tapAt(const Offset(40, 40));
+      await t.pumpAndSettle();
+
+      expect(find.byKey(_panelKey), findsNothing);
+      expect(shellFocus.hasPrimaryFocus, isTrue,
+          reason: '焦点回到打开之前的那一个,不是页面里的哪个控件');
+    });
+
     testWidgets('缺省不动焦点:打开之后焦点还在触发器上,Esc 也不收(行菜单、选区菜单照旧)',
         (t) async {
       final trigger = await _pumpPanel(t);
