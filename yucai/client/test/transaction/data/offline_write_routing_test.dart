@@ -3,15 +3,21 @@
 // - boundRemote + 其他 Failure(校验)→ 不降级,原样 Left,本地无写入;
 // - guest → 本地,零远端调用(R6 行为不变);
 // - boundOfflineLocal(断网)→ 本地,零远端调用;
-// - boundRemote 远端成功 → 远端结果直返,本地不动(在线路径不变)。
+// - boundRemote 远端成功 → 远端结果直返,并回填进本机镜像(F81 FR-2:
+//   只动这一行,不重建整表);
+// - F81(ADR-4):boundRemote 下改、删一笔待上传的交易 → 留在本机,远端零调用。
+import 'package:dartz/dartz.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get_it/get_it.dart';
 import 'package:grpc/grpc.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:drift/native.dart';
+import 'package:yucai_client/binding/data/bound_mirror.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db
     hide Transaction, TransactionEntry;
+import 'package:yucai_client/core/localdb/sync_state.dart';
 import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/transaction/data/balance_updater.dart';
 import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
@@ -22,6 +28,23 @@ import 'package:yucai_client/transaction/domain/repositories/transaction_reposit
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
 class _MockRemote extends Mock implements TransactionRemoteDataSource {}
+class _MockTxnRepo extends Mock implements TransactionRepository {}
+
+final getIt = GetIt.instance;
+
+/// 远端的样例实体(远端替身的返回值)。
+final remoteTxn = Transaction(
+  id: 'remote-t1',
+  transactionDate: DateTime(2026, 9, 3),
+  description: '远端午餐',
+  entries: const <TransactionEntry>[
+    TransactionEntry(
+        id: 're1', accountId: 'acc-food', debitCents: 5000, creditCents: 0),
+    TransactionEntry(
+        id: 're2', accountId: 'acc-cash', debitCents: 0, creditCents: 5000),
+  ],
+  version: 3,
+);
 
 void main() {
   late _MockRemote remote;
@@ -79,18 +102,25 @@ void main() {
     database = db.AppDatabase(NativeDatabase.memory());
     local = TransactionLocalDataSource(database, BalanceLocalUpdater(database));
     tracker = SessionModeTracker();
-    repo = TransactionRepositoryImpl(remote, local, tracker);
-    registerFallbackValue(RecordExpenseParams(
-      transactionDate: sampleDate,
-      expenseAccountId: '',
-      assetAccountId: '',
-      amountCents: 0,
-    ));
+    // F81:远端写成功之后仓库会把结果回填进镜像(这里用真的 BoundMirror)。
+    repo = TransactionRepositoryImpl(remote, local, tracker, BoundMirror(database));
+    // 回填之后还有一次不等待的交易模块重建:镜像从 getIt 取交易仓库,
+    // 这里登记一个替身、读服务端给失败——重建什么都不做,测试里不留
+    // 后台的数据库操作。
+    final mirrorSource = _MockTxnRepo();
+    registerFallbackValue(const ListTransactionsParams());
+    when(() => mirrorSource.listFromServer(any()))
+        .thenAnswer((_) async => const Left(NetworkFailure('no server in this test')));
+    getIt.registerSingleton<TransactionRepository>(mirrorSource);
     cash = await seedAccount('cash', 1);
     food = await seedAccount('food', 5);
+    registerFallbackValue(params());
   });
 
-  tearDown(() => database.close());
+  tearDown(() async {
+    await database.close();
+    getIt.reset();
+  });
 
   test('boundRemote + NetworkFailure → 降级落本地(数据不丢)', () async {
     tracker.isGuest = false;
@@ -140,31 +170,54 @@ void main() {
     expect(page.transactions, hasLength(1));
   });
 
-  test('boundRemote 远端成功 → 远端结果直返,本地不动(在线路径不变)',
+  test('boundRemote 远端成功 → 返回远端结果;本机镜像多了这一行(已同步)',
       () async {
     tracker.isGuest = false;
-    // 远端样例实体(mock 返回值,本地库未持有)。
-    final remoteTxn = Transaction(
-      id: 'remote-t1',
-      transactionDate: sampleDate,
-      description: '远端午餐',
-      entries: const <TransactionEntry>[
-        TransactionEntry(
-            id: 're1', accountId: 'acc-food', debitCents: 5000, creditCents: 0),
-        TransactionEntry(
-            id: 're2', accountId: 'acc-cash', debitCents: 0, creditCents: 5000),
-      ],
-      version: 3,
-    );
     when(() => remote.recordExpense(any())).thenAnswer((_) async => remoteTxn);
 
     final result = await repo.recordExpense(params());
 
     expect(result.isRight(), isTrue);
+    expect(result.toIterable().single.id, 'remote-t1');
     verify(() => remote.recordExpense(any())).called(1);
-    // 在线成功路径不落本地(R6 语义:远端权威,镜像刷新才回填 —— 测试内
-    // mirror 为 null,故本地保持空)。
+    // F81(ADR-14):远端写成功之后回填进本机镜像——只动这一行,不重建整表。
+    final head = await database.transactionDao.getTransactionById('remote-t1');
+    expect(head!.syncState, SyncState.synced);
+    expect(head.description, '远端午餐');
     final page = await local.list(const ListTransactionsParams());
-    expect(page.transactions, isEmpty);
+    expect(page.transactions.map((t) => t.id), ['remote-t1']);
+  });
+
+  test('boundRemote 编辑一笔待上传 → 走本机,行保持待上传,远端零调用', () async {
+    tracker.isGuest = false;
+    // 断网时记下的、还没上行的一笔。
+    final pending = await local.recordExpense(params(), markPending: true);
+
+    final result = await repo.update(UpdateTransactionParams(
+      id: pending.id,
+      version: pending.version,
+      description: '午餐（改）',
+      entries: pending.entries,
+    ));
+
+    expect(result.isRight(), isTrue);
+    verifyNoMoreInteractions(remote);
+    final head = await database.transactionDao.getTransactionById(pending.id);
+    expect(head!.syncState, SyncState.pending);
+    expect(head.description, '午餐（改）');
+  });
+
+  test('boundRemote 删除一笔待上传 → 本机硬删加墓碑,远端零调用', () async {
+    tracker.isGuest = false;
+    final pending = await local.recordExpense(params(), markPending: true);
+
+    final result = await repo.delete(pending.id);
+
+    expect(result.isRight(), isTrue);
+    verifyNoMoreInteractions(remote);
+    expect(await database.transactionDao.getTransactionById(pending.id), isNull);
+    final tombstones = await database.syncTombstoneDao.getAllTombstones();
+    expect(tombstones.map((t) => (t.module, t.entityId)),
+        [(SyncModule.transaction, pending.id)]);
   });
 }
