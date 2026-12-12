@@ -965,7 +965,8 @@ String _dayHeaderText(DateTime day, int count, {required bool withWeekday}) {
 /// (取不到按 0),不受分页影响。金额与汇总卡同一个格式。
 ///
 /// 样式照原型:全宽的强调色淡底色带 + 上下细边,月份加粗,不吸附;全部走
-/// context.yucai 语义令牌(收入 positive / 支出 negative)。
+/// context.yucai 语义令牌(收入 positive / 支出默认前景色,照原型登记的
+/// 令牌;整功能评审 G2-St-2、G2-Sp-3——负数色在浅色主题下只有 4.46 比 1)。
 class _MonthRow extends StatelessWidget {
   const _MonthRow({
     required this.month,
@@ -1022,7 +1023,7 @@ class _MonthRow extends StatelessWidget {
             '支出 ${formatSummaryAmount(m?.expenseCents ?? 0, currencySymbol: '')}',
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-                color: t.negative,
+                color: t.fg,
                 fontSize: 11.5,
                 fontFeatures: AppTypography.tabularFigures),
           ),
@@ -1932,8 +1933,15 @@ class _EmptyState extends StatelessWidget {
                 style: TextStyle(fontSize: 12.5, color: t.muted)),
             if (onShowAll != null) ...[
               const SizedBox(height: 10),
+              // 照原型的描边钮:默认前景色的文字、边框色的描边。应用主题
+              // 没有配 OutlinedButton,缺省文字是主题主色,浅色下压在页面
+              // 底色上只有 3.6 比 1(整功能评审 G2-St-2、G2-Sp-4)。
               OutlinedButton(
                 onPressed: onShowAll,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: t.fg,
+                  side: BorderSide(color: t.border),
+                ),
                 child: const Text('查看全部时间'),
               ),
             ],
@@ -2456,6 +2464,8 @@ class _MobileHeaderState extends State<MobileHeader> {
       margin: const EdgeInsets.symmetric(vertical: 12),
       color: context.yucai.border);
 
+  /// 展开区的一行(目前只有日均)。日均带负号:它算的是净额的日均,不是
+  /// 支出的(F81 FR-10;整功能评审 G2-Sp-2)。
   Widget _extraRow(String label, int cents) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
@@ -2463,7 +2473,7 @@ class _MobileHeaderState extends State<MobileHeader> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(label, style: TextStyle(color: context.yucai.muted, fontSize: 13)),
-          Text(_formatCents(cents),
+          Text(_formatCents(cents, signed: true),
               style: TextStyle(
                   color: context.yucai.fg,
                   fontSize: 13,

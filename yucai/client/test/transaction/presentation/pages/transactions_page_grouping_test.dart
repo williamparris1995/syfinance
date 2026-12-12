@@ -5,6 +5,7 @@
 // (带总数与合计)。断言的都是页面上逐字出现的文字与上下位置。
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -420,7 +421,55 @@ void main() {
     });
   });
 
+  // ───────── 整功能评审 G2-St-2、G2-Sp-3:月节头的取色 ─────────
+  group('月节头的取色(照原型登记的令牌)', () {
+    testWidgets('收入小计用正数色,支出小计用默认前景色', (t) async {
+      await pumpList(
+        t,
+        size: _desktop,
+        answer: (_) => ListTransactionsResult(
+          transactions: _decRows(),
+          nextPageToken: '',
+          totalCount: 8,
+          totals: _decTotals,
+        ),
+      );
+
+      final theme = YucaiTheme.light();
+      Color colorOf(String text) =>
+          t.widget<Text>(find.text(text)).style!.color!;
+      expect(colorOf('收入 8,000.00'), theme.positive);
+      expect(colorOf('支出 3,419.00'), theme.fg,
+          reason: '浅色主题下默认前景色压在淡底上约 17 比 1,负数色只有 4.46');
+    });
+  });
+
   group('汇总卡(FR-8、FR-9、FR-10)', () {
+    testWidgets('净额为负时:净额卡与日均卡都带负号——日均就是净额 ÷ 天数(FR-10)',
+        (t) async {
+      // 收入 1,000.00、支出 3,419.00:净额 −2,419.00;3 天有收支,日均 −806.33。
+      await pumpList(
+        t,
+        size: _desktop,
+        answer: (_) => const ListTransactionsResult(
+          transactions: [],
+          nextPageToken: '',
+          totals: TxnTotals(
+            incomeCents: 100000,
+            expenseCents: 341900,
+            activeDays: 3,
+            dailyAvgCents: -80633,
+          ),
+        ),
+      );
+
+      expect(find.text('-¥2,419.00'), findsOneWidget, reason: '净额');
+      expect(_inSummary('-¥806.33'), findsOneWidget,
+          reason: '日均带负号:与净额同号,小字写的就是净额 ÷ 天数');
+      expect(find.text('¥806.33'), findsNothing);
+      expect(find.text('净额 ÷ 有收支的天数(3 天)'), findsOneWidget);
+    });
+
     testWidgets('四张卡取合计;标题不带「本月」;日均下面写着算法与天数', (t) async {
       await pumpList(
         t,
@@ -522,6 +571,28 @@ void main() {
       expect(calls.last.typeFilter, TxnFlavour.expense, reason: '其余筛选不变');
       expect(calls.last.searchText, '打车');
       expect(calls.last.sortDir, TxnSortDir.asc);
+    });
+
+    // 整功能评审 G2-St-2、G2-Sp-4:按钮沿用原型的描边钮。
+    testWidgets('「查看全部时间」的文字是默认前景色、描边是边框色', (t) async {
+      await pumpList(
+        t,
+        size: _desktop,
+        filter: const TxnFilterState(range: TxnRange.month(2026, 10)),
+        answer: (_) =>
+            const ListTransactionsResult(transactions: [], nextPageToken: ''),
+      );
+
+      final theme = YucaiTheme.light();
+      final text = t.renderObject<RenderParagraph>(find.descendant(
+          of: find.text('查看全部时间'), matching: find.byType(RichText)));
+      expect(text.text.style?.color, theme.fg,
+          reason: '缺省的描边钮文字是主题主色,浅色下只有 3.6 比 1');
+      final button =
+          t.widget<OutlinedButton>(find.widgetWithText(
+              OutlinedButton, '查看全部时间'));
+      expect(button.style?.side?.resolve({})?.color, theme.border);
+      expect(button.style?.foregroundColor?.resolve({}), theme.fg);
     });
 
     testWidgets('范围已是全部时间:空状态没有「查看全部时间」', (t) async {

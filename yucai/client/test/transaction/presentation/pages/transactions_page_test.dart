@@ -803,6 +803,31 @@ void main() {
     expect(find.text('净额 ÷ 有收支的天数(30 天)'), findsOneWidget);
   });
 
+  testWidgets('MobileHeader:净额为负时,展开区的日均带负号(FR-10:日均 = 净额 ÷ 天数)',
+      (t) async {
+    await t.pumpWidget(MaterialApp(
+      home: const Scaffold(
+        body: MobileHeader(
+          filter: TxnFilterState(range: TxnRange.month(2026, 6)),
+          count: 12,
+          totals: TxnTotals(
+            incomeCents: 100000,
+            expenseCents: 341900,
+            activeDays: 3,
+            dailyAvgCents: -80633,
+          ),
+        ),
+      ),
+    ));
+    await t.tap(find.text('查看月度明细'));
+    await t.pumpAndSettle();
+
+    expect(find.text('日均'), findsOneWidget);
+    expect(find.text('-¥806.33'), findsOneWidget,
+        reason: '日均带负号:行名是「日均」,算的是净额的日均');
+    expect(find.text('¥806.33'), findsNothing);
+  });
+
   // ─────────── Task 4: _Content mobile 分支组装(_MobileAppBar + MobileHeader + _MobileList) ───────────
   //
   // mobile 分支显示 _MobileAppBar(标题) + MobileHeader(范围标签与笔数),

@@ -112,8 +112,10 @@ class SummaryCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            formatSummaryAmount(cents,
-                signed: kind == _SummaryKind.net,
+            formatSummaryAmount(
+              cents,
+              signed: kind == _SummaryKind.net ||
+                  kind == _SummaryKind.dailyAvg,
                 currencySymbol: currencySymbol),
             style: TextStyle(
               color: color,
@@ -141,7 +143,9 @@ class SummaryCard extends StatelessWidget {
 
 /// 分 → 「¥1,234.56」(货币符号 + 千分位 + 两位小数)。纯本地格式化,不引
 /// intl。汇总卡、列表的月节头与空状态共用(F81 FR-5)。[signed] 为真且
-/// [cents] 为负时保留负号;否则按绝对值(收入、支出、日均本身非负)。
+/// [cents] 为负时保留负号;否则按绝对值(收入、支出)。净额与日均带符号:
+/// 日均就是净额 ÷ 有收支的天数(F81 FR-10)。原先日均按绝对值,净额为负
+/// 时卡上的数与它下面那行小字正好相反(整功能评审 G2-Sp-2)。
 String formatSummaryAmount(int cents,
     {bool signed = false, String currencySymbol = '¥'}) {
   final sign = signed && cents < 0 ? '-' : '';
