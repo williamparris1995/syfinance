@@ -247,9 +247,11 @@ void main() {
     await pumpApp(t);
     await goPage(t, '交易记录');
 
-    // 基线(缺省范围本月,日期降序):甲(20 日)最先;同为 15 日的三笔次之;
-    // 乙(10 日)最后。按日期排序时有日表头。
-    expect(await rowsInOrder(t), _dateDescRows, reason: '默认日期降序');
+    // 基线(缺省范围本月,日期降序):甲(20 日)最先;同为 15 日的三笔次之
+    // (同一天的先后数据层不保证,见 _expectDateDesc);乙(10 日)最后。
+    // 按日期排序时有日表头。
+    final firstDefault = await rowsInOrder(t);
+    _expectDateDesc(firstDefault, reason: '默认日期降序');
     expect(await dayHeaders(t), isNotEmpty, reason: '日期排序:有日表头');
 
     // 点排序控件(显示当前态文案)弹四态菜单 → 选金额降序。
@@ -273,7 +275,9 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('日期降序').last); // 按钮同名,.last 取菜单项
     await settleReload(t);
-    expect(await rowsInOrder(t), _dateDescRows, reason: '切回默认:日期降序的次序回来');
+    // 同一份数据再查一遍,次序与一开始看到的逐行相同。
+    expect(await rowsInOrder(t), firstDefault,
+        reason: '切回默认:日期降序的次序回来');
     expect(await dayHeaders(t), isNotEmpty, reason: '切回默认:日表头回来');
   });
 
@@ -391,11 +395,20 @@ const _thisMonthRows = {
   '筛UI支出', '筛UI收入', '筛UI转账', '筛UI排序甲', '筛UI排序乙'
 };
 
-/// 日期降序(缺省):甲(20 日)最先,同为 15 日的三笔按记下的先后,乙(10 日)
-/// 最后。
-const _dateDescRows = [
-  '筛UI排序甲', '筛UI支出', '筛UI收入', '筛UI转账', '筛UI排序乙'
-];
+/// 日期降序(缺省)下的五行:甲(20 日)最先,15 日的三笔在中间,乙(10 日)
+/// 最后。规格 FR-1 只规定日期依次不增大;同一天之间数据层按随机 id
+/// 排,先后不固定,所以中间三笔只断言「都在」,不断言次序(整功能评审
+/// G1-Sp-4:原先写死一种次序,六次里错五次)。
+void _expectDateDesc(List<String> rows, {required String reason}) {
+  expect(rows, hasLength(5), reason: reason);
+  expect(rows.first, '筛UI排序甲', reason: '$reason:20 日的甲最先');
+  expect(rows.last, '筛UI排序乙', reason: '$reason:10 日的乙最后');
+  expect(
+    rows.skip(1).take(3).toSet(),
+    {'筛UI支出', '筛UI收入', '筛UI转账'},
+    reason: '$reason:15 日的三笔在中间',
+  );
+}
 
 /// 金额降序(F81 FR-6 平铺):收入 15,000 > 乙 9,000 > 支出 8,800 >
 /// 转账 3,000 > 甲 2,000。
