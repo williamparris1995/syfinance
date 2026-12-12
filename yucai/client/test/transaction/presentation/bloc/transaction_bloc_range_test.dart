@@ -51,15 +51,24 @@ const _totals = TxnTotals(
   countByDay: {'2026-12-10': 2},
 );
 
-/// 与当前筛选条件下的总数、合计一起返回的一页。
+/// 一页:总数照给,合计只在请求要了的时候给——照真实数据源的约定
+/// (`TransactionLocalDataSource.list`:没带 `withTotals` 的请求 `totals` 是
+/// null)。替身要是不照这个来,「原样携带合计」与「取响应里的合计」在
+/// 测试里就是同一个结果,把实现改成后者也不会红(整功能评审 C-Sp-2)。
 dartz.Right<Failure, ListTransactionsResult> _page(List<Transaction> txns,
-        {String nextToken = '', int totalCount = 120, TxnTotals? totals = _totals}) =>
+        {String nextToken = '', int totalCount = 120, bool withTotals = true}) =>
     dartz.Right(ListTransactionsResult(
       transactions: txns,
       nextPageToken: nextToken,
       totalCount: totalCount,
-      totals: totals,
+      totals: withTotals ? _totals : null,
     ));
+
+/// 照请求的参数回一页:要不要合计跟着请求走。
+dartz.Right<Failure, ListTransactionsResult> _pageFor(
+        ListTransactionsParams p, List<Transaction> txns,
+        {String nextToken = ''}) =>
+    _page(txns, nextToken: nextToken, withTotals: p.withTotals);
 
 /// 「某年某月的 1 日与月末」两段式判断,避开月末零点微秒差。
 void _expectMonth(ListTransactionsParams p, int year, int month) {
@@ -84,8 +93,8 @@ void main() {
     when(() => txnRepo.list(any())).thenAnswer((invocation) async {
       final p = invocation.positionalArguments.single as ListTransactionsParams;
       return (p.pageToken ?? '').isEmpty
-          ? _page([_txn('t1')], nextToken: 'c1')
-          : _page([_txn('t2')]);
+          ? _pageFor(p, [_txn('t1')], nextToken: 'c1')
+          : _pageFor(p, [_txn('t2')]);
     });
   });
 
@@ -224,9 +233,11 @@ void main() {
         final p =
             invocation.positionalArguments.single as ListTransactionsParams;
         return switch (p.pageToken ?? '') {
-          '' => _page([for (var i = 0; i < 50; i++) _txn('a$i')], nextToken: 'c1'),
-          'c1' => _page([for (var i = 0; i < 50; i++) _txn('b$i')], nextToken: 'c2'),
-          _ => _page([for (var i = 0; i < 20; i++) _txn('c$i')]),
+          '' => _pageFor(p, [for (var i = 0; i < 50; i++) _txn('a$i')],
+              nextToken: 'c1'),
+          'c1' => _pageFor(p, [for (var i = 0; i < 50; i++) _txn('b$i')],
+              nextToken: 'c2'),
+          _ => _pageFor(p, [for (var i = 0; i < 20; i++) _txn('c$i')]),
         };
       });
     },
@@ -318,7 +329,7 @@ void main() {
       when(() => txnRepo.list(any())).thenAnswer((invocation) async {
         final p = invocation.positionalArguments.single as ListTransactionsParams;
         return (p.pageToken ?? '').isEmpty
-            ? _page([_txn('t1')], nextToken: 'c1')
+            ? _pageFor(p, [_txn('t1')], nextToken: 'c1')
             : page2.future;
       });
       when(() => txnRepo.summary(any(), any(),
