@@ -18,9 +18,11 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:window_manager/window_manager.dart';
 import 'package:yucai_client/account/data/account_local_ds.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
+import 'package:yucai_client/app/app.dart';
 import 'package:yucai_client/core/demo/demo_seed.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart';
@@ -169,4 +171,19 @@ Future<void> goPage(WidgetTester t, String sidebarLabel) async {
   expect(finder.evaluate(), isNotEmpty, reason: '侧栏项「$sidebarLabel」可达');
   await t.tap(finder.first);
   await t.pumpAndSettle(const Duration(seconds: 2));
+}
+
+/// 把真壳窗口放大到 1440×1100(逻辑像素)再挂应用。
+///
+/// 窗口缺省只有 1280×720(物理像素,高 DPI 下逻辑尺寸更小),交易记录页的
+/// 页头占去大半,列表又是懒构建的 —— 首屏之下的行不会建出来,按行找、按行
+/// 数的用例在这个缺省尺寸下找不到行。按行断言的文件用这个挂法;要滚动的
+/// 用例自己拖(见 ui_list_filter_test 筛⑤)。main 里的
+/// windowManager.ensureInitialized 被测试跳过,这里补上。
+Future<void> pumpAppInTallWindow(WidgetTester t) async {
+  await windowManager.ensureInitialized();
+  await windowManager.setSize(const Size(1440, 1100));
+  await windowManager.center();
+  await t.pumpWidget(const YuCaiApp());
+  await t.pumpAndSettle(const Duration(seconds: 3));
 }
