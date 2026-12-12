@@ -33,6 +33,7 @@ import 'package:yucai_client/transaction/presentation/widgets/txn_view_calc.dart
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
 import 'package:yucai_client/transaction/presentation/widgets/summary_card.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_category_icon.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_selection_menu.dart';
 
 /// 交易记录页。对齐 YNAB/MoneyWiz 式桌面主流形态(反馈#2-B 无限滚动改版;
 /// F81 换成时间范围、合计与按月分段):
@@ -1271,11 +1272,18 @@ class _TxTableRow extends StatelessWidget {
     final amount = txn.totalDebitCents; // 表格用主金额（借方合计）展示
     final cell = _resolveAccountCell();
 
-    // 反馈1b:行右键场景菜单(「编辑」「删除」「复制备注」)—— 编辑复用
-    // 既有 /transactions/:id/edit 路由;复制/删除见上;共享组件
-    // ContextMenuRegion(translucent 不进主键竞技场,行 tap/悬停
-    // 既有测试零扰动)。两类先例面之一,不铺开。
+    // 反馈1b:行右键场景菜单 —— 编辑复用既有 /transactions/:id/edit 路由;
+    // 复制/删除见上;共享组件 ContextMenuRegion(translucent 不进主键
+    // 竞技场,行 tap/悬停既有测试零扰动)。两类先例面之一,不铺开。
+    //
+    // F81:四项自上而下是编辑、复制交易、复制备注、删除。「复制交易」与
+    // 详情页悬浮簇的同名项是同一条路(ADR-11):打开「记一笔」的新建表单,
+    // 把这一笔带过去。右键落在当前选中的文字上时改弹选区菜单(ADR-10)——
+    // 判断与两个动作收在 txn_selection_menu.dart,行内上下文既用来向上
+    // 找选区组件,也从它调两个动作。
     return ContextMenuRegion(
+      itemsOverrideFor: (globalPosition) => txnSelectionMenuItemsAt(
+          rowContext: context, globalPosition: globalPosition),
       items: [
         MenuItemData(
           label: '编辑',
@@ -1283,15 +1291,20 @@ class _TxTableRow extends StatelessWidget {
           onTap: () => context.push('/transactions/${txn.id}/edit'),
         ),
         MenuItemData(
-          label: '删除',
-          icon: LucideIcons.trash2,
-          destructive: true,
-          onTap: () => _delete(context),
+          label: '复制交易',
+          icon: LucideIcons.copyPlus,
+          onTap: () => context.push('/transactions/new', extra: txn),
         ),
         MenuItemData(
           label: '复制备注',
           icon: LucideIcons.copy,
           onTap: () => _copyNote(context),
+        ),
+        MenuItemData(
+          label: '删除',
+          icon: LucideIcons.trash2,
+          destructive: true,
+          onTap: () => _delete(context),
         ),
       ],
       child: InkWell(

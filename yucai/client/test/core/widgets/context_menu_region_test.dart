@@ -5,8 +5,8 @@
 // 断言四件事:
 // 1. 组件层:右键(secondary tap down)在指针处唤出菜单,项文案/图标
 //    齐;点项回调触发、菜单收起;左键 tap 不弹菜单(translucent 不进
-//    主键竞技场)。
-// 2. 交易行面:右键 → 三项文案;「复制备注」落剪贴板(SystemChannels
+//    主键竞技场)。F81:按落点换一组菜单项(itemsOverrideFor)。
+// 2. 交易行面:右键 → 四项文案;「复制备注」落剪贴板(SystemChannels
 //    platform mock,先例 app_chrome_test);「编辑」跳 /transactions/:id/edit
 //    路由;「删除」先弹确认对话框,确认走 repo.delete(getIt 缝)并回拉
 //    列表(onDeleted 回调)。
@@ -189,7 +189,115 @@ void main() {
     expect(find.text('记一笔'), findsNothing);
   });
 
-  testWidgets('交易行面:右键三项;复制备注落剪贴板;编辑跳 edit 路由', (tester) async {
+  // ─────────── F81 ADR-10:按落点换一组菜单项(itemsOverrideFor) ───────────
+  testWidgets('组件:itemsOverrideFor 返回非空弹这一组;返回 null 或空弹 items',
+      (tester) async {
+    var defaultHit = 0;
+    var overrideHit = 0;
+    List<MenuItemData>? answer;
+    final asked = <Offset>[];
+    await tester.pumpWidget(_host(
+      Scaffold(
+        body: Center(
+          child: ContextMenuRegion(
+            items: [
+              MenuItemData(
+                  label: '默认项',
+                  icon: LucideIcons.info,
+                  onTap: () => defaultHit++),
+            ],
+            itemsOverrideFor: (position) {
+              asked.add(position);
+              return answer;
+            },
+            child: const Padding(
+                padding: EdgeInsets.all(24), child: Text('目标面')),
+          ),
+        ),
+      ),
+    ));
+
+    // 返回非空:弹它给的那组,不给的那组不出现;回调拿到的是落点。
+    answer = [
+      MenuItemData(
+          label: '替换项', icon: LucideIcons.info, onTap: () => overrideHit++),
+    ];
+    final target = tester.getCenter(find.text('目标面'));
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.text('替换项'), findsOneWidget);
+    expect(find.text('默认项'), findsNothing);
+    expect(asked, [target]);
+    await tester.tap(find.text('替换项').last);
+    await tester.pumpAndSettle();
+    expect(overrideHit, 1, reason: '点的是替换组里的项,执行它自己的回调');
+    expect(defaultHit, 0);
+
+    // 返回 null:弹 items。
+    answer = null;
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.text('默认项'), findsOneWidget);
+    expect(find.text('替换项'), findsNothing);
+    await tester.tap(find.text('默认项').last);
+    await tester.pumpAndSettle();
+    expect(defaultHit, 1);
+
+    // 返回空列表:弹 items。
+    answer = [];
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.text('默认项'), findsOneWidget);
+    await tester.tap(find.text('默认项').last);
+    await tester.pumpAndSettle();
+    expect(defaultHit, 2);
+  });
+
+  testWidgets('组件:items 为空但给了 itemsOverrideFor:仍然挂手势,弹回调给的那组',
+      (tester) async {
+    var hit = 0;
+    await tester.pumpWidget(_host(
+      Scaffold(
+        body: Center(
+          child: ContextMenuRegion(
+            items: const [],
+            itemsOverrideFor: (_) => [
+              MenuItemData(
+                  label: '替换项', icon: LucideIcons.info, onTap: () => hit++),
+            ],
+            child: const Padding(
+                padding: EdgeInsets.all(24), child: Text('目标面')),
+          ),
+        ),
+      ),
+    ));
+
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.text('替换项'), findsOneWidget);
+    await tester.tap(find.text('替换项').last);
+    await tester.pumpAndSettle();
+    expect(hit, 1);
+  });
+
+  testWidgets('组件:items 为空、回调给的也是空:右键什么都不弹', (tester) async {
+    await tester.pumpWidget(_host(
+      Scaffold(
+        body: Center(
+          child: ContextMenuRegion(
+            items: const [],
+            itemsOverrideFor: (_) => const [],
+            child: const Padding(
+                padding: EdgeInsets.all(24), child: Text('目标面')),
+          ),
+        ),
+      ),
+    ));
+
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.byType(PopupMenuItem<String>), findsNothing);
+    // 也没有弹出一张空菜单(没有压进新的路由)。
+    expect(tester.state<NavigatorState>(find.byType(Navigator).first).canPop(),
+        isFalse);
+  });
+
+  testWidgets('交易行面:右键四项;复制备注落剪贴板;编辑跳 edit 路由', (tester) async {
     tester.view.physicalSize = const Size(1600, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -220,9 +328,11 @@ void main() {
     final row = find.text('右键菜单测试流水');
     expect(row.evaluate(), isNotEmpty, reason: '夹具行在列');
 
-    // 右键 → 三项文案(断点宽 800 ≥ tablet:走 _TxCard 表格行)。
+    // 右键 → 四项文案(断点宽 800 ≥ tablet:走 _TxCard 表格行)。顺序与
+    // 「复制交易」带参由 transactions_page_row_menu_test.dart 钉住。
     await _rightClick(tester, row);
     expect(find.text('编辑'), findsOneWidget);
+    expect(find.text('复制交易'), findsOneWidget);
     expect(find.text('删除'), findsOneWidget);
     expect(find.text('复制备注'), findsOneWidget);
 
