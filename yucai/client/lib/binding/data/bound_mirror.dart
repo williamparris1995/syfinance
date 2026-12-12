@@ -37,9 +37,10 @@ enum MirrorModule {
 /// from the remote so the local store always holds the last mirror — the
 /// logout-into-guest experience then works fully offline.
 ///
-/// Fire-and-forget: callers never await on the write path; a failed refresh
-/// is logged and retried on the next trigger. Per-module in-flight guard
-/// serializes concurrent refreshes of the same module.
+/// 刷新失败只记一条日志,下一次触发再试。同一个模块正在重建时再来的刷新
+/// 立刻返回、不排队。F81 之后写路径上有两个入口会等在途的重建结束——
+/// 回填([applyRemoteTransactionWrite])与间接写之后的刷新
+/// ([refreshTransactionsAfterIndirectWrite]),见 [_waitWhileRebuilding]。
 @LazySingleton()
 class BoundMirror {
   /// Repos are resolved LAZILY from getIt at first refresh: the mirror is
@@ -146,6 +147,16 @@ class BoundMirror {
   Future<void> _refreshTransactions() async {
     // F81(ADR-1):读服务端用 listFromServer——list 一律读本机,重建的来源
     // 必须是服务端。
+    //
+    // F81(整功能评审 B-Sp-3):请求发出之前先把此刻待上传的 id 记下来。
+    // 请求在途时,待上传的行可能刚好上传成功、被标成已同步,而这一次的页
+    // 是上传之前的快照——只看「此刻是不是待上传」来决定删不删,刚上传的行
+    // 会被删掉;写回时交易已经不在,它的标签关联也就回不来。请求发出时
+    // 待上传的行这次一律不删:还待上传的照旧保留;刚上传的带着本机内容
+    // 留着,下一次重建再换成服务端的那一笔。
+    final guardedIds = (await _db.transactionDao.getPendingTransactions())
+        .map((t) => t.id)
+        .toSet();
     final result = await _transactions.listFromServer(const ListTransactionsParams(
       pageSize: 10000,
     ));
@@ -156,11 +167,24 @@ class BoundMirror {
         final tagLinks = await _db.tagDao.getAllTransactionTags();
         // F10 ADR-3:pending 头行及其分录保留(内容与存在性不变),其余
         // delete-all + rebuild(在线全 synced 与旧行为逐位等价)。
-        await _db.transactionDao.deleteEntriesOfSyncedTransactions();
-        await _db.transactionDao.deleteAllSyncedTransactions();
-        final pendingIds = (await _db.transactionDao.getPendingTransactions())
-            .map((t) => t.id)
-            .toSet();
+        final pendingIds = {
+          ...guardedIds,
+          ...(await _db.transactionDao.getPendingTransactions())
+              .map((t) => t.id),
+        };
+        if (guardedIds.isEmpty) {
+          // 没有要保住的行:整表删除,与改动之前逐条相同。
+          await _db.transactionDao.deleteEntriesOfSyncedTransactions();
+          await _db.transactionDao.deleteAllSyncedTransactions();
+        } else {
+          // 有要保住的行(其中有的已经是已同步):逐行删,分录与标签关联
+          // 随外键级联删除。
+          for (final id in await _db.transactionDao.getAllTransactionIds()) {
+            if (!pendingIds.contains(id)) {
+              await _db.transactionDao.deleteTransactionById(id);
+            }
+          }
+        }
         for (final t in page.transactions) {
           if (pendingIds.contains(t.id)) continue;
           await _db.transactionDao
@@ -323,6 +347,9 @@ class BoundMirror {
   }
 
   Future<void> _refreshTags() async {
+    // F81(整功能评审 B-Sp-3):同交易模块——请求发出时待上传的标签这次不删。
+    final guardedIds =
+        (await _db.tagDao.getPendingTags()).map((t) => t.id).toSet();
     final result = await _tags.list();
     await result.fold((_) async {}, (list) async {
       await _db.transaction(() async {
@@ -331,11 +358,20 @@ class BoundMirror {
         // F81(ADR-15):删已同步的标签会级联删掉它的关联——同交易模块,
         // 先读出来,重建之后写回。
         final tagLinks = await _db.tagDao.getAllTransactionTags();
-        await _db.tagDao.deleteAllSyncedTags();
+        final pendingIds = {
+          ...guardedIds,
+          ...(await _db.tagDao.getPendingTags()).map((t) => t.id),
+        };
+        if (guardedIds.isEmpty) {
+          // 没有要保住的标签:整表删除,与改动之前逐条相同。
+          await _db.tagDao.deleteAllSyncedTags();
+        } else {
+          // 有要保住的标签(其中有的已经是已同步):逐个删。
+          for (final id in await _db.tagDao.getAllTagIds()) {
+            if (!pendingIds.contains(id)) await _db.tagDao.deleteTagById(id);
+          }
+        }
         await _db.tagDao.deleteTransactionTagsOfSyncedTags();
-        final pendingIds = (await _db.tagDao.getPendingTags())
-            .map((t) => t.id)
-            .toSet();
         for (final t in list) {
           if (pendingIds.contains(t.id)) continue;
           await _db.tagDao.insertTag(mirrorTagToRow(t));
@@ -345,7 +381,7 @@ class BoundMirror {
     });
   }
 
-  /// 应用一次远端写的结果(F81;design ADR-14、L6):绑定在线时写远端成功
+  /// 应用一次远端写的结果(F81;design ADR-3、L6):绑定在线时写远端成功
   /// 之后,把服务端返回的那一笔写进本机镜像。只动这一行、不重建整表,
   /// 未上行的本地行因此不会被抹掉。失败只记一条日志,不向调用方抛出。
   Future<void> applyRemoteTransactionWrite({
@@ -376,7 +412,10 @@ class BoundMirror {
         }
       });
     } catch (e) {
-      debugPrint('[mirror] apply remote transaction write failed: $e');
+      // 只打异常的类型:数据库异常的文字带着出错那一条语句和它的绑定参数
+      // (描述、备注是用户填的内容,通常是中文)。
+      debugPrint(
+          '[mirror] apply remote transaction write failed: ${e.runtimeType}');
     }
   }
 

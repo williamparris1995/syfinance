@@ -5,6 +5,7 @@
 // 一次交易模块。
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -12,6 +13,7 @@ import 'package:yucai_client/binding/data/bound_mirror.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db
     hide Account, Holding, Security, Transaction;
 import 'package:yucai_client/core/localdb/sync_state.dart';
+import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 
 import 'bound_mirror_test_support.dart';
 
@@ -108,6 +110,46 @@ void main() {
       await mirror().applyRemoteTransactionWrite(written: serverTxn('t1'));
 
       expect(await others(), before);
+    });
+
+    test('回填出错时记的那一行日志是英文,不带出语句参数里的用户内容', () async {
+      final logged = <String>[];
+      final original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) => logged.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+      await seedTxn(database, 't0');
+      // 另一笔交易占着一条同名分录:回填插入分录时主键冲突。数据库异常的文字
+      // 会带着出错那一条语句和它的绑定参数——备注是用户填的内容。
+      await database.transactionDao.insertEntry(
+          db.TransactionEntriesCompanion.insert(
+        id: 's-t1-out',
+        transactionId: 't0',
+        accountId: 'acc',
+        chartOfAccountCode: '',
+        debitCents: 1,
+        creditCents: 0,
+        note: '',
+      ));
+      final written = Transaction(
+        id: 't1',
+        transactionDate: seedTime,
+        description: '午饭',
+        version: 2,
+        entries: [
+          const TransactionEntry(
+              id: 's-t1-out', accountId: 'acc',
+              debitCents: 100, creditCents: 0, note: '食堂'),
+          const TransactionEntry(
+              id: 's-t1-in', accountId: 'acc',
+              debitCents: 0, creditCents: 100),
+        ],
+      );
+
+      await mirror().applyRemoteTransactionWrite(written: written);
+
+      final line = logged.singleWhere((l) =>
+          l.startsWith('[mirror] apply remote transaction write failed'));
+      expect(line, matches(r'^[\x00-\x7F]+$'), reason: '日志串里只有英文');
     });
 
     test('回填时出错:不向调用方抛出', () async {
