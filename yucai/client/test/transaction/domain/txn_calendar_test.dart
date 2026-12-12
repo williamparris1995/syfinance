@@ -33,5 +33,45 @@ void main() {
       expect(txnMonthKey(DateTime(2026, 1, 5)), '2026-01');
       expect(txnDayKey(DateTime(2026, 1, 5)), '2026-01-05');
     });
+
+    test('日历日的先后:只比年月日,不受是不是 UTC、是几点影响', () {
+      // 本地凌晨半点按时刻比 UTC 零点早 8 小时,按日历日是同一天。
+      expect(calendarDayBefore(DateTime(2026, 9, 30, 0, 30), DateTime.utc(2026, 9, 30)),
+          isFalse);
+      expect(calendarDayBefore(DateTime.utc(2026, 9, 30), DateTime(2026, 9, 30, 0, 30)),
+          isFalse);
+      expect(calendarDayBefore(DateTime.utc(2026, 9, 29, 23, 59), DateTime.utc(2026, 9, 30)),
+          isTrue);
+      expect(calendarDayBefore(DateTime.utc(2026, 9, 30), DateTime.utc(2026, 9, 29, 23, 59)),
+          isFalse);
+      expect(calendarDayBefore(DateTime(2026, 12, 31), DateTime(2027, 1, 1)), isTrue);
+      expect(calendarDayBefore(DateTime(2027, 1, 1), DateTime(2026, 12, 31)), isFalse);
+    });
+
+    test('键与先后只看年月日:直接传存储的交易日期,与先取日历日再算相同', () {
+      // 数据层在成批的循环里走这条捷径——构造一个日历日约 40 微秒,
+      // 这三个函数必须只读年月日,捷径才站得住。
+      final stored = [
+        DateTime.utc(2026, 9, 30),
+        DateTime(2026, 9, 30, 18),
+        DateTime.parse('2026-09-30T18:00:00.000+08:00'),
+      ];
+      final others = [
+        DateTime(2026, 9, 1),
+        DateTime.utc(2026, 9, 30),
+        DateTime(2026, 10, 1),
+      ];
+      for (final d in stored) {
+        final day = txnCalendarDay(_txn(d));
+        expect(txnMonthKey(d), txnMonthKey(day), reason: '$d');
+        expect(txnDayKey(d), txnDayKey(day), reason: '$d');
+        for (final other in others) {
+          expect(calendarDayBefore(d, other), calendarDayBefore(day, other),
+              reason: '$d 早于 $other ?');
+          expect(calendarDayBefore(other, d), calendarDayBefore(other, day),
+              reason: '$other 早于 $d ?');
+        }
+      }
+    });
   });
 }

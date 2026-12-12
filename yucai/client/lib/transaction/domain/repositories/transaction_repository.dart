@@ -20,11 +20,16 @@ class ListTransactionsResult {
     required this.transactions,
     this.nextPageToken = '',
     this.totalCount = 0,
+    this.totals,
   });
 
   final List<Transaction> transactions;
   final String nextPageToken;
   final int totalCount;
+
+  /// 当前筛选条件下的合计(F81 FR-5、FR-7):调用时带了
+  /// `withTotals` 才有值,否则是 null。只有本机数据源算它。
+  final TxnTotals? totals;
 
   bool get hasMore => nextPageToken.isNotEmpty;
 }

@@ -105,6 +105,7 @@ class ListTransactionsParams {
     this.tagId,
     this.sortKey = TxnSortKey.date,
     this.sortDir = TxnSortDir.desc,
+    this.withTotals = false,
   });
 
   /// Restrict to entries touching this account id.
@@ -144,6 +145,11 @@ class ListTransactionsParams {
   /// 排序方向(F7 FR-3):默认 [TxnSortDir.desc](与既有默认序一致,NFR-1)。
   final TxnSortDir sortDir;
 
+  /// 要不要顺带算合计(F81 FR-5、FR-7):算出来放在
+  /// [ListTransactionsResult.totals],覆盖全部符合条件的交易而不只是当前
+  /// 页。只有本机数据源读它(远端的列表接口不算合计)。
+  final bool withTotals;
+
   /// True when the params carry no narrowing filter (server-side fields only;
   /// typeFilter/category/searchText/tagId and the sort knobs are client-side
   /// so they are excluded — tagId filters via the local junction set, so a
@@ -152,6 +158,97 @@ class ListTransactionsParams {
       (accountId == null || accountId!.isEmpty) &&
       dateFrom == null &&
       dateTo == null;
+}
+
+/// 一个月里符合当前筛选条件的交易笔数与收支小计(F81 FR-8:列表的月节头)。
+///
+/// 笔数把转账与还款也算在内;收入、支出的口径见 [TxnTotals]。
+class TxnMonthTotals {
+  const TxnMonthTotals({
+    required this.count,
+    this.incomeCents = 0,
+    this.expenseCents = 0,
+  });
+
+  final int count;
+  final int incomeCents;
+  final int expenseCents;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TxnMonthTotals &&
+      other.count == count &&
+      other.incomeCents == incomeCents &&
+      other.expenseCents == expenseCents;
+
+  @override
+  int get hashCode => Object.hash(count, incomeCents, expenseCents);
+}
+
+/// 列表当前筛选条件下的合计(F81 FR-5、FR-7、FR-8、FR-10;design ADR-7)。
+///
+/// 与列表出自同一次本机查询,覆盖**全部**符合条件的交易而不只是已经
+/// 加载的那几页。口径与 `summary()` 相同:收入账户分录的贷方计入收入,
+/// 支出账户分录的借方计入支出,转账与还款不计入。
+class TxnTotals {
+  const TxnTotals({
+    this.incomeCents = 0,
+    this.expenseCents = 0,
+    this.activeDays = 0,
+    this.dailyAvgCents = 0,
+    this.byMonth = const {},
+    this.countByDay = const {},
+  });
+
+  final int incomeCents;
+  final int expenseCents;
+
+  /// 净额 = 收入 − 支出。
+  int get netCents => incomeCents - expenseCents;
+
+  /// 有收入或支出分录的日历日个数;只有转账的日子不算。
+  final int activeDays;
+
+  /// 日均 = 净额 ÷ [activeDays],整除;[activeDays] 为 0 时是 0。
+  final int dailyAvgCents;
+
+  /// 按月的小计,键是月键(形如 `2026-12`)。
+  final Map<String, TxnMonthTotals> byMonth;
+
+  /// 每个日历日的笔数,键是日键(形如 `2026-12-10`)。
+  final Map<String, int> countByDay;
+
+  @override
+  bool operator ==(Object other) =>
+      other is TxnTotals &&
+      other.incomeCents == incomeCents &&
+      other.expenseCents == expenseCents &&
+      other.activeDays == activeDays &&
+      other.dailyAvgCents == dailyAvgCents &&
+      _sameEntries(byMonth, other.byMonth) &&
+      _sameEntries(countByDay, other.countByDay);
+
+  @override
+  int get hashCode => Object.hash(
+        incomeCents,
+        expenseCents,
+        activeDays,
+        dailyAvgCents,
+        // 逐项异或:与插入顺序无关,相等的两个合计哈希才相等。
+        byMonth.entries
+            .fold<int>(0, (h, e) => h ^ Object.hash(e.key, e.value)),
+        countByDay.entries
+            .fold<int>(0, (h, e) => h ^ Object.hash(e.key, e.value)),
+      );
+}
+
+/// 两张映射逐项相等(长度相同且每个键对应的值相同),与顺序无关。
+bool _sameEntries<K, V>(Map<K, V> a, Map<K, V> b) {
+  if (a.length != b.length) return false;
+  for (final e in a.entries) {
+    if (!b.containsKey(e.key) || b[e.key] != e.value) return false;
+  }
+  return true;
 }
 
 /// Result type returned by `summary` (Task 5.1 → Task 5.2 wired to the real
