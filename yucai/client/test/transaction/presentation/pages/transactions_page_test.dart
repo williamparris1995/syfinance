@@ -26,6 +26,7 @@ import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/txn_range.dart';
@@ -337,7 +338,7 @@ void main() {
 
     // 一大步滚到底(越过 400px 阈值)。拖动后的惯性收敛需要数帧,收尾
     // (ScrollEnd)通知在布局定形后才评估距底 —— 连续泵帧至收敛。
-    await tester.drag(find.byType(ListView), const Offset(0, -4000));
+    await tester.drag(find.byType(TrackedListView), const Offset(0, -4000));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
@@ -360,7 +361,7 @@ void main() {
     await tester.pumpAndSettle();
     // 内容在尾部增长后,惰性布局需要再一次滚动展开新增区(虚拟化列表
     // 特性;此时 hasMore=false,该滚动不会再发请求)。
-    await tester.drag(find.byType(ListView), const Offset(0, -300));
+    await tester.drag(find.byType(TrackedListView), const Offset(0, -300));
     await tester.pumpAndSettle();
     expect(find.text('交易 p2-0'), findsOneWidget, reason: '追加不替换');
     expect(find.text('交易 p1-59'), findsWidgets, reason: '旧页保留');
@@ -452,7 +453,7 @@ void main() {
     expect(find.text('本月暂无交易'), findsNothing);
     // 空状态下面没有页脚。列表是懒构建的:页脚的位置在首屏之外,有的话
     // 也要滚过才被构建出来 —— 所以先滚一下再断言。
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.drag(find.byType(TrackedListView), const Offset(0, -400));
     await tester.pumpAndSettle();
     expect(find.textContaining('已全部加载'), findsNothing, reason: '空状态没有页脚');
   });
@@ -956,7 +957,7 @@ void main() {
   // ─────────── 反馈1a(反馈⑥ 回归):页身选区 scope 的真实鼠标拖选 ───────────
   // 根因:全局/路由层 scope 与多滚动容器并存 = 拖选边沿更新被静默丢弃
   // (Flutter #153004 家族);修法 = TransactionsPage 页身自包
-  // CurrentRouteSelectionArea。本测用真实按下-拖动-抬起序列(完整手势
+  // 页面级组件 PageTextSelection(F82 起;过渡门在它里面)。本测用真实按下-拖动-抬起序列(完整手势
   // 竞技场)断言行内描述可选 —— 真机链路由 integration e2e 双面钉死。
   testWidgets('反馈1a:desktop 行内描述真实鼠标拖选 → 选区非空', (tester) async {
     await pumpPage(tester, const Size(1440, 900));
@@ -967,7 +968,7 @@ void main() {
     expect(
       find.descendant(of: find.byType(SelectionArea), matching: row),
       findsOneWidget,
-      reason: '行文本应在页身 CurrentRouteSelectionArea scope 内',
+      reason: '行文本应在页身的选区 scope 内(F82:页面级组件里的过渡门)',
     );
 
     final region = tester.state<SelectableRegionState>(

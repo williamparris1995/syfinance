@@ -9,8 +9,10 @@ import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/app/route_observer.dart';
-import 'package:yucai_client/core/widgets/current_route_selection_area.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
@@ -33,7 +35,6 @@ import 'package:yucai_client/transaction/presentation/widgets/txn_view_calc.dart
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
 import 'package:yucai_client/transaction/presentation/widgets/summary_card.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_category_icon.dart';
-import 'package:yucai_client/transaction/presentation/widgets/txn_selection_menu.dart';
 
 /// 交易记录页。对齐 YNAB/MoneyWiz 式桌面主流形态(反馈#2-B 无限滚动改版;
 /// F81 换成时间范围、合计与按月分段):
@@ -51,6 +52,11 @@ import 'package:yucai_client/transaction/presentation/widgets/txn_selection_menu
 ///     同页大小）；页脚「已显示 N 笔 · 共 M 笔」,全部加载完是「已全部加载 ·
 ///     共 M 笔」
 ///   - Mobile：卡片堆叠 + 汇总条（TxnRow 移动分支），同一分组展开模型
+///   - 选字与复制(F82):页身包在页面级组件(PageTextSelection)里——拖选、
+///     双击、三击、长按都是框架的行为;Ctrl+C 按行与格拼装(行打「一行」的
+///     标记,描述格打「格」的标记,格间制表符、行间换行);全选管到全部已加载
+///     的笔(列表是可建完的 TrackedListView),菜单项写「全选已加载的 N 笔」;
+///     右键落在选中的文字上出选区菜单、落在行上出行菜单,由页面级组件裁决
 ///
 /// 三尺寸响应式（Desktop ≥1200 / Tablet 600–1200 / Mobile ≤600）。
 ///
@@ -415,28 +421,35 @@ class _ContentState extends State<_Content> {
             ),
         ];
 
-        // 反馈⑥(桌面文本选择)+ 反馈1a 修复:页身自包 [SelectionArea]
-        // (行内描述/金额可选可拖选)。取舍:全局 scope(builder 层包整个
-        // Router)在多滚动容器并存时拖选边沿更新被静默丢弃(Flutter
-        // #153004 家族,真机拖选全废);修法 = scope 下沉到**页面体**,
-        // 每页一个、随页生灭 —— 无跨页/跨滚动容器注册,拖选真实工作
-        // (integration e2e 双面钉死);表头/顶栏等 chrome 不选,与标题
-        // 栏同口径。TextField/表单自持选择系统不受影响(本页无表单)。
+        // 反馈⑥(桌面文本选择)+ 反馈1a 修复:选区 scope 在**页面体**(每页
+        // 一个、随页生灭)。取舍:全局 scope(builder 层包整个 Router)在多
+        // 滚动容器并存时拖选边沿更新被静默丢弃(Flutter #153004 家族,真机
+        // 拖选全废);表头/顶栏等 chrome 不选,与标题栏同口径。TextField/
+        // 表单自持选择系统不受影响。
         // 注意:不要上移到 shell/路由层 —— 路由 push 过场中注册会触发
         // SelectionContainer 排序对未布局盒的断言(router_test 回归)。
-        return CurrentRouteSelectionArea(
+        // F82:scope 换成页面级组件,选区、复制标记、全选、右键裁决、触摸工具
+        // 条都在它里面(过渡门也在里面)。这一页往下滚才加载,全选的菜单项写明
+        // 范围:已取回的笔数(页脚「已显示 N 笔」的那个数)。
+        return PageTextSelection(
+          selectAllLabel: SelectAllLabel(
+            unit: '笔',
+            loadedCount: () => _txns.length,
+          ),
           child: RefreshIndicator(
             onRefresh: () async => context.read<TransactionBloc>().add(
                 LoadTransactionsRequested(
                     filter: _filter,
                     pageSize: TransactionsPage.listPageSize)),
-            // #2-B:单一虚拟化列表(ListView.builder)承载整页滚动 ——
-            // 头块/分组/行/页脚都是列表项,超长数据只构建视口内元素。
+            // #2-B:单一虚拟化列表承载整页滚动 —— 头块/分组/行/页脚都是
+            // 列表项,超长数据只构建视口内元素。F82:换成可建完的列表
+            // (TrackedListView):行里各自的文字登记得到,全选期间把已加载
+            // 的行全部建出来;平时与 ListView.builder 相同。
             // NotificationListener 承接滚动加载(见 _onScrollNotification);
             // AlwaysScrollable:空/短列表也可下拉刷新。
             child: NotificationListener<ScrollNotification>(
               onNotification: _onScrollNotification,
-              child: ListView.builder(
+              child: TrackedListView.builder(
                 controller: _scrollController,
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: isMobile
@@ -967,6 +980,9 @@ String _dayHeaderText(DateTime day, int count, {required bool withWeekday}) {
 /// 样式照原型:全宽的强调色淡底色带 + 上下细边,月份加粗,不吸附;全部走
 /// context.yucai 语义令牌(收入 positive / 支出默认前景色,照原型登记的
 /// 令牌;整功能评审 G2-St-2、G2-Sp-3——负数色在浅色主题下只有 4.46 比 1)。
+///
+/// F82:节头打「一行」的标记,右边的小计(笔数、收入、支出几小段)打「格」的
+/// 标记:复制出来节头占一行,小计之间用空格连接。
 class _MonthRow extends StatelessWidget {
   const _MonthRow({
     required this.month,
@@ -1004,31 +1020,33 @@ class _MonthRow extends StatelessWidget {
         TextSpan(text: ' · $count', style: subStyle),
       ]));
     } else {
-      right = Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(count, style: subStyle),
-        _dot(t.muted),
-        Flexible(
-          child: Text(
-            '收入 ${formatSummaryAmount(m?.incomeCents ?? 0, currencySymbol: '')}',
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                color: t.positive,
-                fontSize: 11.5,
-                fontFeatures: AppTypography.tabularFigures),
+      right = CopyCell(
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(count, style: subStyle),
+          _dot(t.muted),
+          Flexible(
+            child: Text(
+              '收入 ${formatSummaryAmount(m?.incomeCents ?? 0, currencySymbol: '')}',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  color: t.positive,
+                  fontSize: 11.5,
+                  fontFeatures: AppTypography.tabularFigures),
+            ),
           ),
-        ),
-        _dot(t.muted),
-        Flexible(
-          child: Text(
-            '支出 ${formatSummaryAmount(m?.expenseCents ?? 0, currencySymbol: '')}',
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                color: t.fg,
-                fontSize: 11.5,
-                fontFeatures: AppTypography.tabularFigures),
+          _dot(t.muted),
+          Flexible(
+            child: Text(
+              '支出 ${formatSummaryAmount(m?.expenseCents ?? 0, currencySymbol: '')}',
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  color: t.fg,
+                  fontSize: 11.5,
+                  fontFeatures: AppTypography.tabularFigures),
+            ),
           ),
-        ),
-      ]);
+        ]),
+      );
     }
     const padding = EdgeInsets.symmetric(
         horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2);
@@ -1040,23 +1058,29 @@ class _MonthRow extends StatelessWidget {
       ),
     );
     if (compact) {
-      return Container(padding: padding, decoration: decoration, child: right);
+      // F82:节头打「一行」的标记。
+      return CopyRow(
+        child: Container(padding: padding, decoration: decoration, child: right),
+      );
     }
-    return Container(
-      padding: padding,
-      decoration: decoration,
-      child: Row(
-        children: [
-          Text(title,
-              style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: AppTypography.tabularFigures)),
-          // 小计靠右;窗口很窄时省略号兜底。
-          Expanded(
-            child: Align(alignment: Alignment.centerRight, child: right),
-          ),
-        ],
+    // F82:节头打「一行」的标记,右边的小计打「格」的标记。
+    return CopyRow(
+      child: Container(
+        padding: padding,
+        decoration: decoration,
+        child: Row(
+          children: [
+            Text(title,
+                style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: AppTypography.tabularFigures)),
+            // 小计靠右;窗口很窄时省略号兜底。
+            Expanded(
+              child: Align(alignment: Alignment.centerRight, child: right),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1179,6 +1203,8 @@ class _TableHeader extends StatelessWidget {
 }
 
 /// 桌面/平板的日表头(F81 FR-5):「12 月 10 日 · 周四 · 2 笔」。
+///
+/// F82:打「一行」的标记,复制出来占一行。
 class _DayRow extends StatelessWidget {
   const _DayRow({required this.day, required this.count});
   final DateTime day;
@@ -1186,18 +1212,20 @@ class _DayRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md, vertical: AppSpacing.xs + 2),
-      color: context.yucai.surfaceAlt,
-      child: Row(
-        children: [
-          Text(_dayHeaderText(day, count, withWeekday: true),
-              style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: AppTypography.tabularFigures)),
-        ],
+    return CopyRow(
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md, vertical: AppSpacing.xs + 2),
+        color: context.yucai.surfaceAlt,
+        child: Row(
+          children: [
+            Text(_dayHeaderText(day, count, withWeekday: true),
+                style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTypography.tabularFigures)),
+          ],
+        ),
       ),
     );
   }
@@ -1274,108 +1302,112 @@ class _TxTableRow extends StatelessWidget {
     final cell = _resolveAccountCell();
 
     // 反馈1b:行右键场景菜单 —— 编辑复用既有 /transactions/:id/edit 路由;
-    // 复制/删除见上;共享组件 ContextMenuRegion(translucent 不进主键
-    // 竞技场,行 tap/悬停既有测试零扰动)。两类先例面之一,不铺开。
+    // 复制/删除见上;共享组件 ContextMenuRegion。两类先例面之一,不铺开。
     //
     // F81:四项自上而下是编辑、复制交易、复制备注、删除。「复制交易」与
     // 详情页悬浮簇的同名项是同一条路(ADR-11):打开「记一笔」的新建表单,
-    // 把这一笔带过去。右键落在当前选中的文字上时改弹选区菜单(ADR-10)——
-    // 判断与两个动作收在 txn_selection_menu.dart,行内上下文既用来向上
-    // 找选区组件,也从它调两个动作。
-    return ContextMenuRegion(
-      itemsOverrideFor: (globalPosition) => txnSelectionMenuItemsAt(
-          rowContext: context, globalPosition: globalPosition),
-      items: [
-        MenuItemData(
-          label: '编辑',
-          icon: LucideIcons.pencil,
-          onTap: () => context.push('/transactions/${txn.id}/edit'),
-        ),
-        MenuItemData(
-          label: '复制交易',
-          icon: LucideIcons.copyPlus,
-          onTap: () => context.push('/transactions/new', extra: txn),
-        ),
-        MenuItemData(
-          label: '复制备注',
-          icon: LucideIcons.copy,
-          onTap: () => _copyNote(context),
-        ),
-        MenuItemData(
-          label: '删除',
-          icon: LucideIcons.trash2,
-          destructive: true,
-          onTap: () => _delete(context),
-        ),
-      ],
-      child: InkWell(
-      onTap: () => onOpenDetail(txn.id),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 56,
-              child: Text(_formatDate(txn.transactionDate),
-                  style: TextStyle(
-                      color: context.yucai.muted,
-                      fontSize: 13,
-                      fontFeatures: AppTypography.tabularFigures)),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              flex: 3,
-              child: _TxMain(
-                description: txn.description,
-                flavour: flavour,
-                secondary:
-                    _withSplitLine(_secondaryLine(cell), txn, accountOf),
-                category: cell.categoryAccount,
+    // 把这一笔带过去。
+    //
+    // F82:整行打「一行」的标记,复制出来占一行、格间是制表符;描述与下面的
+    // 小字这个格打「格」的标记。账户格前面的头像字是普通文字,不参与选字;
+    // 分类图标和行尾的按钮是 Icon 部件,框架本来不给它们登记选区。右键落在
+    // 选中的文字上时弹选区菜单,由页面级组件统一裁决
+    // (design ADR-6、ADR-7):外面有了宿主,行上的右键菜单挂载区把自己登记
+    // 给页面,不挂手势。
+    return CopyRow(
+      child: ContextMenuRegion(
+        items: [
+          MenuItemData(
+            label: '编辑',
+            icon: LucideIcons.pencil,
+            onTap: () => context.push('/transactions/${txn.id}/edit'),
+          ),
+          MenuItemData(
+            label: '复制交易',
+            icon: LucideIcons.copyPlus,
+            onTap: () => context.push('/transactions/new', extra: txn),
+          ),
+          MenuItemData(
+            label: '复制备注',
+            icon: LucideIcons.copy,
+            onTap: () => _copyNote(context),
+          ),
+          MenuItemData(
+            label: '删除',
+            icon: LucideIcons.trash2,
+            destructive: true,
+            onTap: () => _delete(context),
+          ),
+        ],
+        child: InkWell(
+        onTap: () => onOpenDetail(txn.id),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 56,
+                child: Text(_formatDate(txn.transactionDate),
+                    style: TextStyle(
+                        color: context.yucai.muted,
+                        fontSize: 13,
+                        fontFeatures: AppTypography.tabularFigures)),
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            SizedBox(
-              width: 100,
-              child: _CategoryChip(account: cell.categoryAccount),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            SizedBox(
-              width: 120,
-              child: cell.isTransfer
-                  ? _TransferAccounts(
-                      fromLabel: cell.fromLabel, toLabel: cell.toLabel)
-                  : _AccountTag(
-                      label: cell.primaryLabel,
-                      account: accountOf(cell.primaryAccountId)),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            SizedBox(
-              width: 110,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  _formatCents(amount, signed: true),
-                  style: TextStyle(
-                    color: _amountColor(context, flavour),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures,
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                flex: 3,
+                child: _TxMain(
+                  description: txn.description,
+                  flavour: flavour,
+                  secondary:
+                      _withSplitLine(_secondaryLine(cell), txn, accountOf),
+                  category: cell.categoryAccount,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              SizedBox(
+                width: 100,
+                child: _CategoryChip(account: cell.categoryAccount),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              SizedBox(
+                width: 120,
+                child: cell.isTransfer
+                    ? _TransferAccounts(
+                        fromLabel: cell.fromLabel, toLabel: cell.toLabel)
+                    : _AccountTag(
+                        label: cell.primaryLabel,
+                        account: accountOf(cell.primaryAccountId)),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              SizedBox(
+                width: 110,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    _formatCents(amount, signed: true),
+                    style: TextStyle(
+                      color: _amountColor(context, flavour),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            SizedBox(
-              width: 36,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: _RowOpMenu(onTap: () => onOpenDetail(txn.id)),
+              const SizedBox(width: AppSpacing.sm),
+              SizedBox(
+                width: 36,
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: _RowOpMenu(onTap: () => onOpenDetail(txn.id)),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+        ),
       ),
     );
   }
@@ -1447,6 +1479,9 @@ class _TransferAccounts extends StatelessWidget {
 }
 
 /// 交易主信息：图标圆角块 + 描述 + 副标题。
+///
+/// F82:描述与副标题上下叠在同一个格里,打「格」的标记(复制出来这两行之间
+/// 用空格连接);图标盒不参与选字。
 class _TxMain extends StatelessWidget {
   const _TxMain({
     required this.description,
@@ -1468,26 +1503,28 @@ class _TxMain extends StatelessWidget {
             flavour: flavour, category: category, description: description),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                description.isEmpty ? '(无描述)' : description,
-                style: TextStyle(
-                    color: context.yucai.fg,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500),
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (secondary.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(secondary,
-                    style: TextStyle(
-                        color: context.yucai.muted, fontSize: 12),
-                    overflow: TextOverflow.ellipsis),
+          child: CopyCell(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  description.isEmpty ? '(无描述)' : description,
+                  style: TextStyle(
+                      color: context.yucai.fg,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500),
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (secondary.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(secondary,
+                      style: TextStyle(
+                          color: context.yucai.muted, fontSize: 12),
+                      overflow: TextOverflow.ellipsis),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ],
@@ -1603,20 +1640,23 @@ class _AccountTag extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: context.yucai.surfaceAlt,
-            borderRadius: BorderRadius.circular(6),
-            border: Border.all(color: context.yucai.border),
+        // F82:头像字(账户名的第一个字)不参与选字。
+        SelectionContainer.disabled(
+          child: Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: context.yucai.surfaceAlt,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: context.yucai.border),
+            ),
+            alignment: Alignment.center,
+            child: Text(ab,
+                style: TextStyle(
+                    color: context.yucai.muted,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600)),
           ),
-          alignment: Alignment.center,
-          child: Text(ab,
-              style: TextStyle(
-                  color: context.yucai.muted,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600)),
         ),
         const SizedBox(width: 6),
         Flexible(
@@ -1750,124 +1790,128 @@ class _MobileTxnCard extends StatelessWidget {
     final singleLabel =
         isTransfer ? '' : accountNameOf(cell.primaryAccountId);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        decoration: BoxDecoration(
-          color: context.yucai.surface,
-          borderRadius: AppRadius.smBorder,
-          border: Border.all(color: context.yucai.border),
-        ),
-        child: Row(
-          children: [
-            _TxIconBox(
-                flavour: flavour,
-                category: cell.categoryAccount,
-                description: txn.description),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    txn.description.isEmpty ? '(无描述)' : txn.description,
-                    style: TextStyle(
-                        color: context.yucai.fg,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500),
-                  ),
-                  const SizedBox(height: 4),
-                  if (isTransfer)
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 4,
-                      runSpacing: 2,
-                      children: [
-                        _AccountTag(
-                            label: fromLabel,
-                            account: accountOf(txn.entries
-                                .firstWhere(
-                                    (e) => e.creditCents > 0,
-                                    orElse: () => txn.entries.first)
-                                .accountId)),
-                        Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 2),
-                          child: Icon(LucideIcons.arrowRight,
-                              size: 14, color: context.yucai.muted),
-                        ),
-                        _AccountTag(
-                            label: toLabel,
-                            account: accountOf(txn.entries
-                                .firstWhere(
-                                    (e) => e.debitCents > 0,
-                                    orElse: () => txn.entries.last)
-                                .accountId)),
-                        if (txn.transactionTime != null)
-                          Text('· $_hhmm',
-                              style: TextStyle(
-                                  color: context.yucai.muted, fontSize: 12)),
-                        if (split != null)
-                          Text('· ${txnSplitLabel(split, '¥')}',
-                              style: TextStyle(
-                                  color: context.yucai.muted,
-                                  fontSize: 11,
-                                  fontFeatures:
-                                      AppTypography.tabularFigures)),
-                      ],
-                    )
-                  else
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      runSpacing: 2,
-                      children: [
-                        if (singleLabel.isNotEmpty)
+    // F82:整张卡打「一行」的标记,复制出来占一行;头像字在 _AccountTag 里排除,
+    // 图标盒是 Icon 部件,不进选区。
+    return CopyRow(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          margin: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm, vertical: AppSpacing.xs),
+          padding: const EdgeInsets.all(AppSpacing.sm),
+          decoration: BoxDecoration(
+            color: context.yucai.surface,
+            borderRadius: AppRadius.smBorder,
+            border: Border.all(color: context.yucai.border),
+          ),
+          child: Row(
+            children: [
+              _TxIconBox(
+                  flavour: flavour,
+                  category: cell.categoryAccount,
+                  description: txn.description),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      txn.description.isEmpty ? '(无描述)' : txn.description,
+                      style: TextStyle(
+                          color: context.yucai.fg,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500),
+                    ),
+                    const SizedBox(height: 4),
+                    if (isTransfer)
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
+                        runSpacing: 2,
+                        children: [
                           _AccountTag(
-                              label: singleLabel,
+                              label: fromLabel,
                               account: accountOf(txn.entries
                                   .firstWhere(
-                                      (e) =>
-                                          accountOf(e.accountId)?.accountType ==
-                                              AccountType.asset,
+                                      (e) => e.creditCents > 0,
                                       orElse: () => txn.entries.first)
                                   .accountId)),
-                        if (txn.transactionTime != null)
-                          Text('· $_hhmm',
-                              style: TextStyle(
-                                  color: context.yucai.muted, fontSize: 12)),
-                        if (split != null)
-                          Text('· ${txnSplitLabel(split, '¥')}',
-                              style: TextStyle(
-                                  color: context.yucai.muted,
-                                  fontSize: 11,
-                                  fontFeatures:
-                                      AppTypography.tabularFigures)),
-                      ],
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 2),
+                            child: Icon(LucideIcons.arrowRight,
+                                size: 14, color: context.yucai.muted),
+                          ),
+                          _AccountTag(
+                              label: toLabel,
+                              account: accountOf(txn.entries
+                                  .firstWhere(
+                                      (e) => e.debitCents > 0,
+                                      orElse: () => txn.entries.last)
+                                  .accountId)),
+                          if (txn.transactionTime != null)
+                            Text('· $_hhmm',
+                                style: TextStyle(
+                                    color: context.yucai.muted, fontSize: 12)),
+                          if (split != null)
+                            Text('· ${txnSplitLabel(split, '¥')}',
+                                style: TextStyle(
+                                    color: context.yucai.muted,
+                                    fontSize: 11,
+                                    fontFeatures:
+                                        AppTypography.tabularFigures)),
+                        ],
+                      )
+                    else
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 2,
+                        children: [
+                          if (singleLabel.isNotEmpty)
+                            _AccountTag(
+                                label: singleLabel,
+                                account: accountOf(txn.entries
+                                    .firstWhere(
+                                        (e) =>
+                                            accountOf(e.accountId)?.accountType ==
+                                                AccountType.asset,
+                                        orElse: () => txn.entries.first)
+                                    .accountId)),
+                          if (txn.transactionTime != null)
+                            Text('· $_hhmm',
+                                style: TextStyle(
+                                    color: context.yucai.muted, fontSize: 12)),
+                          if (split != null)
+                            Text('· ${txnSplitLabel(split, '¥')}',
+                                style: TextStyle(
+                                    color: context.yucai.muted,
+                                    fontSize: 11,
+                                    fontFeatures:
+                                        AppTypography.tabularFigures)),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+              // 右侧:分类 chip + 金额
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  _CategoryChip(account: cell.categoryAccount),
+                  const SizedBox(height: 4),
+                  Text(
+                    _formatCents(amount, signed: true),
+                    style: TextStyle(
+                      color: _amountColor(context, flavour),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures,
                     ),
+                  ),
                 ],
               ),
-            ),
-            // 右侧:分类 chip + 金额
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                _CategoryChip(account: cell.categoryAccount),
-                const SizedBox(height: 4),
-                Text(
-                  _formatCents(amount, signed: true),
-                  style: TextStyle(
-                    color: _amountColor(context, flavour),
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures,
-                  ),
-                ),
-              ],
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1875,6 +1919,8 @@ class _MobileTxnCard extends StatelessWidget {
 }
 
 /// 手机的日表头(F81 FR-5):「12 月 10 日 · 2 笔」(不写星期)。
+///
+/// F82:打「一行」的标记,复制出来占一行。
 class _DayHeader extends StatelessWidget {
   const _DayHeader({required this.day, required this.count});
   final DateTime day;
@@ -1882,16 +1928,18 @@ class _DayHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Row(
-        children: [
-          Text(_dayHeaderText(day, count, withWeekday: false),
-              style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: AppTypography.tabularFigures)),
-        ],
+    return CopyRow(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+        child: Row(
+          children: [
+            Text(_dayHeaderText(day, count, withWeekday: false),
+                style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTypography.tabularFigures)),
+          ],
+        ),
       ),
     );
   }

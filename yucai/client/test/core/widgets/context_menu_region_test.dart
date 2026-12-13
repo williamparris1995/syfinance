@@ -5,7 +5,7 @@
 // 断言四件事:
 // 1. 组件层:右键(secondary tap down)在指针处唤出菜单,项文案/图标
 //    齐;点项回调触发、菜单收起;左键 tap 不弹菜单(translucent 不进
-//    主键竞技场)。F81:按落点换一组菜单项(itemsOverrideFor)。
+//    主键竞技场)。
 // 2. 交易行面:右键 → 四项文案;「复制备注」落剪贴板(SystemChannels
 //    platform mock,先例 app_chrome_test);「编辑」跳 /transactions/:id/edit
 //    路由;「删除」先弹确认对话框,确认走 repo.delete(getIt 缝)并回拉
@@ -200,114 +200,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(hit, 1);
     expect(find.text('记一笔'), findsNothing);
-  });
-
-  // ─────────── F81 ADR-10:按落点换一组菜单项(itemsOverrideFor) ───────────
-  testWidgets('组件:itemsOverrideFor 返回非空弹这一组;返回 null 或空弹 items',
-      (tester) async {
-    var defaultHit = 0;
-    var overrideHit = 0;
-    List<MenuItemData>? answer;
-    final asked = <Offset>[];
-    await tester.pumpWidget(_host(
-      Scaffold(
-        body: Center(
-          child: ContextMenuRegion(
-            items: [
-              MenuItemData(
-                  label: '默认项',
-                  icon: LucideIcons.info,
-                  onTap: () => defaultHit++),
-            ],
-            itemsOverrideFor: (position) {
-              asked.add(position);
-              return answer;
-            },
-            child: const Padding(
-                padding: EdgeInsets.all(24), child: Text('目标面')),
-          ),
-        ),
-      ),
-    ));
-
-    // 返回非空:弹它给的那组,不给的那组不出现;回调拿到的是落点。
-    answer = [
-      MenuItemData(
-          label: '替换项', icon: LucideIcons.info, onTap: () => overrideHit++),
-    ];
-    final target = tester.getCenter(find.text('目标面'));
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('替换项'), findsOneWidget);
-    expect(find.text('默认项'), findsNothing);
-    expect(asked, [target]);
-    await tester.tap(find.text('替换项').last);
-    await tester.pumpAndSettle();
-    expect(overrideHit, 1, reason: '点的是替换组里的项,执行它自己的回调');
-    expect(defaultHit, 0);
-
-    // 返回 null:弹 items。
-    answer = null;
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('默认项'), findsOneWidget);
-    expect(find.text('替换项'), findsNothing);
-    await tester.tap(find.text('默认项').last);
-    await tester.pumpAndSettle();
-    expect(defaultHit, 1);
-
-    // 返回空列表:弹 items。
-    answer = [];
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('默认项'), findsOneWidget);
-    await tester.tap(find.text('默认项').last);
-    await tester.pumpAndSettle();
-    expect(defaultHit, 2);
-  });
-
-  testWidgets('组件:items 为空但给了 itemsOverrideFor:仍然挂手势,弹回调给的那组',
-      (tester) async {
-    var hit = 0;
-    await tester.pumpWidget(_host(
-      Scaffold(
-        body: Center(
-          child: ContextMenuRegion(
-            items: const [],
-            itemsOverrideFor: (_) => [
-              MenuItemData(
-                  label: '替换项', icon: LucideIcons.info, onTap: () => hit++),
-            ],
-            child: const Padding(
-                padding: EdgeInsets.all(24), child: Text('目标面')),
-          ),
-        ),
-      ),
-    ));
-
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('替换项'), findsOneWidget);
-    await tester.tap(find.text('替换项').last);
-    await tester.pumpAndSettle();
-    expect(hit, 1);
-  });
-
-  testWidgets('组件:items 为空、回调给的也是空:右键什么都不弹', (tester) async {
-    await tester.pumpWidget(_host(
-      Scaffold(
-        body: Center(
-          child: ContextMenuRegion(
-            items: const [],
-            itemsOverrideFor: (_) => const [],
-            child: const Padding(
-                padding: EdgeInsets.all(24), child: Text('目标面')),
-          ),
-        ),
-      ),
-    ));
-
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.byType(PopupMenuItem<String>), findsNothing);
-    // 也没有弹出一张空菜单(没有压进新的路由)。
-    expect(tester.state<NavigatorState>(find.byType(Navigator).first).canPop(),
-        isFalse);
   });
 
   // ─────────── F82 ADR-7:外面有宿主时登记给宿主、不挂手势 ───────────

@@ -42,6 +42,7 @@ import 'package:yucai_client/auth/domain/usecases/oidc_login_usecase.dart';
 import 'package:yucai_client/auth/presentation/bloc/auth_bloc.dart';
 import 'package:yucai_client/auth/presentation/bloc/auth_state.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -52,6 +53,8 @@ import 'package:yucai_client/holding/domain/entities/net_worth_entity.dart';
 import 'package:yucai_client/holding/domain/repositories/holding_repository.dart';
 import 'package:yucai_client/budget/domain/repositories/budget_repository.dart';
 import 'package:yucai_client/goal/domain/repositories/goal_repository.dart';
+
+import '../../core/selection/selection_test_support.dart';
 
 class _MockAccountRepo extends Mock implements AccountRepository {}
 class _MockTxnRepo extends Mock implements TransactionRepository {}
@@ -555,6 +558,52 @@ void main() {
         GoRouter.of(ctx).routerDelegate.currentConfiguration.uri.toString(),
         '/reports');
     expect(find.byType(CommandPalette), findsNothing, reason: '执行后关闭');
+  });
+
+  // ── F82 FR-15:拖选了一段文字之后,键盘快捷键照常 ──────────────────────
+  testWidgets('F82 拖选了一段文字之后按 Ctrl+K:命令面板照常打开(FR-15)',
+      (tester) async {
+    final txnRepo = getIt<TransactionRepository>();
+    when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
+        ListTransactionsResult(transactions: [
+          Transaction(
+            id: 't-lunch',
+            transactionDate: DateTime(2026, 12, 12, 12),
+            description: '午餐',
+            entries: const [
+              TransactionEntry(
+                  accountId: 'a1', debitCents: 3500, creditCents: 0),
+              TransactionEntry(
+                  accountId: 'a2', debitCents: 0, creditCents: 3500),
+            ],
+          ),
+        ], nextPageToken: '')));
+    await pumpShell(tester);
+    // 窗口放大到内容区放得下第一行(缺省的 800×600 里行在屏幕外,列表还没构建)。
+    tester.view.physicalSize = const Size(1440, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    GoRouter.of(tester.element(find.byType(Navigator).first)).go('/transactions');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    final Finder row = find.text('午餐');
+    expect(row, findsOneWidget, reason: '夹具前提:交易记录页上有一行');
+    await dragSelectPoints(
+        tester, charPointAt(tester, row, 0), charPointAt(tester, row, 1));
+    expect(pageControllerOf(tester).hasSelection, isTrue,
+        reason: '夹具前提:拖选出了一段文字');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyK);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(CommandPalette), findsOneWidget, reason: '命令面板照常打开');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
   });
 
   // ── 反馈1a(反馈⑥ 回归):shell 层不再持选区 scope ─────────────────────

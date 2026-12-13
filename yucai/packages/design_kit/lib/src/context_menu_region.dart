@@ -18,9 +18,6 @@
 /// 作用域(反馈1b 任务书钉死):只挂两类先例面 —— 交易记录行与账户卡;
 /// 不铺开全 app。左键交互不受影响(onSecondaryTapDown 只认右键,
 /// 不进主键手势竞技场)。
-///
-/// [ContextMenuRegion.itemsOverrideFor]:挂载区可以按落点换一组菜单项
-/// (例:落点在选中的文字上时弹选区菜单);不传时行为与原来相同。
 library;
 
 import 'package:flutter/material.dart';
@@ -140,18 +137,12 @@ class ContextMenuRegion extends StatefulWidget {
     super.key,
     required this.child,
     required this.items,
-    this.itemsOverrideFor,
   });
 
   final Widget child;
 
-  /// 菜单项;为空数组且没有 [itemsOverrideFor] 时不登记也不挂手势(右键无
-  /// 菜单的面零扰动)。
+  /// 菜单项;为空数组时不登记也不挂手势(右键无菜单的面零扰动)。
   final List<MenuItemData> items;
-
-  /// 右键落下时先问它:返回非空列表就弹这一组,返回 null 或空列表弹
-  /// [items]。不传时走原来的代码路径。
-  final List<MenuItemData>? Function(Offset globalPosition)? itemsOverrideFor;
 
   @override
   State<ContextMenuRegion> createState() => _ContextMenuRegionState();
@@ -165,8 +156,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
   ContextMenuRegionHost? _registeredHost;
   ContextMenuRegionEntry? _entry;
 
-  bool get _hasMenu =>
-      widget.items.isNotEmpty || widget.itemsOverrideFor != null;
+  bool get _hasMenu => widget.items.isNotEmpty;
 
   @override
   void didChangeDependencies() {
@@ -202,7 +192,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
 
   void _register(ContextMenuRegionHost host) {
     final ContextMenuRegionEntry entry =
-        ContextMenuRegionEntry(rect: _rect, itemsAt: _itemsAt);
+        ContextMenuRegionEntry(rect: _rect, itemsAt: (_) => widget.items);
     _entry = entry;
     _registeredHost = host;
     host.registerMenuRegion(entry);
@@ -225,11 +215,6 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
     return Rect.zero;
   }
 
-  List<MenuItemData> _itemsAt(Offset globalPosition) {
-    final override = widget.itemsOverrideFor?.call(globalPosition);
-    return override == null || override.isEmpty ? widget.items : override;
-  }
-
   @override
   Widget build(BuildContext context) {
     if (!_hasMenu || _host != null) return widget.child;
@@ -240,7 +225,7 @@ class _ContextMenuRegionState extends State<ContextMenuRegion> {
       onSecondaryTapDown: (TapDownDetails details) => showContextMenuAt(
         context,
         details.globalPosition,
-        _itemsAt(details.globalPosition),
+        widget.items,
       ),
       child: widget.child,
     );

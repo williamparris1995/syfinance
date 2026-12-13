@@ -1,8 +1,10 @@
-// F82 页面测试的共用助手:剪贴板替身、鼠标拖选、右键、触摸长按、连点、快捷键、
-// 示例交易行。
+// F82 页面测试的共用助手:真字体、剪贴板替身、鼠标拖选、右键、触摸长按、连点、
+// 快捷键、示例交易行。
 //
 // 手势助手只有这一份,页面测试一律用它。一个用例里可以有几次手势(先拖选再
 // 右键),每次手势收尾时把指针移走。
+import 'dart:io';
+
 import 'package:design_kit/design_kit.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -14,11 +16,37 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/theme/app_design.dart';
 
 String? _lastCopied;
 
 /// 最近一次写进剪贴板的文字。
 String? get lastCopied => _lastCopied;
+
+/// 应用的真字体(微软雅黑),页面测试在 setUpAll 里调一次。
+///
+/// 拖选选到哪些格取决于按下点的高度,而文字框的高低关系在测试字体里量不出
+/// 来:测试字体每个字一样宽、一样高,交易行里的日期在 56 像素的格里折成两行,
+/// 文字框正好盖住描述格的高度(code-ledger.md 任务 3 的发现)。本机没有这两个
+/// 字体文件时什么都不做,那种环境下依赖文字框高低关系的手势会不准。
+Future<void> loadAppFont() async {
+  final FontLoader loader = FontLoader(AppTypography.bodyFamily);
+  bool loaded = false;
+  for (final String path in <String>[
+    'C:/Windows/Fonts/msyh.ttc',
+    'C:/Windows/Fonts/msyhbd.ttc',
+  ]) {
+    final File file = File(path);
+    if (!file.existsSync()) continue;
+    final Uint8List bytes = file.readAsBytesSync();
+    loader.addFont(Future<ByteData>.value(
+        bytes.buffer.asByteData(bytes.offsetInBytes, bytes.lengthInBytes)));
+    loaded = true;
+  }
+  if (loaded) {
+    await loader.load();
+  }
+}
 
 /// 内存剪贴板替身(先例 context_menu_region_test._mockClipboard)。用例里调;
 /// 每次写入之前先把上次的内容清掉。

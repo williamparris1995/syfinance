@@ -190,37 +190,40 @@ class _TxnSearchFieldState extends State<TxnSearchField> {
   @override
   Widget build(BuildContext context) {
     final hasText = _controller.text.isNotEmpty;
-    return TextField(
-      controller: _controller,
-      // search 动作键(移动端「搜索」/桌面回车)→ onSubmitted 提交。
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        prefixIcon:
-            Icon(LucideIcons.search, size: 16, color: context.yucai.muted),
-        hintText: widget.hintText,
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        suffixIcon: hasText
-            ? IconButton(
-                tooltip: '清除搜索',
-                icon: Icon(LucideIcons.x, size: 15, color: context.yucai.muted),
-                onPressed: _clear,
-              )
-            : null,
-        border: OutlineInputBorder(
-          borderRadius: AppRadius.smBorder,
-          borderSide: BorderSide(color: context.yucai.border),
+    // F82:输入框不参与页身的选字(ADR-15)——框里打的字、占位提示由输入框自己管。
+    return SelectionContainer.disabled(
+      child: TextField(
+        controller: _controller,
+        // search 动作键(移动端「搜索」/桌面回车)→ onSubmitted 提交。
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          prefixIcon:
+              Icon(LucideIcons.search, size: 16, color: context.yucai.muted),
+          hintText: widget.hintText,
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          suffixIcon: hasText
+              ? IconButton(
+                  tooltip: '清除搜索',
+                  icon: Icon(LucideIcons.x, size: 15, color: context.yucai.muted),
+                  onPressed: _clear,
+                )
+              : null,
+          border: OutlineInputBorder(
+            borderRadius: AppRadius.smBorder,
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: AppRadius.smBorder,
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.smBorder,
-          borderSide: BorderSide(color: context.yucai.border),
-        ),
+        // 提交制:回车/完成键离散提交(修复逐键提交的焦点丢失缺陷)。
+        onSubmitted: widget.onCommit,
+        // 草稿制:仅草稿模式(mobile sheet)接线,列表筛选条传 null。
+        onChanged: widget.onChanged,
       ),
-      // 提交制:回车/完成键离散提交(修复逐键提交的焦点丢失缺陷)。
-      onSubmitted: widget.onCommit,
-      // 草稿制:仅草稿模式(mobile sheet)接线,列表筛选条传 null。
-      onChanged: widget.onChanged,
     );
   }
 }
@@ -592,28 +595,32 @@ class _Picker extends StatelessWidget {
     final all = FilterOption('', '全部$label');
     final fullOptions = [all, ...options];
     final selectedValue = value ?? '';
-    return DropdownButtonFormField<String>(
-      initialValue: selectedValue.isEmpty ? '' : selectedValue,
-      isExpanded: true,
-      decoration: InputDecoration(
-        labelText: label,
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        border: OutlineInputBorder(
-          borderRadius: AppRadius.smBorder,
-          borderSide: BorderSide(color: context.yucai.border),
+    // F82:下拉按钮不参与页身的选字(ADR-15):它把全部选项都留在页面里,不排除的话
+    // 全选会把没打开的选项也选走。
+    return SelectionContainer.disabled(
+      child: DropdownButtonFormField<String>(
+        initialValue: selectedValue.isEmpty ? '' : selectedValue,
+        isExpanded: true,
+        decoration: InputDecoration(
+          labelText: label,
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          border: OutlineInputBorder(
+            borderRadius: AppRadius.smBorder,
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: AppRadius.smBorder,
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.smBorder,
-          borderSide: BorderSide(color: context.yucai.border),
-        ),
+        items: [
+          for (final o in fullOptions)
+            DropdownMenuItem(value: o.value, child: Text(o.label)),
+        ],
+        onChanged: (v) => onChanged(v == '' ? null : v),
       ),
-      items: [
-        for (final o in fullOptions)
-          DropdownMenuItem(value: o.value, child: Text(o.label)),
-      ],
-      onChanged: (v) => onChanged(v == '' ? null : v),
     );
   }
 }
