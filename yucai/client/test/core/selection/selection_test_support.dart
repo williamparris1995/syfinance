@@ -238,6 +238,47 @@ Future<void> dragSelectText(WidgetTester t, Finder text) async {
 Future<void> markClipboard() =>
     Clipboard.setData(const ClipboardData(text: '@'));
 
+/// 逐页走查(spec FR-1「页身能拖选并复制」):页身接在页面级组件上,拖选一段单行
+/// 文字 [text] 之后复制,剪贴板里就是它。剪贴板替身、前台生命周期由这里装。
+Future<void> expectPageBodySelectable(WidgetTester t, String text) async {
+  installClipboardMock(t);
+  resumeLifecycle(t);
+  final Finder finder = find.text(text);
+  expect(finder, findsOneWidget, reason: '夹具前提:页身上有一段文字是「$text」');
+  expect(find.byType(PageTextSelection), findsOneWidget,
+      reason: '页身接在页面级组件上');
+  await markClipboard();
+  await dragSelectText(t, finder);
+  await pressCtrlC(t);
+  expect(lastCopied, text);
+}
+
+/// 全选再复制;剪贴板替身、前台生命周期要先装好。
+Future<void> selectAllAndCopy(WidgetTester t) async {
+  await markClipboard();
+  await selectAllFromController(t);
+  await pressCtrlC(t);
+}
+
+/// 复制出来的各行里,以 [prefix] 开头的第一行;没有时测试在这里失败。
+String copiedLineStartingWith(String prefix) {
+  for (final String line in (lastCopied ?? '').split('\n')) {
+    if (line.startsWith(prefix)) return line;
+  }
+  fail('复制出来的文字里没有以「$prefix」开头的一行:$lastCopied');
+}
+
+
+/// 页面上竖向滚动的第一个滚动区的滚动位置(整页的滚动区)。
+ScrollPosition pageScrollPosition(WidgetTester t) => t
+    .state<ScrollableState>(find
+        .descendant(
+            of: find.byType(PageTextSelection),
+            matching: find.byWidgetPredicate((Widget w) =>
+                w is Scrollable && axisDirectionToAxis(w.axisDirection) == Axis.vertical))
+        .first)
+    .position;
+
 Future<void> _pressCtrl(WidgetTester t, LogicalKeyboardKey key) async {
   await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
   await t.sendKeyEvent(key);

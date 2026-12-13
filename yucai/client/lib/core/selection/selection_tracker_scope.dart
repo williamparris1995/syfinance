@@ -77,7 +77,12 @@ class SelectionRegistry {
   }
 }
 
-/// 框架登记处的中间人:原样转交给 inner,同时记一笔(同一段再登记时更新它的层数)。
+/// 登记处转交给上面的那一份里的原段(不是转交件时就是它自己)。
+Selectable originalOf(Selectable selectable) =>
+    selectable is _Forwarded ? selectable.inner : selectable;
+
+/// 框架登记处的中间人:转交给 inner 的是这一段的转交件([_Forwarded]),同时记
+/// 一笔(同一段再登记时更新它的层数)。
 ///
 /// 撤销之后不再转交:有的部件在登记处离开页面之后才来撤销自己,这时上面的
 /// 登记处可能已经不在了。
@@ -95,17 +100,25 @@ class SelectionTracker implements SelectionRegistrar {
   final int depth;
 
   final Set<Selectable> _selectables = <Selectable>{};
+
+  /// 每一段交上去的那一份(转交件);撤销时靠它把同一份从上面撤掉。
+  final Map<Selectable, _Forwarded> _forwarded = <Selectable, _Forwarded>{};
   bool _released = false;
 
   /// 先转交、后记账:登记处直接套在另一个登记处里面时(中间没有滚动区),
   /// 转交会让外层把这一段按它的层数记一遍;里层的记录最后落下,才是对的层数。
+  /// 外层收到的已经是转交件时原样再往上交,不套两层;登记表里记的都是最里面
+  /// 的那一段。
   @override
   void add(Selectable selectable) {
     if (_released || !_selectables.add(selectable)) {
       return;
     }
-    inner.add(selectable);
-    registry._record(selectable, depth);
+    final _Forwarded forward =
+        selectable is _Forwarded ? selectable : _Forwarded(selectable);
+    _forwarded[selectable] = forward;
+    inner.add(forward);
+    registry._record(originalOf(selectable), depth);
   }
 
   @override
@@ -113,8 +126,8 @@ class SelectionTracker implements SelectionRegistrar {
     if (_released || !_selectables.remove(selectable)) {
       return;
     }
-    registry._release(selectable);
-    inner.remove(selectable);
+    registry._release(originalOf(selectable));
+    inner.remove(_forwarded.remove(selectable)!);
   }
 
   /// 登记处离开页面:还留着的那几段从两边一起撤掉。
@@ -124,11 +137,92 @@ class SelectionTracker implements SelectionRegistrar {
     }
     _released = true;
     for (final Selectable selectable in _selectables) {
-      registry._release(selectable);
-      inner.remove(selectable);
+      registry._release(originalOf(selectable));
+      inner.remove(_forwarded[selectable]!);
     }
     _selectables.clear();
+    _forwarded.clear();
   }
+}
+
+/// 登记处转交给上面的那一份:各处都原样交给 [inner],只有拖选的起点、终点
+/// 事件例外——落点不在这一段的上下沿之内、又在它左边时,把落点挪到它的左沿
+/// (纵坐标不动)。
+///
+/// 框架给滚动区的规则是「落点在滚动区的左边或者上边,就算在它前面」。页签条
+/// 这类窄的横向滚动条在页面上方居中时,在下面的卡片上从左往右拖,起点落在
+/// 页签条左边,框架就把页签条算成「在选区起点之前」,指针拖到它右边时整条被
+/// 选中。整段都在落点上下的东西,选不选只看上下,不看左右;落在它右边的本来
+/// 就算得对,不用管。纵坐标照旧交给框架,它自己按「整段在落点上面」算;拖选
+/// 不是从这条滚动条里开始的时,也不会触发它自动滚动。文字段不受影响:框架
+/// 对它们的规则本来就是整段在落点上面或者下面时只看上下。
+class _Forwarded implements Selectable {
+  const _Forwarded(this.inner);
+
+  final Selectable inner;
+
+  @override
+  SelectionResult dispatchSelectionEvent(SelectionEvent event) {
+    if (event is! SelectionEdgeUpdateEvent) {
+      return inner.dispatchSelectionEvent(event);
+    }
+    final Offset at = event.globalPosition;
+    Rect? band;
+    final Matrix4 transform = inner.getTransformTo(null);
+    for (final Rect rect in inner.boundingBoxes) {
+      final Rect global = MatrixUtils.transformRect(transform, rect);
+      band = band == null ? global : band.expandToInclude(global);
+    }
+    if (band == null || (band.top <= at.dy && at.dy <= band.bottom)) {
+      return inner.dispatchSelectionEvent(event);
+    }
+    final Offset clamped =
+        at.dx < band.left ? Offset(band.left, at.dy) : at;
+    final bool isEnd = event.type == SelectionEventType.endEdgeUpdate;
+    return inner.dispatchSelectionEvent(
+      isEnd
+          ? SelectionEdgeUpdateEvent.forEnd(
+              globalPosition: clamped, granularity: event.granularity)
+          : SelectionEdgeUpdateEvent.forStart(
+              globalPosition: clamped, granularity: event.granularity),
+    );
+  }
+
+  @override
+  void addListener(VoidCallback listener) => inner.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => inner.removeListener(listener);
+
+  @override
+  SelectionGeometry get value => inner.value;
+
+  @override
+  void pushHandleLayers(LayerLink? startHandle, LayerLink? endHandle) =>
+      inner.pushHandleLayers(startHandle, endHandle);
+
+  @override
+  SelectedContent? getSelectedContent() => inner.getSelectedContent();
+
+  @override
+  SelectedContentRange? getSelection() => inner.getSelection();
+
+  @override
+  int get contentLength => inner.contentLength;
+
+  @override
+  Matrix4 getTransformTo(RenderObject? ancestor) =>
+      inner.getTransformTo(ancestor);
+
+  @override
+  Size get size => inner.size;
+
+  @override
+  List<Rect> get boundingBoxes => inner.boundingBoxes;
+
+  /// 不转交:这一份没有自己的东西,原段的清理由原段自己管。
+  @override
+  void dispose() {}
 }
 
 /// 放在滚动区里面的部件。外面没有页面级组件、或者没有选区组件时原样透传。

@@ -18,6 +18,9 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/app/route_observer.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/core/widgets/page_cursor_stack.dart';
@@ -116,36 +119,39 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
     return Scaffold(
       backgroundColor: context.yucai.bg,
       // 创建入口移至全局 _TopBar(app_shell 路由感知创建按钮 /holdings/new)。
-      body: Column(
-        children: [
-          // 模块内 tab(Task 2 HoldingModuleTabs,持仓列表 active 金下划线)。
-          // 固定于内容区顶部,不随滚动消失(OD .tabs 位于 page-head 下,这里置
-          // 顶以保留模块导航常驻;page-head(_TopBar)随内容滚动)。
-          const HoldingModuleTabs(),
-          Expanded(
-            child: BlocBuilder<HoldingBloc, HoldingState>(
-              builder: (context, state) {
-                // 优先从 last 恢复背景(Error/Submitting 携带上次成功)。
-                final loaded = _loadedOf(state);
-          if (state is HoldingLoading && loaded == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state is HoldingError) {
-            // isPendingBackend(⏳ 端点 fail)→ 空态 + 待后端提示,非真错误。
-            if (state.isPendingBackend) {
-              return _emptyState(pending: true);
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Column(
+          children: [
+            // 模块内 tab(Task 2 HoldingModuleTabs,持仓列表 active 金下划线)。
+            // 固定于内容区顶部,不随滚动消失(OD .tabs 位于 page-head 下,这里置
+            // 顶以保留模块导航常驻;page-head(_TopBar)随内容滚动)。
+            const HoldingModuleTabs(),
+            Expanded(
+              child: BlocBuilder<HoldingBloc, HoldingState>(
+                builder: (context, state) {
+                  // 优先从 last 恢复背景(Error/Submitting 携带上次成功)。
+                  final loaded = _loadedOf(state);
+            if (state is HoldingLoading && loaded == null) {
+              return const Center(child: CircularProgressIndicator());
             }
-            // 真业务错误:有背景就降级渲染背景列表 + 顶部错误条;否则错误空态。
-            if (loaded == null) return _errorState(state.message);
-          }
-          if (loaded == null || loaded.holdings.isEmpty) {
-            return _emptyState();
-          }
-          return _content(loaded, state);
-              },
+            if (state is HoldingError) {
+              // isPendingBackend(⏳ 端点 fail)→ 空态 + 待后端提示,非真错误。
+              if (state.isPendingBackend) {
+                return _emptyState(pending: true);
+              }
+              // 真业务错误:有背景就降级渲染背景列表 + 顶部错误条;否则错误空态。
+              if (loaded == null) return _errorState(state.message);
+            }
+            if (loaded == null || loaded.holdings.isEmpty) {
+              return _emptyState();
+            }
+            return _content(loaded, state);
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -264,126 +270,129 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _TopBar(
-                count: loaded.holdings.length,
-                accountCount:
-                    loaded.holdings.map((h) => h.accountId).toSet().length,
-                preferred: preferred,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              // StatCard 2×2(对齐 .m-stats)。
-              _StatGrid(
-                totalMv: sumMvPreferred,
-                totalCost: sumCostPreferred,
-                totalPnl: sumPnlPreferred,
-                pnlRatio: pnlRatio,
-                up: upTotal,
-                preferred: preferred,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              // desk-grid:desktop(≥1024)饼图‖持仓表 并排;窄屏堆叠(对齐 OD
-              // .desk-grid 320px 1fr)。_StatGrid(4 横排 desktop)维持不动。
-              LayoutBuilder(builder: (ctx, c) {
-                final isDesktop = c.maxWidth >= 1024;
-                final pie = _AllocCard(
-                  key: const ValueKey('allocCard'),
-                  slices: _slicesByType(loaded.holdings, toPreferred),
-                );
-                final tableGroup = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // F9 FR-3 列表头部搜索框(提交制,core 通用 SearchField)。
-                    SearchField(
-                      value: _search,
-                      onCommit: (v) => setState(() {
-                        _search = v;
-                        _resetPaging();
-                      }),
-                      hintText: '搜索 symbol / 名称…',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _ChipsRow(
-                      holdings: loaded.holdings,
-                      active: loaded.typeFilter,
-                      onSelect: (t) {
-                        // typeFilter 变化 = 新查询:清游标栈回第 1 页(照 F7
-                        // 「筛选变化清栈重置」不变式)再重拉。
-                        setState(_resetPaging);
-                        context
-                            .read<HoldingBloc>()
-                            .add(LoadHoldingsRequested(typeFilter: t));
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _SectionHead(count: searched.length),
-                    const SizedBox(height: AppSpacing.sm),
-                    if (searched.isEmpty)
-                      // 搜索/筛选后空结果 → 友好空提示(对齐 security_page 口径;
-                      // 全量空态由 build 上游 _emptyState 承担)。
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Center(
-                          child: Text('未找到匹配的持仓',
-                              style: TextStyle(
-                                  color: context.yucai.muted, fontSize: 12)),
-                        ),
-                      )
-                    else ...[
-                      _HoldingList(
-                        key: const ValueKey('holdingList'),
-                        holdings: page,
-                        preferred: preferred,
-                        toPreferred: toPreferred,
-                      ),
-                      // F9 FR-3 底部分页条(单页整条隐藏;共享 PagerBar,
-                      // loading=false —— in-memory 切片无异步翻页请求)。
-                      if (hasMore || _pageIndex > 0) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        Center(
-                          child: PagerBar(
-                            pageIndex: _pageIndex,
-                            hasMore: hasMore,
-                            onPrev: _prevPage,
-                            onNext: () => _nextPage(end),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ],
-                );
-                if (!isDesktop) {
-                  return Column(
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _TopBar(
+                  count: loaded.holdings.length,
+                  accountCount:
+                      loaded.holdings.map((h) => h.accountId).toSet().length,
+                  preferred: preferred,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                // StatCard 2×2(对齐 .m-stats)。
+                _StatGrid(
+                  totalMv: sumMvPreferred,
+                  totalCost: sumCostPreferred,
+                  totalPnl: sumPnlPreferred,
+                  pnlRatio: pnlRatio,
+                  up: upTotal,
+                  preferred: preferred,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                // desk-grid:desktop(≥1024)饼图‖持仓表 并排;窄屏堆叠(对齐 OD
+                // .desk-grid 320px 1fr)。_StatGrid(4 横排 desktop)维持不动。
+                LayoutBuilder(builder: (ctx, c) {
+                  final isDesktop = c.maxWidth >= 1024;
+                  final pie = _AllocCard(
+                    key: const ValueKey('allocCard'),
+                    slices: _slicesByType(loaded.holdings, toPreferred),
+                  );
+                  final tableGroup = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      pie,
-                      const SizedBox(height: AppSpacing.lg),
-                      tableGroup,
+                      // F9 FR-3 列表头部搜索框(提交制,core 通用 SearchField)。
+                      SearchField(
+                        value: _search,
+                        onCommit: (v) => setState(() {
+                          _search = v;
+                          _resetPaging();
+                        }),
+                        hintText: '搜索 symbol / 名称…',
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      _ChipsRow(
+                        holdings: loaded.holdings,
+                        active: loaded.typeFilter,
+                        onSelect: (t) {
+                          // typeFilter 变化 = 新查询:清游标栈回第 1 页(照 F7
+                          // 「筛选变化清栈重置」不变式)再重拉。
+                          setState(_resetPaging);
+                          context
+                              .read<HoldingBloc>()
+                              .add(LoadHoldingsRequested(typeFilter: t));
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      _SectionHead(count: searched.length),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (searched.isEmpty)
+                        // 搜索/筛选后空结果 → 友好空提示(对齐 security_page 口径;
+                        // 全量空态由 build 上游 _emptyState 承担)。
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(
+                            child: Text('未找到匹配的持仓',
+                                style: TextStyle(
+                                    color: context.yucai.muted, fontSize: 12)),
+                          ),
+                        )
+                      else ...[
+                        _HoldingList(
+                          key: const ValueKey('holdingList'),
+                          holdings: page,
+                          preferred: preferred,
+                          toPreferred: toPreferred,
+                        ),
+                        // F9 FR-3 底部分页条(单页整条隐藏;共享 PagerBar,
+                        // loading=false —— in-memory 切片无异步翻页请求)。
+                        if (hasMore || _pageIndex > 0) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Center(
+                            child: PagerBar(
+                              pageIndex: _pageIndex,
+                              hasMore: hasMore,
+                              onPrev: _prevPage,
+                              onNext: () => _nextPage(end),
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 320, child: pie),
-                    const SizedBox(width: AppSpacing.lg),
-                    Expanded(child: tableGroup),
-                  ],
-                );
-              }),
-              const SizedBox(height: AppSpacing.lg),
-              // 多币种汇总(对齐 .m-currency)。
-              _CurrencyBar(
-                totalCents: sumMvPreferred,
-                byCurrency: byCurrency,
-                preferred: preferred,
-              ),
-            ],
+                  if (!isDesktop) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        pie,
+                        const SizedBox(height: AppSpacing.lg),
+                        tableGroup,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 320, child: pie),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(child: tableGroup),
+                    ],
+                  );
+                }),
+                const SizedBox(height: AppSpacing.lg),
+                // 多币种汇总(对齐 .m-currency)。
+                _CurrencyBar(
+                  totalCents: sumMvPreferred,
+                  byCurrency: byCurrency,
+                  preferred: preferred,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -622,7 +631,10 @@ class _StatGrid extends StatelessWidget {
             mainAxisSpacing: AppSpacing.sm,
             crossAxisSpacing: AppSpacing.sm,
             childAspectRatio: 2.2,
-            children: cards,
+            // F82:网格是滚动区,每一格套一层登记处。
+            children: [
+              for (final Widget card in cards) SelectionTrackerScope(child: card),
+            ],
           );
         }
         // desktop/tablet:四卡横排。
@@ -772,10 +784,13 @@ class _ChipsRow extends StatelessWidget {
         itemBuilder: (_, i) {
           final (type, label, count) = entries[i];
           final isActive = type == active;
-          return _Chip(
-            label: '$label $count',
-            active: isActive,
-            onTap: () => onSelect(type),
+          // F82:横向滚动条是滚动区,里面套一层登记处。
+          return SelectionTrackerScope(
+            child: _Chip(
+              label: '$label $count',
+              active: isActive,
+              onTap: () => onSelect(type),
+            ),
           );
         },
       ),
@@ -908,133 +923,136 @@ class _HoldingCard extends StatelessWidget {
         ? (kHoldingTypeLabels[holding.securityType!] ?? '')
         : '';
 
-    return DataCard(
-      onTap: () => context.push('/holdings/${holding.id}'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 顶部:symbol + 名称 + 市值/现价。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        Text(holding.securitySymbol,
-                            style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                fontFamily: AppTypography.displayFamily,
-                                fontFamilyFallback:
-                                    AppTypography.displayFallback)),
-                        if (typeLabel.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: context.yucai.accentSoft,
-                              borderRadius: BorderRadius.circular(9999),
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        onTap: () => context.push('/holdings/${holding.id}'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 顶部:symbol + 名称 + 市值/现价。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Text(holding.securitySymbol,
+                              style: const TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  fontFamily: AppTypography.displayFamily,
+                                  fontFamilyFallback:
+                                      AppTypography.displayFallback)),
+                          if (typeLabel.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: context.yucai.accentSoft,
+                                borderRadius: BorderRadius.circular(9999),
+                              ),
+                              child: Text(typeLabel,
+                                  style: TextStyle(
+                                      fontSize: 10.5,
+                                      color: context.yucai.accentDeep,
+                                      fontWeight: FontWeight.w500)),
                             ),
-                            child: Text(typeLabel,
-                                style: TextStyle(
-                                    fontSize: 10.5,
-                                    color: context.yucai.accentDeep,
-                                    fontWeight: FontWeight.w500)),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 3),
-                    Text(holding.securityName,
-                        style: TextStyle(
-                            fontSize: 11.5, color: context.yucai.muted)),
-                  ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(holding.securityName,
+                          style: TextStyle(
+                              fontSize: 11.5, color: context.yucai.muted)),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(_fmtSymbol(mvP, preferred),
-                      style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: AppTypography.tabularFigures)),
-                  if (holding.currentPriceCents != null)
-                    Text(
-                      '现价 ${_fmtRaw(holding.currentPriceCents!, code)}',
-                      style: TextStyle(
-                          fontSize: 11, color: context.yucai.muted),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // 中部:sparkline + 盈亏 pill。
-          Row(
-            children: [
-              // sparkline:无历史价时用 [avgCost, currentPrice] 两点近似走势。
-              HoldingSparkline(
-                points: _sparkPoints(),
-                up: up,
-                width: 96,
-                height: 30,
-              ),
-              const Spacer(),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: pnlColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(9999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
+                const SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    Icon(
-                        up ? LucideIcons.trendingUp : LucideIcons.trendingDown,
-                        size: 13,
-                        color: pnlColor),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
-                      style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: pnlColor,
-                          fontFeatures: AppTypography.tabularFigures),
-                    ),
+                    Text(_fmtSymbol(mvP, preferred),
+                        style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: AppTypography.tabularFigures)),
+                    if (holding.currentPriceCents != null)
+                      Text(
+                        '现价 ${_fmtRaw(holding.currentPriceCents!, code)}',
+                        style: TextStyle(
+                            fontSize: 11, color: context.yucai.muted),
+                      ),
                   ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // meta:持有量 / 成本价 / 盈亏。
-          Wrap(
-            spacing: 14,
-            runSpacing: 5,
-            children: [
-              _MetaKV(
-                  k: '持有量',
-                  v: _fmtQuantity(holding.quantity)),
-              _MetaKV(
-                  k: '成本价',
-                  v: _fmtRaw(holding.avgCostCents, code)),
-              _MetaKV(
-                k: '盈亏',
-                v: '${pnlP >= 0 ? '+' : '-'}${_fmtSymbol(pnlP.abs(), preferred)}',
-                vColor: pnlColor,
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+            const SizedBox(height: 10),
+            // 中部:sparkline + 盈亏 pill。
+            Row(
+              children: [
+                // sparkline:无历史价时用 [avgCost, currentPrice] 两点近似走势。
+                HoldingSparkline(
+                  points: _sparkPoints(),
+                  up: up,
+                  width: 96,
+                  height: 30,
+                ),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: pnlColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                          up ? LucideIcons.trendingUp : LucideIcons.trendingDown,
+                          size: 13,
+                          color: pnlColor),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: pnlColor,
+                            fontFeatures: AppTypography.tabularFigures),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            // meta:持有量 / 成本价 / 盈亏。
+            Wrap(
+              spacing: 14,
+              runSpacing: 5,
+              children: [
+                _MetaKV(
+                    k: '持有量',
+                    v: _fmtQuantity(holding.quantity)),
+                _MetaKV(
+                    k: '成本价',
+                    v: _fmtRaw(holding.avgCostCents, code)),
+                _MetaKV(
+                  k: '盈亏',
+                  v: '${pnlP >= 0 ? '+' : '-'}${_fmtSymbol(pnlP.abs(), preferred)}',
+                  vColor: pnlColor,
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

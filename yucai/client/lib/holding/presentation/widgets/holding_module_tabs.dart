@@ -4,6 +4,7 @@
 // 放各 holding 页顶部(page-head 下)。横向 4 格,窄屏横滚。
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 
 const _tabs = <_Tab>[
@@ -31,15 +32,18 @@ class HoldingModuleTabs extends StatelessWidget {
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final t in _tabs)
-              _TabItem(
-                label: t.label,
-                active: current == t.route,
-                onTap: () => context.go(t.route),
-              ),
-          ],
+        child: SelectionTrackerScope(
+          // F82:横向滚动条是滚动区,里面套一层登记处,页签文字才各自是一段。
+          child: Row(
+            children: [
+              for (final t in _tabs)
+                _TabItem(
+                  label: t.label,
+                  active: current == t.route,
+                  onTap: () => context.go(t.route),
+                ),
+            ],
+          ),
         ),
       ),
     );

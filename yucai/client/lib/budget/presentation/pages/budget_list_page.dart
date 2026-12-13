@@ -29,6 +29,9 @@ import 'package:yucai_client/budget/domain/entities/budget_entity.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_bloc.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_event.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_state.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -82,16 +85,19 @@ class _BudgetListPageState extends State<BudgetListPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocBuilder<BudgetBloc, BudgetState>(
-        builder: (context, state) {
-          // topbar 永远显示(标题 + sub + 月份切换 + 新建),body 三态切换。
-          return Column(
-            children: [
-              _topbar(state),
-              Expanded(child: _body(state)),
-            ],
-          );
-        },
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocBuilder<BudgetBloc, BudgetState>(
+          builder: (context, state) {
+            // topbar 永远显示(标题 + sub + 月份切换 + 新建),body 三态切换。
+            return Column(
+              children: [
+                _topbar(state),
+                Expanded(child: _body(state)),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -191,16 +197,19 @@ class _BudgetListPageState extends State<BudgetListPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _statusFilterRow(monthBudgets),
-              const SizedBox(height: AppSpacing.sm),
-              _groups(_applyStatusFilter(monthBudgets)),
-            ],
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _statusFilterRow(monthBudgets),
+                const SizedBox(height: AppSpacing.sm),
+                _groups(_applyStatusFilter(monthBudgets)),
+              ],
+            ),
           ),
         ),
       ),
@@ -625,149 +634,152 @@ class _BudgetCard extends StatelessWidget {
     final pctLabel = '${budget.usagePct.toStringAsFixed(0)}%';
     final remaining = budget.totalRemainingCents;
 
-    return DataCard(
-      key: ValueKey('budgetCard_${budget.id}'),
-      onTap: () => context.push('/budgets/${budget.id}'),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 左侧 status 色条(对齐原型 .budget-card.over/.normal border-left)。
-            Container(
-              width: 3,
-              margin: const EdgeInsets.only(right: AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: accentColor,
-                borderRadius: BorderRadius.circular(2),
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        key: ValueKey('budgetCard_${budget.id}'),
+        onTap: () => context.push('/budgets/${budget.id}'),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 左侧 status 色条(对齐原型 .budget-card.over/.normal border-left)。
+              Container(
+                width: 3,
+                margin: const EdgeInsets.only(right: AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 顶部:Name + Month(左)+ UsagePct% pill(右)。
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(budget.name,
-                                style: const TextStyle(
-                                    fontSize: 15,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 顶部:Name + Month(左)+ UsagePct% pill(右)。
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(budget.name,
+                                  style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      fontFamily: AppTypography.displayFamily,
+                                      fontFamilyFallback:
+                                          AppTypography.displayFallback)),
+                              const SizedBox(height: 3),
+                              Row(
+                                children: [
+                                  Icon(LucideIcons.calendar,
+                                      size: 12, color: context.yucai.muted),
+                                  const SizedBox(width: 4),
+                                  Text(budget.month,
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: context.yucai.muted,
+                                          fontFeatures:
+                                              AppTypography.tabularFigures)),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        // UsagePct% pill(超支红 / 正常金)。
+                        Container(
+                          key: const ValueKey('budgetPctPill'),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: ringColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(9999),
+                          ),
+                          child: Text(
+                            pctLabel,
+                            style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: ringColor,
+                                fontFeatures: AppTypography.tabularFigures),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // 中部:ConicProgressRing(左)+ TotalActual/TotalAmount(右)。
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        ConicProgressRing(
+                          key: const ValueKey('budgetCardRing'),
+                          progress: ringValue,
+                          color: ringColor,
+                          pctLabel: pctLabel,
+                          size: ConicRingSize.md,
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _fmtSymbol(budget.totalActualCents,
+                                    budget.currencyCode),
+                                style: TextStyle(
+                                    fontSize: 16,
                                     fontWeight: FontWeight.w600,
-                                    fontFamily: AppTypography.displayFamily,
-                                    fontFamilyFallback:
-                                        AppTypography.displayFallback)),
-                            const SizedBox(height: 3),
-                            Row(
-                              children: [
-                                Icon(LucideIcons.calendar,
-                                    size: 12, color: context.yucai.muted),
-                                const SizedBox(width: 4),
-                                Text(budget.month,
-                                    style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: context.yucai.muted,
-                                        fontFeatures:
-                                            AppTypography.tabularFigures)),
-                              ],
-                            ),
-                          ],
+                                    color: over ? context.yucai.negative : context.yucai.fg,
+                                    fontFeatures:
+                                        AppTypography.tabularFigures),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '预算 ${_fmtSymbol(budget.totalAmountCents, budget.currencyCode)}',
+                                style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: context.yucai.muted,
+                                    fontFeatures:
+                                        AppTypography.tabularFigures),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      // UsagePct% pill(超支红 / 正常金)。
-                      Container(
-                        key: const ValueKey('budgetPctPill'),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: ringColor.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(9999),
-                        ),
-                        child: Text(
-                          pctLabel,
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // 底部:剩余/超支。
+                    Row(
+                      children: [
+                        Icon(
+                            over
+                                ? LucideIcons.alertTriangle
+                                : LucideIcons.checkCircle2,
+                            size: 13,
+                            color: over ? context.yucai.negative : context.yucai.positive),
+                        const SizedBox(width: 4),
+                        Text(
+                          over
+                              ? '超支 ${_fmtSymbol(remaining.abs(), budget.currencyCode)}'
+                              : '剩余 ${_fmtSymbol(remaining, budget.currencyCode)}',
                           style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
+                              color: over
+                                  ? context.yucai.negative
+                                  : context.yucai.positive,
                               fontWeight: FontWeight.w600,
-                              color: ringColor,
                               fontFeatures: AppTypography.tabularFigures),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  // 中部:ConicProgressRing(左)+ TotalActual/TotalAmount(右)。
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      ConicProgressRing(
-                        key: const ValueKey('budgetCardRing'),
-                        progress: ringValue,
-                        color: ringColor,
-                        pctLabel: pctLabel,
-                        size: ConicRingSize.md,
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _fmtSymbol(budget.totalActualCents,
-                                  budget.currencyCode),
-                              style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: over ? context.yucai.negative : context.yucai.fg,
-                                  fontFeatures:
-                                      AppTypography.tabularFigures),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '预算 ${_fmtSymbol(budget.totalAmountCents, budget.currencyCode)}',
-                              style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: context.yucai.muted,
-                                  fontFeatures:
-                                      AppTypography.tabularFigures),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  // 底部:剩余/超支。
-                  Row(
-                    children: [
-                      Icon(
-                          over
-                              ? LucideIcons.alertTriangle
-                              : LucideIcons.checkCircle2,
-                          size: 13,
-                          color: over ? context.yucai.negative : context.yucai.positive),
-                      const SizedBox(width: 4),
-                      Text(
-                        over
-                            ? '超支 ${_fmtSymbol(remaining.abs(), budget.currencyCode)}'
-                            : '剩余 ${_fmtSymbol(remaining, budget.currencyCode)}',
-                        style: TextStyle(
-                            fontSize: 12,
-                            color: over
-                                ? context.yucai.negative
-                                : context.yucai.positive,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: AppTypography.tabularFigures),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

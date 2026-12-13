@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/core/widgets/debt_delete_confirm.dart';
@@ -132,22 +134,25 @@ class DebtTypeAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(11),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        initial,
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          color: color,
-          fontFamily: AppTypography.displayFamily,
-          fontFamilyFallback: AppTypography.displayFallback,
+    // F82:不参与页身的选字(spec 的 FR-18)。
+    return SelectionContainer.disabled(
+      child: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(11),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          initial,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: color,
+            fontFamily: AppTypography.displayFamily,
+            fontFamilyFallback: AppTypography.displayFallback,
+          ),
         ),
       ),
     );
@@ -650,17 +655,20 @@ class DebtListStatStrip extends StatelessWidget {
       if (needScroll) {
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: c.maxWidth),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    SizedBox(width: 170, child: _StatCard(data: cards[i])),
-                    if (i < cards.length - 1) const SizedBox(width: 14),
+          // F82:横向滚动条是滚动区,里面套一层登记处。
+          child: SelectionTrackerScope(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: c.maxWidth),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      SizedBox(width: 170, child: _StatCard(data: cards[i])),
+                      if (i < cards.length - 1) const SizedBox(width: 14),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1636,7 +1644,10 @@ class DebtListCard extends StatelessWidget {
                 : _narrowFullCard(context),
       );
     }
-    return isSettled ? Opacity(opacity: 0.6, child: card) : card;
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: isSettled ? Opacity(opacity: 0.6, child: card) : card,
+    );
   }
 
   bool get _hasNext =>

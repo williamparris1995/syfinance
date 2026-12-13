@@ -32,6 +32,8 @@ import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/receivables_page.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements DebtRepository {}
 
 class _MockSummaryRepo extends Mock implements ReceivablesSummaryRepository {}
@@ -587,5 +589,34 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('李四'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(receivables));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '张三');
+  });
+
+  testWidgets('F82 全选复制:每张债权卡占一行,卡片自己的内容在同一行(FR-5)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(receivables));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(
+        copiedLineStartingWith('张三'),
+        '张三\t私人借款\t剩余应收\t收回进度\t40.0%\t年利率\t0.00%\t借出 ¥50,000.00 · 2026-01-01 · 等额本金\t¥30,000.00\t到期日\t2026-12-30\t已收\t¥20,000.00\t下次收款 · 第 5 期 · 2026-12-30 · ¥2,500.00\t详情\t收款');
+    expect(copiedLineStartingWith('李四'), startsWith('李四\t私人借款\t'));
+    expect(lastCopied!.split('\n').where((String l) => l.startsWith('李四')),
+        hasLength(1), reason: '两张卡各占一行');
   });
 }

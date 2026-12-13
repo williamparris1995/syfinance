@@ -14,6 +14,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
@@ -25,6 +27,9 @@ import 'package:yucai_client/holding/presentation/bloc/holding_event.dart';
 import 'package:yucai_client/holding/presentation/widgets/holding_module_tabs.dart';
 import 'package:go_router/go_router.dart';
 import 'package:yucai_client/holding/presentation/pages/holdings_page.dart';
+import 'package:yucai_client/holding/presentation/widgets/holding_pie_chart.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 /// 包一层 GoRouter(holdings_page 其他部分仍可能用 GoRouterState.of,保留祖先)。
 Widget _routed(Widget child) => MaterialApp.router(
@@ -541,5 +546,78 @@ void main() {
       expect(find.text('SYM19'), findsOneWidget);
       expect(find.text('SYM01'), findsOneWidget);
     });
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '贵州茅台');
+  });
+
+  testWidgets('F82 全选复制:每张持仓卡占一行,页签各是一格(FR-5)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(lastCopied!.split('\n').first,
+        '持仓列表\tSecurity 管理\t收益统计\t投资目标',
+        reason: '页签文字各是一格');
+    expect(copiedLineStartingWith('全部 2'), '全部 2\t股票 1\tETF 1',
+        reason: '类型筛选条上的文字各是一格');
+    expect(
+        copiedLineStartingWith('600519'),
+        '600519\t股票\t¥200,000.00\t贵州茅台\t现价 ¥20000.00\t+1.76%\t持有量 100\t成本价 ¥17000.00\t盈亏 +¥30,000.00');
+  });
+
+
+  testWidgets('F82 手机宽度:统计四格各是一格,全选复制时格间是制表符', (t) async {
+    t.view.physicalSize = mobile;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(copiedLineStartingWith('总市值'), startsWith('总市值\t'),
+        reason: '网格里每一格的文字各自是一段');
+  });
+
+  testWidgets('F82 持仓占比图里的数字选不中;图旁边的卡片能拖选(FR-18)',
+      (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+    final Rect chart = t.getRect(find.byType(HoldingPieChart));
+    expect(
+        find.descendant(
+            of: find.byType(HoldingPieChart), matching: find.byType(Text)),
+        findsWidgets,
+        reason: '夹具前提:图里有文字');
+    expect(
+        c.registry.pieces.where((SelectionPiece piece) => piece.selectable
+            .boundingBoxes
+            .any((Rect r) =>
+                chart.contains(r.topLeft) && chart.contains(r.bottomRight))),
+        isEmpty,
+        reason: '图里的文字不参与选字');
+
+    await expectPageBodySelectable(t, '贵州茅台');
   });
 }

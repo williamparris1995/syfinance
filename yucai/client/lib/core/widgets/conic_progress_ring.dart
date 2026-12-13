@@ -105,51 +105,54 @@ class ConicProgressRing extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spec = ConicRingSpec.of(size);
-    return SizedBox(
-      width: spec.outer,
-      height: spec.outer,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          CustomPaint(
-            key: const ValueKey('conicRingBar'),
-            size: Size.square(spec.outer),
-            painter: _ConicRingPainter(
-              progress: progress.clamp(0.0, 1.0),
-              color: color,
-              trackColor: trackColor ?? context.yucai.border,
-              strokeWidth: spec.strokeWidth,
-              gradient: gradient,
+    // F82:不参与页身的选字(spec 的 FR-18)。
+    return SelectionContainer.disabled(
+      child: SizedBox(
+        width: spec.outer,
+        height: spec.outer,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            CustomPaint(
+              key: const ValueKey('conicRingBar'),
+              size: Size.square(spec.outer),
+              painter: _ConicRingPainter(
+                progress: progress.clamp(0.0, 1.0),
+                color: color,
+                trackColor: trackColor ?? context.yucai.border,
+                strokeWidth: spec.strokeWidth,
+                gradient: gradient,
+              ),
             ),
-          ),
-          if (pctLabel != null)
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  pctLabel!,
-                  key: const ValueKey('conicRingPct'),
-                  style: TextStyle(
-                    fontSize: spec.pctFontSize,
-                    fontWeight: FontWeight.w700,
-                    color: context.yucai.fg,
-                    fontFeatures: AppTypography.tabularFigures,
-                  ),
-                ),
-                if (subLabel != null) ...[
-                  const SizedBox(height: 2),
+            if (pctLabel != null)
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(
-                    subLabel!,
-                    key: const ValueKey('conicRingSub'),
+                    pctLabel!,
+                    key: const ValueKey('conicRingPct'),
                     style: TextStyle(
-                      fontSize: 9,
-                      color: context.yucai.muted,
+                      fontSize: spec.pctFontSize,
+                      fontWeight: FontWeight.w700,
+                      color: context.yucai.fg,
+                      fontFeatures: AppTypography.tabularFigures,
                     ),
                   ),
+                  if (subLabel != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subLabel!,
+                      key: const ValueKey('conicRingSub'),
+                      style: TextStyle(
+                        fontSize: 9,
+                        color: context.yucai.muted,
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }

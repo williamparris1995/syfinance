@@ -7,6 +7,9 @@ import 'package:yucai_client/backup/domain/entities/backup_settings_entity.dart'
 import 'package:yucai_client/backup/presentation/bloc/backup_settings_bloc.dart';
 import 'package:yucai_client/backup/presentation/bloc/backup_settings_event.dart';
 import 'package:yucai_client/backup/presentation/bloc/backup_settings_state.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 
 /// 自动备份配置页（settings 子页 /settings/backup/auto，P1 Task 5）。
@@ -61,29 +64,32 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocListener<BackupSettingsBloc, BackupSettingsState>(
-        // 仅保存成功 / 保存失败时弹 SnackBar：
-        // - Saved：固定提示「已保存」。
-        // - Error 且 prev 已有 settings（即 load 成功过、save 失败）：弹错误
-        //   信息。首载 load 失败由 _errorState 全屏展示，无需 SnackBar 重复。
-        listenWhen: (prev, curr) =>
-            curr is BackupSettingsSaved ||
-            (curr is BackupSettingsError && prev.settings != null),
-        listener: (ctx, state) {
-          final msg = state is BackupSettingsSaved
-              ? state.message
-              : (state is BackupSettingsError ? state.message : null);
-          if (msg != null) {
-            ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(msg)));
-          }
-        },
-        child: SafeArea(
-          child: Column(
-            children: [
-              _topbar(),
-              Divider(height: 1, color: context.yucai.border),
-              Expanded(child: _body()),
-            ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocListener<BackupSettingsBloc, BackupSettingsState>(
+          // 仅保存成功 / 保存失败时弹 SnackBar：
+          // - Saved：固定提示「已保存」。
+          // - Error 且 prev 已有 settings（即 load 成功过、save 失败）：弹错误
+          //   信息。首载 load 失败由 _errorState 全屏展示，无需 SnackBar 重复。
+          listenWhen: (prev, curr) =>
+              curr is BackupSettingsSaved ||
+              (curr is BackupSettingsError && prev.settings != null),
+          listener: (ctx, state) {
+            final msg = state is BackupSettingsSaved
+                ? state.message
+                : (state is BackupSettingsError ? state.message : null);
+            if (msg != null) {
+              ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(msg)));
+            }
+          },
+          child: SafeArea(
+            child: Column(
+              children: [
+                _topbar(),
+                Divider(height: 1, color: context.yucai.border),
+                Expanded(child: _body()),
+              ],
+            ),
           ),
         ),
       ),
@@ -142,60 +148,63 @@ class _BackupSettingsPageState extends State<BackupSettingsPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.md, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('自动备份',
-                  style: TextStyle(
-                      color: context.yucai.fg,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      fontFamily: AppTypography.displayFamily,
-                      fontFamilyFallback: AppTypography.displayFallback)),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '开启后服务端将按设定频率自动生成本地备份',
-                style: TextStyle(color: context.yucai.muted, fontSize: 13),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _SettingsCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _SwitchRow(
-                      label: '启用自动备份',
-                      description: '关闭后仅保留手动备份',
-                      value: _autoBackup,
-                      onChanged: saving
-                          ? null
-                          : (v) => setState(() => _autoBackup = v),
-                    ),
-                    if (_autoBackup) ...[
-                      Divider(height: 1, color: context.yucai.border),
-                      const SizedBox(height: AppSpacing.md),
-                      _IntervalRow(
-                        value: _intervalHours,
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('自动备份',
+                    style: TextStyle(
+                        color: context.yucai.fg,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        fontFamily: AppTypography.displayFamily,
+                        fontFamilyFallback: AppTypography.displayFallback)),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  '开启后服务端将按设定频率自动生成本地备份',
+                  style: TextStyle(color: context.yucai.muted, fontSize: 13),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _SettingsCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _SwitchRow(
+                        label: '启用自动备份',
+                        description: '关闭后仅保留手动备份',
+                        value: _autoBackup,
                         onChanged: saving
                             ? null
-                            : (h) => setState(() => _intervalHours = h),
+                            : (v) => setState(() => _autoBackup = v),
                       ),
+                      if (_autoBackup) ...[
+                        Divider(height: 1, color: context.yucai.border),
+                        const SizedBox(height: AppSpacing.md),
+                        _IntervalRow(
+                          value: _intervalHours,
+                          onChanged: saving
+                              ? null
+                              : (h) => setState(() => _intervalHours = h),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: saving ? null : _onSave,
-                  icon: const Icon(LucideIcons.save, size: 18),
-                  label: const Text('保存'),
+                const SizedBox(height: AppSpacing.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: saving ? null : _onSave,
+                    icon: const Icon(LucideIcons.save, size: 18),
+                    label: const Text('保存'),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -283,32 +292,35 @@ class _SwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label,
-                  style: TextStyle(
-                      color: context.yucai.fg,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Text(description,
-                  style: TextStyle(
-                      color: context.yucai.muted, fontSize: 12)),
-            ],
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label,
+                    style: TextStyle(
+                        color: context.yucai.fg,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(description,
+                    style: TextStyle(
+                        color: context.yucai.muted, fontSize: 12)),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Switch(
-          value: value,
-          onChanged: onChanged,
-          activeThumbColor: context.yucai.accent,
-        ),
-      ],
+          const SizedBox(width: AppSpacing.md),
+          Switch(
+            value: value,
+            onChanged: onChanged,
+            activeThumbColor: context.yucai.accent,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -334,39 +346,42 @@ class _IntervalRow extends StatelessWidget {
   Widget build(BuildContext context) {
     // F63 FR-5:4 值频率下拉改分段(审计 C①)。
     final v = _options.contains(value) ? value : 24;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('备份频率',
-                  style: TextStyle(
-                      color: context.yucai.fg,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600)),
-              const SizedBox(height: 2),
-              Text('两次自动备份之间的间隔',
-                  style: TextStyle(
-                      color: context.yucai.muted, fontSize: 12)),
-            ],
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('备份频率',
+                    style: TextStyle(
+                        color: context.yucai.fg,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text('两次自动备份之间的间隔',
+                    style: TextStyle(
+                        color: context.yucai.muted, fontSize: 12)),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        SegmentedButton<int>(
-          segments: _options
-              .map((h) => ButtonSegment(value: h, label: Text(_label(h))))
-              .toList(),
-          selected: {v},
-          onSelectionChanged: (sel) => onChanged?.call(sel.first),
-          showSelectedIcon: false,
-          style: const ButtonStyle(
-            visualDensity: VisualDensity.compact,
-            textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 13)),
+          const SizedBox(width: AppSpacing.md),
+          SegmentedButton<int>(
+            segments: _options
+                .map((h) => ButtonSegment(value: h, label: Text(_label(h))))
+                .toList(),
+            selected: {v},
+            onSelectionChanged: (sel) => onChanged?.call(sel.first),
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 13)),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

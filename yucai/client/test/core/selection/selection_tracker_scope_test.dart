@@ -3,12 +3,15 @@
 // 选中矩形是窗口坐标。
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show Selectable, SelectionRegistrar;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/selection/tracked_list_view.dart';
+
+import 'selection_test_support.dart';
 
 /// 路由稳定下来之后过渡门才挂选区组件:挂上去之后再出一帧。
 Future<void> pump(WidgetTester t, Widget child) async {
@@ -523,7 +526,7 @@ void main() {
     expect(s.a.registry.pieces, isEmpty);
     expect(s.b.registry.pieces, hasLength(1));
     expect(s.b.registry.pieces.single.selectable, isNot(same(leftover)));
-    expect(s.innerA.removed, contains(same(leftover)));
+    expect(s.innerA.removed.map(originalOf), contains(same(leftover)));
   });
 
   testWidgets('上面的登记处换了、控制器没换:旧的那个先撤掉,自己留着的段一并撤掉', (t) async {
@@ -538,12 +541,112 @@ void main() {
     // 留下来的那段不会自己来撤销:旧登记处离开时得把它从登记表和上面一起撤掉。
     expect(s.a.registry.pieces.map((SelectionPiece p) => p.selectable),
         isNot(contains(same(leftover))));
-    expect(s.innerA.removed, contains(same(leftover)));
+    expect(s.innerA.removed.map(originalOf), contains(same(leftover)));
     expect(s.innerB.added, isNot(contains(same(leftover))));
     // 文字重新登记到新的登记处上。
     expect(s.a.registry.pieces, hasLength(1));
     expect(s.innerB.added, hasLength(1));
   });
+
+  testWidgets('窄的横向滚动条在落点上方、落点在它左边:它不进选区(页签条不跟着卡片被选中)', (t) async {
+    resumeLifecycle(t);
+    await pump(
+        t,
+        const Padding(
+          // 整体离页面左上角留出边距:段的本地坐标与窗口坐标不一样。
+          padding: EdgeInsets.only(left: 300, top: 100),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Center(
+                child: SizedBox(
+                  width: 200,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Text('页签条'),
+                  ),
+                ),
+              ),
+              SizedBox(height: 200),
+              Text('卡片文字'),
+            ],
+          ),
+        ));
+    final PageSelectionController controller =
+        PageSelectionScope.of(t.element(find.text('页签条')));
+    final Rect tab = t.getRect(find.text('页签条'));
+    final Finder cardText = find.text('卡片文字');
+    final Rect card = t.getRect(cardText);
+    expect(tab.left, greaterThan(card.right), reason: '夹具前提:卡片在页签条左边');
+
+    // 在卡片上从左往右拖:拖选被认下来的时候指针已经往右挪了一段(不到拖动阈值
+    // 的两倍),仍在卡片文字上;终点在页签条下边、右半边。
+    final Offset start = Offset(card.left, card.center.dy);
+    final TestGesture gesture =
+        await t.startGesture(start, kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 100));
+    await gesture.moveTo(Offset(card.left + 20, card.center.dy));
+    await t.pump(const Duration(milliseconds: 16));
+    await gesture.moveTo(Offset(tab.center.dx, card.center.dy));
+    await t.pump(const Duration(milliseconds: 16));
+    await gesture.up();
+    await gesture.removePointer();
+    await t.pump(const Duration(milliseconds: 200));
+
+    final List<(String, int)> selected = selectedPiecesOf(controller);
+    expect(selected, hasLength(1), reason: '只有卡片上的文字');
+    expect('卡片文字', contains(selected.single.$1));
+  });
+
+  testWidgets('从横向滚动条里开始拖、拖到下面的文字:滚动条里从起点到末尾都选中', (t) async {
+    resumeLifecycle(t);
+    await pump(
+        t,
+        const Padding(
+          // 整体离页面左上角留出边距:段的本地坐标与窗口坐标不一样。
+          padding: EdgeInsets.only(left: 300, top: 100),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Center(
+                child: SizedBox(
+                  width: 200,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Text('页签条'),
+                  ),
+                ),
+              ),
+              SizedBox(height: 200),
+              Text('卡片文字'),
+            ],
+          ),
+        ));
+    final PageSelectionController controller =
+        PageSelectionScope.of(t.element(find.text('页签条')));
+    final Finder tabText = find.text('页签条');
+    final Rect card = t.getRect(find.text('卡片文字'));
+
+    // 从页签条第三个字开始往右拖过一点(拖选认下来时指针还在页签条的上下沿里),
+    // 再拖到卡片下边。拖选的起点就是按下的位置。
+    final Offset from = charPointAt(t, tabText, 2, fx: 0.2);
+    final TestGesture gesture =
+        await t.startGesture(from, kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 100));
+    await gesture.moveTo(Offset(from.dx + 20, from.dy));
+    await t.pump(const Duration(milliseconds: 16));
+    await gesture.moveTo(Offset(card.center.dx, card.bottom + 2));
+    await t.pump(const Duration(milliseconds: 16));
+    await gesture.up();
+    await gesture.removePointer();
+    await t.pump(const Duration(milliseconds: 200));
+
+    expect(selectedPiecesOf(controller), <(String, int)>[
+      ('卡片文字', 0),
+      ('条', 0),
+    ]);
+  });
+
 
   group('SelectionTracker', () {
     test('登记:上面收到这一段,登记表里记下登记处自己的层数;撤销:两边都撤掉', () {
@@ -554,12 +657,12 @@ void main() {
       final _FakeSelectable piece = _FakeSelectable();
 
       tracker.add(piece);
-      expect(inner.added, <Selectable>[piece]);
+      expect(inner.added.map(originalOf), <Selectable>[piece]);
       expect(registry.pieces.single.selectable, same(piece));
       expect(registry.pieces.single.depth, 3);
 
       tracker.remove(piece);
-      expect(inner.removed, <Selectable>[piece]);
+      expect(inner.removed.map(originalOf), <Selectable>[piece]);
       expect(registry.pieces, isEmpty);
     });
 
@@ -573,8 +676,8 @@ void main() {
       tracker.add(piece);
       tracker.remove(piece);
 
-      expect(inner.added, <Selectable>[piece]);
-      expect(inner.removed, <Selectable>[piece]);
+      expect(inner.added.map(originalOf), <Selectable>[piece]);
+      expect(inner.removed.map(originalOf), <Selectable>[piece]);
     });
 
     test('没登记过的段来撤销:不往上转交', () {
@@ -598,12 +701,12 @@ void main() {
       tracker.release();
 
       expect(registry.pieces, isEmpty);
-      expect(inner.removed, <Selectable>[piece]);
+      expect(inner.removed.map(originalOf), <Selectable>[piece]);
       final _FakeSelectable late = _FakeSelectable();
       tracker.add(late);
       tracker.remove(piece);
-      expect(inner.added, <Selectable>[piece]);
-      expect(inner.removed, <Selectable>[piece]);
+      expect(inner.added.map(originalOf), <Selectable>[piece]);
+      expect(inner.removed.map(originalOf), <Selectable>[piece]);
       expect(registry.pieces, isEmpty);
     });
 
@@ -618,12 +721,12 @@ void main() {
 
       inner.add(piece);
 
-      expect(top.added, <Selectable>[piece]);
+      expect(top.added.map(originalOf), <Selectable>[piece]);
       expect(registry.pieces.single.selectable, same(piece));
       expect(registry.pieces.single.depth, 1);
 
       inner.remove(piece);
-      expect(top.removed, <Selectable>[piece]);
+      expect(top.removed.map(originalOf), <Selectable>[piece]);
       expect(registry.pieces, isEmpty);
     });
   });
