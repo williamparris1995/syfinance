@@ -129,3 +129,12 @@
 - 延后的轻微问题:G2-Sp-5 · `transaction_form_page.dart`:「复制交易」打开的表单里,原型在日期时间旁有一行小字「取当前」,没有实现;设计 ADR-11 写的是「表单不用改」,与原型不一致——交用户裁
 - 延后的轻微问题:G2-Sp-6 · `transactions_page.dart` 的 `_MonthRow`:月节头做高了,连上下两条线 49 像素,原型是 36(加两条线 38);沿用了旧节头的内边距
 - 延后的轻微问题:G2-Sp-7 · `transactions_page.dart` 的 `_MonthRow`(`compact` 分支):手机宽度下月节头是居中的一小块,不是原型的全宽色带
+
+
+## 收口
+
+- 合并:2026-12-13 用户在合并菜单上选「本地合并」;合并提交 c0b29061(保留合并提交,父提交 a8ca3451 与 bc2098f0,树与分支尖端逐字节相同);没有推送。菜单之前向用户披露过:延后的轻微问题 37 条待定、已处理 10 条,残余 5 条,执行中的裁定 11 条,随工作树删除的忽略内容,以及三条存量红在基线 a8ca3451 上的实跑结果(一次性工作树,两个文件 12 过 / 3 挂,同三条、期望值与实际值逐个相同;跑完已删)
+- 合并后在 main 上重跑的门:全量 3887 过 / 3 条存量失败(与基线是同三条,在 test/assistant/data/tools/;比分支尖端多 1 过、少 1 跳过:分支上跳过的真引擎冒烟测试(test/assistant/integration/engine_smoke_test.dart)在主检出里有引擎资产,合并后真跑并通过);analyze 469 条(409 提示 / 40 警告 / 20 错误)——比分支基线多的那 1 条警告来自主检出里一个未入库的本地文件 integration_test/zz_probe_test.dart(unused_local_variable),不是本票的改动,没有动它;入库的树在干净的工作树里量是 468 条,与分支基线逐级、逐消息相同;设计包 41 条全过、分析零问题;git diff 合并提交 c0b29061 对分支基线 a8ca3451:yucai/server 为空,改动的 95 个文件全在 client、packages、docs 之下;端到端与升级前后对照沿用合并前在分支尖端 bc2098f0 上的结果(合并提交的树与它逐字节相同,没有重跑):ui_list_unify 7 条、ui_list_filter 5 条、ui_txn_row_menu 2 条全过,full_audit 12 过 1 挂(A2 金图,见残余);真库副本启动前后 33 张表逐表相同
+- 用户的裁定(随合并菜单一起做):残余 5 条与延后的轻微问题 37 条按原样留在台账;绑定态验收(库的副本)没有做,按这次跳过——规格 NFR-1 与 feature 故事 S11 的这一半仍是未验证,框没有勾。副本 yucai_f81_accept.db 与五步清单保留,可随时补做
+- 待办:真库上的升级核对(笔数与金额合计)等用户启动合并后的版本之后做;桌面范围面板的形态(原型竖排,计划与实现是胶囊)、浅色色板的对比度、「取当前」小字、A2 金图、与原型不一致的 5 处外观、规格与计划里的 5 处笔误,都等用户裁
+- 工作区:评审工作区、临时工作树 r25-fix 与 r25-base、分支 fix/f81-review 已删;功能工作树 r25-f81 与分支 feature/r25-f81 在合并后的门通过之后删除(分支用的是普通 git branch -d,分支上的提交全在 main 里);随工作树一起删掉的忽略内容都是可重新生成的:两个包的 .dart_tool、build、design_kit 的 pubspec.lock,.flutter-plugins-dependencies、android/local.properties、各平台生成的插件注册文件与 ephemeral、integration_test/failures 里 4 张金图比对图
