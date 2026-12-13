@@ -11,8 +11,6 @@ import 'package:yucai_client/tag/presentation/bloc/tag_state.dart';
 import 'package:yucai_client/tag/presentation/widgets/tag_card.dart';
 import 'package:yucai_client/tag/presentation/widgets/tag_color_picker.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
-import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart'
-    show tagFilterAvailable;
 
 /// 标签管理页(settings 子页 /settings/tags)。对齐 backup BackupPage:
 /// 内容头(标题 + 新建;F59 FR-7/ADR-2:返回箭头退役,回退走全局顶栏
@@ -172,18 +170,15 @@ class _TagPageState extends State<TagPage> {
               final t = list[i];
               return TagCard(
                 tag: t,
-                // F8 FR-3/ADR-4:点标签卡 → 交易列表带 tagId 初始筛选。用 push
-                // + extra 携参(照 /holdings/trade Map extra 先例):push 保证
-                // /transactions 路由 builder 重新执行(extra 生效;go 复用
-                // IndexedStack 已建分支会忽略 extra),返回键回到标签页。
+                // F8 FR-3/ADR-4:点标签卡 → 交易记录页带 tagId 初始筛选(范围
+                // 全部时间,F81 FR-15)。用 push + extra 携参(照 /holdings/trade
+                // Map extra 先例):push 出来的是新页面,路由参数一定生效,返回
+                // 键回到标签页。
                 //
-                // boundRemote(在线绑定)态置 null = 入口隐藏 —— 与 filter_bar
-                // tagFilterAvailable 同一论证:junction 本地私有 → 远端 proto
-                // 无标签维度 → tagId 被远端静默忽略,点入即「筛了个寂寞」;
-                // guest/boundOffline 本地管道完整生效,正常可点。
-                onOpen: tagFilterAvailable()
-                    ? () => context.push('/transactions', extra: {'tagId': t.id})
-                    : null,
+                // F81 FR-2:绑定在线时也能点 —— 交易列表一律读本机,标签筛选
+                // 在三种使用模式下都生效(原先按 tagFilterAvailable 隐藏)。
+                onOpen: () =>
+                    context.push('/transactions', extra: {'tagId': t.id}),
                 onEdit: () => _showEditDialog(tag: t),
                 onDelete: () => _showDeleteConfirm(t),
               );

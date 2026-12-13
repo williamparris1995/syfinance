@@ -68,8 +68,9 @@ class BindingBloc extends Bloc<BindingEvent, BindingState> {
       BindingEvent event, Emitter<BindingState> emit) async {
     emit(const BindingState(status: BindingStatus.guarding));
     final accounts = await _accounts.list();
-    final transactions =
-        await _transactions.list(const ListTransactionsParams(pageSize: 1));
+    // F81(ADR-1):守卫要比的是服务端有多少,读服务端(list 一律读本机)。
+    final transactions = await _transactions
+        .listFromServer(const ListTransactionsParams(pageSize: 1));
     final holdings = await _holdings.listHoldings();
     // Fail-closed: any guard facet erroring means we CANNOT prove the
     // account's data summary — stop the wizard rather than pushing blind

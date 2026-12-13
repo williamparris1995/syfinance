@@ -17,6 +17,10 @@ import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
+/// 绑定在线下远端写成功之后、模块重建之前要做的事(F81 ADR-14:把这一次
+/// 写的结果回填进本机镜像)。入参是远端返回的值。
+typedef _AfterRemoteWrite<T> = Future<void> Function(T value);
+
 @LazySingleton(as: TransactionRepository)
 class TransactionRepositoryImpl implements TransactionRepository {
   TransactionRepositoryImpl(this._remote, this._local, this._tracker, [this._mirror]);
@@ -29,6 +33,8 @@ class TransactionRepositoryImpl implements TransactionRepository {
   /// F10 FR-1:三态数据路由(guestLocal / boundRemote / boundOfflineLocal)。
   /// guest 或 bound-offline(断网 / 离线冷启动)走本地 drift;仅绑定在线走
   /// 远端 —— 在线场景与 R6 的 `_useLocal => isGuest` 行为逐位一致。
+  /// F81 之后读写分流:列表与单笔读取一律走本机(见 [list]),这里只剩
+  /// [summary] 与写路由在用。
   bool get _useLocalDs {
     final route = _tracker.resolveDataRoute();
     return route == DataRoute.guestLocal || route == DataRoute.boundOfflineLocal;
@@ -38,45 +44,84 @@ class TransactionRepositoryImpl implements TransactionRepository {
   Future<Either<Failure, Transaction>> recordExpense(
           RecordExpenseParams params) =>
       _routedWrite(MirrorModule.transaction, () => _remote.recordExpense(params),
-          (markPending) => _local.recordExpense(params, markPending: markPending));
+          (markPending) => _local.recordExpense(params, markPending: markPending),
+          afterRemoteWrite: _backfillWritten);
 
   @override
   Future<Either<Failure, Transaction>> recordIncome(
           RecordIncomeParams params) =>
       _routedWrite(MirrorModule.transaction, () => _remote.recordIncome(params),
-          (markPending) => _local.recordIncome(params, markPending: markPending));
+          (markPending) => _local.recordIncome(params, markPending: markPending),
+          afterRemoteWrite: _backfillWritten);
 
   @override
   Future<Either<Failure, Transaction>> recordTransfer(
           RecordTransferParams params) =>
       _routedWrite(MirrorModule.transaction, () => _remote.recordTransfer(params),
-          (markPending) => _local.recordTransfer(params, markPending: markPending));
+          (markPending) => _local.recordTransfer(params, markPending: markPending),
+          afterRemoteWrite: _backfillWritten);
 
   @override
   Future<Either<Failure, Transaction>> recordTransaction(
           RecordTransactionParams params) =>
       _routedWrite(MirrorModule.transaction, () => _remote.recordTransaction(params),
-          (markPending) => _local.recordTransaction(params, markPending: markPending));
+          (markPending) => _local.recordTransaction(params, markPending: markPending),
+          afterRemoteWrite: _backfillWritten);
 
+  /// F81 FR-1(design ADR-1):列表与单笔读取一律读本机——三种使用模式下
+  /// 同一条路,筛选、搜索、排序因此不再在绑定在线时被丢掉;绑定在线时
+  /// 远端的改动经镜像与本机同步。要读服务端用 [listFromServer]。
   @override
   Future<Either<Failure, ListTransactionsResult>> list(
           ListTransactionsParams params) =>
-      _guard(() => _useLocalDs ? _local.list(params) : _remote.list(params));
+      _guard(() => _local.list(params));
+
+  @override
+  Future<Either<Failure, ListTransactionsResult>> listFromServer(
+          ListTransactionsParams params) =>
+      _guard(() => _remote.list(params));
 
   @override
   Future<Either<Failure, Transaction>> getById(String id) =>
-      _guard(() => _useLocalDs ? _local.getById(id) : _remote.getById(id));
+      _guard(() => _local.getById(id));
 
   @override
   Future<Either<Failure, Transaction>> update(
-          UpdateTransactionParams params) =>
-      _routedWrite(MirrorModule.transaction, () => _remote.update(params),
-          (markPending) => _local.update(params, markPending: markPending));
+      UpdateTransactionParams params) async {
+    if (await _isPendingInBoundOnline(params.id)) {
+      return _guard(() => _local.update(params, markPending: true));
+    }
+    return _routedWrite(MirrorModule.transaction, () => _remote.update(params),
+        (markPending) => _local.update(params, markPending: markPending),
+        afterRemoteWrite: _backfillWritten);
+  }
 
   @override
-  Future<Either<Failure, void>> delete(String id) =>
-      _routedWrite(MirrorModule.transaction, () => _remote.delete(id),
-          (markPending) => _local.delete(id, writeTombstone: markPending));
+  Future<Either<Failure, void>> delete(String id) async {
+    if (await _isPendingInBoundOnline(id)) {
+      return _guard(() => _local.delete(id, writeTombstone: true));
+    }
+    return _routedWrite(MirrorModule.transaction, () => _remote.delete(id),
+        (markPending) => _local.delete(id, writeTombstone: markPending),
+        afterRemoteWrite: (_) => _backfillDeleted(id));
+  }
+
+  /// F81(ADR-4):绑定在线下,本机这一行若还是待上传(离线时记下、还没上
+  /// 行),改动与删除留在本机——发给远端会被当成改、删一笔远端不存在的
+  /// 交易。与绑定离线同一条路:行保持待上传,删除照旧写墓碑。
+  Future<bool> _isPendingInBoundOnline(String id) async {
+    if (_tracker.resolveDataRoute() != DataRoute.boundRemote) return false;
+    // 问不出本机有没有这一行时,按原来的路走。
+    final pending = await _guard(() => _local.isPending(id));
+    return pending.fold((_) => false, (isPending) => isPending);
+  }
+
+  /// F81(ADR-14):远端写成功之后,把服务端返回的那一笔回填进本机镜像。
+  Future<void> _backfillWritten(Transaction written) async =>
+      _mirror?.applyRemoteTransactionWrite(written: written);
+
+  Future<void> _backfillDeleted(String id) async =>
+      _mirror?.applyRemoteTransactionWrite(deletedId: id);
 
   /// 反馈⑦(表单历史填写票):描述建议恒读本地 drift —— 无对应服务端 RPC,
   /// 且 bound 在线时远端写成功后 [BoundMirror.refreshModule] 已同步本地镜像
@@ -115,10 +160,17 @@ class TransactionRepositoryImpl implements TransactionRepository {
   /// the actual exception needed to be observable at runtime.
   /// Bound-state mirror hook (R6 H): after a SUCCESSFUL REMOTE
   /// write, refresh this module's local mirror (fire-and-forget).
+  /// F81(ADR-14):先等 [afterRemoteWrite]——把这一次写的结果回填进本机
+  /// 镜像,只动这一行、不重建整表,未上行的本地行不会被抹掉——再触发
+  /// 不等待的重建。
   Future<Either<Failure, T>> _mirrored<T>(MirrorModule m,
-      Future<Either<Failure, T>> Function() body) async {
+      Future<Either<Failure, T>> Function() body,
+      [_AfterRemoteWrite<T>? afterRemoteWrite]) async {
     final r = await body();
     if (r.isRight() && !_useLocalDs && _mirror != null) {
+      if (afterRemoteWrite != null) {
+        await afterRemoteWrite(r.toIterable().single);
+      }
       unawaited(_mirror.refreshModule(m));
     }
     return r;
@@ -132,9 +184,12 @@ class TransactionRepositoryImpl implements TransactionRepository {
   ///   落库(FR-1b 双保险:connectivity 误报在线的兜底),降级成功**不**
   ///   触发镜像刷新 —— delete-all+rebuild 的镜像重建会抹掉未上行的本地行;
   /// - 其他失败(校验 / 权限 / 服务端错误)不降级,原样 Left 上抛。
+  ///
+  /// [afterRemoteWrite](F81)只在远端写成功的那条路上生效。
   Future<Either<Failure, T>> _routedWrite<T>(MirrorModule m,
       Future<T> Function() remote,
-      Future<T> Function(bool markPending) local) async {
+      Future<T> Function(bool markPending) local,
+      {_AfterRemoteWrite<T>? afterRemoteWrite}) async {
     switch (_tracker.resolveDataRoute()) {
       case DataRoute.guestLocal:
         // guest 行 synced(无上行语义,R6 行为不变;缺省不传 = false)。
@@ -146,7 +201,7 @@ class TransactionRepositoryImpl implements TransactionRepository {
         // 在线先远端(Right 触发镜像刷新,与 R6 逐位一致);NetworkFailure
         // 降级本地落库置 pending(FR-1b 双保险,同为 bound 路由)。
         return writeWithFallback(
-          () => _mirrored(m, () => _guard(remote)),
+          () => _mirrored(m, () => _guard(remote), afterRemoteWrite),
           () => _guard(() => local(true)),
         );
     }

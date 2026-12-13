@@ -17,6 +17,15 @@ import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart
 
 DateTime _utc(DateTime d) => d.toUtc();
 
+/// 记账日的存储形态:那一天的 UTC 零点。
+///
+/// F81(整功能评审 A-Sp-1):服务端的纯日期经 TransactionMapper 解析出来是
+/// 本地零点,直接 `.toUtc()` 在时区偏移为正的机器上成了前一天的 16:00Z;
+/// 本机查询按存储值的年月日取日历日(transaction/domain/txn_calendar.dart),
+/// 镜像写的行因此早一天。按 UTC 零点存,与本机记账写入的 UTC 零点是同一种
+/// 形态;只管镜像新写的行,不动存量。
+DateTime _calendarDay(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+
 db.AccountsCompanion mirrorAccountToRow(Account e, DateTime now) =>
     db.AccountsCompanion.insert(
       id: e.id,
@@ -70,7 +79,7 @@ db.AccountsCompanion mirrorAccountToRow(Account e, DateTime now) =>
 db.TransactionsCompanion mirrorTransactionToRow(Transaction t) =>
     db.TransactionsCompanion.insert(
       id: t.id,
-      transactionDate: _utc(t.transactionDate),
+      transactionDate: _calendarDay(t.transactionDate),
       transactionTime: Value(t.transactionTime?.toUtc()),
       description: t.description,
       version: t.version,

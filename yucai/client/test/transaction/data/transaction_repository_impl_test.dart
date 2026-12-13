@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:grpc/grpc.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:drift/native.dart';
 import 'package:yucai_client/core/localdb/app_database.dart'
@@ -16,12 +17,15 @@ import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
+import 'txn_ds_test_support.dart';
+
 class _MockRemote extends Mock implements TransactionRemoteDataSource {}
 
 void main() {
   late _MockRemote remote;
   late AppDatabase db;
   late SessionModeTracker tracker;
+  late TransactionLocalDataSource local;
   late TransactionRepositoryImpl repo;
 
   final sampleDate = DateTime(2026, 6, 19);
@@ -48,11 +52,31 @@ void main() {
     version: 1,
   );
 
+  /// 两个账户(支出、现金)落进本机库,账户 id 与 [sample] 的分录对得上。
+  Future<void> seedAccounts() async {
+    await seedAccount(db.accountDao, 'expense', AccountType.expense);
+    await seedAccount(db.accountDao, 'cash', AccountType.asset);
+  }
+
+  /// 三种使用模式:(名字, 是否游客, 是否在线)。
+  const routes = [
+    ('游客', true, true),
+    ('绑定离线', false, false),
+    ('绑定在线', false, true),
+  ];
+
+  void driveRoute({required bool isGuest, required bool online}) {
+    tracker
+      ..isGuest = isGuest
+      ..online = online;
+  }
+
   setUp(() {
     remote = _MockRemote();
     db = AppDatabase(NativeDatabase.memory());
     tracker = SessionModeTracker()..isGuest = false;
-    repo = TransactionRepositoryImpl(remote, TransactionLocalDataSource(db, BalanceLocalUpdater(db)), tracker);
+    local = TransactionLocalDataSource(db, BalanceLocalUpdater(db));
+    repo = TransactionRepositoryImpl(remote, local, tracker);
     registerFallbackValue(RecordExpenseParams(
       transactionDate: sampleDate,
       expenseAccountId: '',
@@ -168,11 +192,97 @@ void main() {
     });
   });
 
-  group('list', () {
-    test('success returns Right with transaction list', () async {
+  group('list 与 getById 一律读本机(F81 FR-1)', () {
+    for (final (label, isGuest, online) in routes) {
+      test('$label:list 与 getById 都读本机,远端零调用', () async {
+        await seedAccounts();
+        driveRoute(isGuest: isGuest, online: online);
+        await local.recordExpense(RecordExpenseParams(
+          transactionDate: sampleDate,
+          description: '午餐',
+          expenseAccountId: 'acc-expense',
+          assetAccountId: 'acc-cash',
+          amountCents: 5000,
+        ));
+
+        final page =
+            (await repo.list(const ListTransactionsParams())).toIterable().single;
+        expect(page.transactions.single.description, '午餐');
+        expect(page.transactions.single.entries, hasLength(2));
+        final one = (await repo.getById(page.transactions.single.id))
+            .toIterable()
+            .single;
+        expect(one.description, '午餐');
+        expect(one.entries, hasLength(2));
+        verifyZeroInteractions(remote);
+      });
+    }
+
+    // F81 FR-1(整功能评审 G1-Sp-9):搜索词与排序要原样交给本机查询,三种
+    // 模式走的是同一条路由。夹具三笔:两笔带「筛」,金额序与日期序相反;
+    // 第三笔不带「筛」。
+    test('搜索词与排序原样交给本机查询:三种模式下结果相同', () async {
+      await seedAccounts();
+      Future<void> record(String desc, DateTime day, int cents) =>
+          local.recordExpense(RecordExpenseParams(
+            transactionDate: day,
+            description: desc,
+            expenseAccountId: 'acc-expense',
+            assetAccountId: 'acc-cash',
+            amountCents: cents,
+          ));
+      await record('筛甲', DateTime(2026, 6, 20), 1000); // 日期晚、金额小
+      await record('筛乙', DateTime(2026, 6, 10), 9000); // 日期早、金额大
+      await record('别的', DateTime(2026, 6, 15), 5000);
+      const params = ListTransactionsParams(
+        searchText: '筛',
+        sortKey: TxnSortKey.amount,
+        sortDir: TxnSortDir.desc,
+      );
+
+      for (final (label, isGuest, online) in routes) {
+        driveRoute(isGuest: isGuest, online: online);
+        final page = (await repo.list(params)).toIterable().single;
+        expect(page.transactions.map((t) => t.description), ['筛乙', '筛甲'],
+            reason: '$label:只剩带「筛」的两笔,按金额降序');
+      }
+      verifyZeroInteractions(remote);
+    });
+
+    test('待上传的行也在本机查询结果里(FR-1)', () async {
+      await seedAccounts();
+      driveRoute(isGuest: false, online: true);
+      await local.recordExpense(
+        RecordExpenseParams(
+          transactionDate: sampleDate,
+          description: '离线记的',
+          expenseAccountId: 'acc-expense',
+          assetAccountId: 'acc-cash',
+          amountCents: 3000,
+        ),
+        markPending: true,
+      );
+
+      final page =
+          (await repo.list(const ListTransactionsParams())).toIterable().single;
+      expect(page.transactions.map((t) => t.description), ['离线记的']);
+      verifyZeroInteractions(remote);
+    });
+
+    test('本机没有这一行:getById 返回 ServerFailure', () async {
+      driveRoute(isGuest: false, online: true);
+      final result = await repo.getById('nope');
+      expect(result.fold((l) => l, (_) => null), isA<ServerFailure>());
+      verifyZeroInteractions(remote);
+    });
+  });
+
+  group('listFromServer', () {
+    test('一律走远端:游客下也是', () async {
+      driveRoute(isGuest: true, online: true);
       when(() => remote.list(any())).thenAnswer((_) async =>
           ListTransactionsResult(transactions: [sample], nextPageToken: ''));
-      final result = await repo.list(const ListTransactionsParams());
+      final result = await repo.listFromServer(const ListTransactionsParams());
       expect(result.isRight(), isTrue);
       result.fold(
         (_) => fail('expected Right'),
@@ -183,28 +293,15 @@ void main() {
           expect(page.hasMore, isFalse);
         },
       );
+      verify(() => remote.list(any())).called(1);
     });
 
-    test('unavailable maps to NetworkFailure', () async {
+    test('远端不可用 → NetworkFailure', () async {
+      driveRoute(isGuest: false, online: true);
       when(() => remote.list(any()))
           .thenThrow(const GrpcError.unavailable('down'));
-      final result = await repo.list(const ListTransactionsParams());
+      final result = await repo.listFromServer(const ListTransactionsParams());
       expect(result.fold((l) => l, (_) => null), isA<NetworkFailure>());
-    });
-  });
-
-  group('getById', () {
-    test('success returns the transaction', () async {
-      when(() => remote.getById('t1')).thenAnswer((_) async => sample);
-      final result = await repo.getById('t1');
-      expect(result, Right<Failure, Transaction>(sample));
-    });
-
-    test('notFound maps to ServerFailure', () async {
-      when(() => remote.getById(any()))
-          .thenThrow(const GrpcError.notFound('gone'));
-      final result = await repo.getById('x');
-      expect(result.fold((l) => l, (_) => null), isA<ServerFailure>());
     });
   });
 

@@ -189,6 +189,9 @@ class TemplateRepositoryImpl implements TemplateRepository {
     final r = await body();
     if (r.isRight() && !_useLocalDs && _mirror != null) {
       unawaited(_mirror.refreshModule(m));
+      // F81(ADR-16):模板记账这类写会在服务端顺带产生交易,而列表读的是
+      // 本机镜像——等交易模块刷新完,列表里才看得到那几笔。
+      await _mirror.refreshTransactionsAfterIndirectWrite();
     }
     return r;
   }

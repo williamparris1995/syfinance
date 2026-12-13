@@ -1632,9 +1632,10 @@ void main() {
     expect(amt.style?.color, AppColors.positive);
   });
 
-  testWidgets('recent txn panel head: 查看全部 link navigates to /transactions',
+  // F81 FR-14:入口文案与点进去看到的内容一致(该账户加本月)。导航本身由
+  // test/app/router_test.dart 的真壳用例证明(那里才有路由)。
+  testWidgets('recent txn panel head: 入口写「查看本账户本月交易」(F81 FR-14)',
       (tester) async {
-    // 用一个带 GoRouter 的 harness 验证导航。
     await pumpPage(tester);
 
     await tester.scrollUntilVisible(
@@ -1643,7 +1644,8 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
 
-    expect(find.textContaining('查看全部'), findsOneWidget);
+    expect(find.text('查看本账户本月交易'), findsOneWidget);
+    expect(find.text('查看全部 →'), findsNothing, reason: '入口文案不再是「查看全部」');
   });
 
   // ───── Task 14: stat 卡 colored icon square + 「实时」tag（视觉收尾）─────

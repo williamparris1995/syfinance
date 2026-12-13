@@ -21,7 +21,6 @@ import 'package:integration_test/integration_test.dart';
 import 'package:yucai_client/account/data/account_local_ds.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
-import 'package:yucai_client/app/app.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart';
 
@@ -60,10 +59,9 @@ void main() {
 
   tearDownAll(deleteTestDb);
 
-  Future<void> pumpApp(WidgetTester t) async {
-    await t.pumpWidget(const YuCaiApp());
-    await t.pumpAndSettle(const Duration(seconds: 3));
-  }
+  // 窗口放大到 1440×1100(link_support.pumpAppInTallWindow 的注释):按行
+  // 找的断言要求夹具行都在首屏内。
+  Future<void> pumpApp(WidgetTester t) => pumpAppInTallWindow(t);
 
   /// raw drift 数 description 命中的交易数(独立于 UI 读写管道)。
   Future<int> countOf(String description) async => (await (db.select(db.transactions)
@@ -81,7 +79,11 @@ void main() {
   testWidgets('记①支出一笔:空提交被拦 → 真实填表提交 → 落库', (t) async {
     await pumpApp(t);
     await goPage(t, '交易记录');
-    expect(find.text('交易管理'), findsWidgets, reason: '交易列表页地标');
+    // 地标(F81 ADR-18:页面名统一成「交易记录」):侧栏也叫「交易记录」,
+    // 再认一句只在页头上出现的副标题,免得侧栏文字冒充地标。
+    expect(find.text('交易记录'), findsWidgets, reason: '交易记录页地标(侧栏与页头)');
+    expect(find.textContaining(RegExp(r' · 共 \d+ 笔')), findsWidgets,
+        reason: '交易记录页头副标题(范围标签 · 共 N 笔)');
 
     // 顶栏「新增交易」(app_shell 路由感知创建按钮,location==/transactions 才显)。
     final createBtn = find.text('新增交易');

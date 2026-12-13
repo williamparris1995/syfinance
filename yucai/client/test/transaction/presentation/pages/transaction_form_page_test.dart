@@ -1026,6 +1026,78 @@ void main() {
       verifyNever(() => txnRepo.update(any()));
     });
 
+    // F81 FR-19(整功能评审 G1-Sp-5):复制出来的表单里金额、描述、账户、
+    // 分类与原交易相同——提交时逐项与源交易比。
+    testWidgets('复制:不改直接保存,金额、描述、账户、分类与原交易相同(F81 FR-19)',
+        (tester) async {
+      await pumpExisting(tester, isCopy: true);
+      expect(find.text('往年的午饭'), findsOneWidget, reason: '描述预填');
+      when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
+          dartz.Right(Transaction(
+              id: 'copy-1',
+              transactionDate: DateTime.now(),
+              entries: const [])));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final p = verify(() => txnRepo.recordExpense(captureAny()))
+          .captured
+          .single as RecordExpenseParams;
+      expect(p.amountCents, 3500, reason: '金额与原交易相同');
+      expect(p.description, '往年的午饭', reason: '描述与原交易相同');
+      expect(p.assetAccountId, 'cash', reason: '账户与原交易相同');
+      expect(p.expenseAccountId, 'food', reason: '分类与原交易相同');
+    });
+
+    // F81 FR-19「取消」:复制模式下不保存就关闭,交易的数量不变(复制走新建,
+    // 关掉表单不应留下任何写入)。
+    testWidgets('复制:不保存就关闭,不产生新交易(F81 FR-19)', (tester) async {
+      when(() => tagRepo.getTransactionTags('src-1'))
+          .thenAnswer((_) async => const dartz.Right(<Tag>[]));
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bloc = TransactionFormBloc(txnRepo, accountRepo)
+        ..add(const LoadAccountsRequested());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  // 表单要能 pop 回去,所以压在一个基座页上。
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => MediaQuery(
+                        data: const MediaQueryData(size: Size(1440, 1000)),
+                        child: TransactionFormPage(
+                            bloc: bloc, existing: source, isCopy: true),
+                      ),
+                    ),
+                  ),
+                  child: const Text('打开表单'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开表单'));
+      await tester.pumpAndSettle();
+      expect(find.text('往年的午饭'), findsOneWidget, reason: '表单照原交易预填');
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('打开表单'), findsOneWidget, reason: '关掉了表单');
+      expect(find.text('往年的午饭'), findsNothing);
+      verifyNever(() => txnRepo.recordExpense(any()));
+      verifyNever(() => txnRepo.recordIncome(any()));
+      verifyNever(() => txnRepo.recordTransfer(any()));
+      verifyNever(() => txnRepo.update(any()));
+    });
+
     testWidgets('编辑:日期与时间仍沿用原交易', (tester) async {
       final shown = await pumpExisting(tester, isCopy: false);
       expect(shown.date, '2020-01-02');

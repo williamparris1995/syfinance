@@ -130,7 +130,7 @@ void main() {
   /// 守卫三面全部空(远端账号无数据)。
   void stubEmptyRemote() {
       when(() => accounts.list()).thenAnswer((_) async => const Right([]));
-    when(() => txns.list(any())).thenAnswer((_) async =>
+    when(() => txns.listFromServer(any())).thenAnswer((_) async =>
         const Right(ListTransactionsResult(transactions: [], totalCount: 0)));
     when(() => holdings.listHoldings(accountId: any(named: 'accountId')))
         .thenAnswer((_) async => const Right(<Holding>[]));
@@ -193,7 +193,7 @@ void main() {
     test('任一面非空 → readyToMerge 携带计数摘要(账户/交易/持仓)', () async {
       when(() => accounts.list())
           .thenAnswer((_) async => const Right([_account, _account]));
-      when(() => txns.list(any())).thenAnswer((_) async => const Right(
+      when(() => txns.listFromServer(any())).thenAnswer((_) async => const Right(
           ListTransactionsResult(transactions: [], totalCount: 3)));
       when(() => holdings.listHoldings(accountId: any(named: 'accountId')))
           .thenAnswer((_) async => const Right(<Holding>[]));
@@ -212,7 +212,7 @@ void main() {
         () async {
       when(() => accounts.list())
           .thenAnswer((_) async => const Left(NetworkFailure('远端不可达')));
-      when(() => txns.list(any())).thenAnswer((_) async =>
+      when(() => txns.listFromServer(any())).thenAnswer((_) async =>
           const Right(ListTransactionsResult(transactions: [], totalCount: 0)));
       when(() => holdings.listHoldings(accountId: any(named: 'accountId')))
           .thenAnswer((_) async => const Right(<Holding>[]));
@@ -269,7 +269,7 @@ void main() {
 
     test('merge 确认(非空账号)→ 同链推送(等价纯上传 + 并集收敛)', () async {
       when(() => accounts.list()).thenAnswer((_) async => const Right([_account]));
-      when(() => txns.list(any())).thenAnswer((_) async =>
+      when(() => txns.listFromServer(any())).thenAnswer((_) async =>
           const Right(ListTransactionsResult(transactions: [], totalCount: 0)));
       when(() => holdings.listHoldings(accountId: any(named: 'accountId')))
           .thenAnswer((_) async => const Right(<Holding>[]));

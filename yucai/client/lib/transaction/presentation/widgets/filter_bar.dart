@@ -7,20 +7,28 @@ import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
+import 'package:yucai_client/transaction/domain/txn_range.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_range_button.dart';
 /// 交易筛选状态（snapshot）。由列表页持有，变化时通过 [onChanged] 回调。
 class TxnFilterState {
   const TxnFilterState({
     this.type = TxnTypeFilter.all,
     this.accountId,
     this.category,
-    this.month,
     this.tagId,
     this.searchText,
     this.sortKey = TxnSortKey.date,
     this.sortDir = TxnSortDir.desc,
+    this.range = TxnRange.allTime,
   });
+
+  /// 交易记录页自己的缺省筛选:范围是本月,其余不限(F81 FR-11)。首页入口
+  /// (重置为本月)用的也是它;标签页跳转过来的列表沿用构造函数的缺省(全部
+  /// 时间)。
+  static const listPageDefault =
+      TxnFilterState(range: TxnRange.preset(TxnRangePreset.thisMonth));
 
   /// 类型分段：用 [TxnTypeFilter] 表示「全部/收入/支出/转账」四态（含「全部」）。
   /// 与 domain 的 TxnFlavour（单笔交易真实归类）分开，因为筛选器需要「全部」态。
@@ -32,9 +40,6 @@ class TxnFilterState {
   /// 限定分类（账户 category，复用 AccountCategory）；null = 全部分类。
   /// 值为 `AccountCategory.name` 串（下拉 value 口径），bloc 反查回枚举。
   final String? category;
-
-  /// 限定月份（YYYY-MM）；null = 全部月份。
-  final String? month;
 
   /// 限定标签 id（F8 FR-2,标签反查）;null = 全部标签。v1 单选(多标签组合
   /// 筛选 AND/OR 见 spec Scope boundary backlog)。
@@ -49,21 +54,26 @@ class TxnFilterState {
   /// 排序方向（F7 FR-3）：默认降序（与既有默认序一致，NFR-1）。
   final TxnSortDir sortDir;
 
-  bool get isDefault =>
-      type == TxnTypeFilter.all &&
-      accountId == null &&
-      category == null &&
-      month == null &&
-      tagId == null &&
-      (searchText == null || searchText!.isEmpty) &&
-      sortKey == TxnSortKey.date &&
-      sortDir == TxnSortDir.desc;
+  /// 时间范围(F81 FR-11);缺省是全部时间。
+  final TxnRange range;
+
+  /// 范围、类型、账户、分类、标签、搜索词、排序逐项相同(空搜索词与不搜索
+  /// 算相同)。筛选行的重置钮按它判断可不可点。
+  bool sameSelection(TxnFilterState other) =>
+      range == other.range &&
+      type == other.type &&
+      accountId == other.accountId &&
+      category == other.category &&
+      tagId == other.tagId &&
+      (searchText ?? '') == (other.searchText ?? '') &&
+      sortKey == other.sortKey &&
+      sortDir == other.sortDir;
 
   TxnFilterState copyWith({
     TxnTypeFilter? type,
     Object? accountId = _sentinel,
     Object? category = _sentinel,
-    Object? month = _sentinel,
+    TxnRange? range,
     Object? tagId = _sentinel,
     Object? searchText = _sentinel,
     TxnSortKey? sortKey,
@@ -73,7 +83,7 @@ class TxnFilterState {
       type: type ?? this.type,
       accountId: identical(accountId, _sentinel) ? this.accountId : accountId as String?,
       category: identical(category, _sentinel) ? this.category : category as String?,
-      month: identical(month, _sentinel) ? this.month : month as String?,
+      range: range ?? this.range,
       tagId: identical(tagId, _sentinel) ? this.tagId : tagId as String?,
       searchText: identical(searchText, _sentinel)
           ? this.searchText
@@ -289,10 +299,11 @@ class TxnSortControl extends StatelessWidget {
 ///
 /// **boundRemote(在线绑定)态隐藏**:标签↔交易 junction(transaction_tags
 /// 联表)是本地私有数据,不在备份/同步契约内;远端 ListTransactions /
-/// TransactionSummary proto 亦无标签维度 —— 绑定在线态管道走远端,tagId 会被
-/// **静默忽略**,UI 上「选了没反应」是必然结果。与其展示一个无效控件,不如
-/// 隐藏(对用户诚实)。guest / boundOffline 走本地 drift 管道,标签过滤
-/// 完整生效,正常展示。
+/// TransactionSummary proto 亦无标签维度。
+///
+/// F81 起只有报表页头部的标签下拉还按它隐藏(FR-2、design ADR-12):交易列表
+/// 一律读本机,标签筛选在三种使用模式下都生效,交易记录页的筛选行与标签页
+/// 的入口不再看它。
 ///
 /// tracker 未注册(无 DI 图的测试挂载)视同可用:tracker 的乐观默认即
 /// guest(本地),与无 DI 环境语义一致(照 sync_status_badge 的 guarded getIt
@@ -334,8 +345,8 @@ Future<List<Tag>> _loadTagOptions(BuildContext context) async {
 /// 是同步回调,打开时取需另做异步弹出层;标签量级几十条(design Risks
 /// 「TagRepository.list 轻量」),预取开销可忽略)。
 ///
-/// boundRemote 态自隐藏(交付物 4,论证见 [tagFilterAvailable]);本控件也被
-/// 报表页头部复用(F8 FR-4/ADR-5「同 ADR-3 控件复用」)。
+/// 不按使用模式自隐藏(F81 FR-2、ADR-12:交易列表一律读本机,绑定在线时标签
+/// 筛选也生效);报表页头部在自己的那一层按 [tagFilterAvailable] 决定放不放。
 class TxnTagPicker extends StatefulWidget {
   const TxnTagPicker({
     super.key,
@@ -372,8 +383,6 @@ class _TxnTagPickerState extends State<TxnTagPicker> {
 
   @override
   Widget build(BuildContext context) {
-    // boundRemote 隐藏(F8 交付物 4):论证见 tagFilterAvailable()。
-    if (!tagFilterAvailable()) return const SizedBox.shrink();
     // value 暂不在选项中(异步预取未完成/标签已被删)时先显示清空态 ——
     // DropdownButton 断言「value 必须在 items 中」,直接透传会崩。
     final v = widget.value;
@@ -389,9 +398,9 @@ class _TxnTagPickerState extends State<TxnTagPicker> {
 
 /// 交易列表筛选栏。
 ///
-/// 组成：搜索框 + 类型分段（全部/收入/支出/转账，分段本体在 transactions_page
-/// 渲染）+ 账户下拉 + 分类下拉 + 月份选择 + 标签下拉（F8 FR-2，boundRemote
-/// 态隐藏）+ 排序控件 + 重置。
+/// 组成：搜索框 + 账户下拉 + 分类下拉 + 范围钮（F81 FR-11，`TxnRangeButton`）
+/// + 标签下拉（F8 FR-2）+ 排序控件 + 重置。类型分段本体在 transactions_page
+/// 渲染，不在这里。
 /// 回调形式：任何字段变化都通过 [onChanged] 整体回传新的 [TxnFilterState]。
 /// 调用方负责把当前状态传回 [state]（受控组件）。
 ///
@@ -403,7 +412,7 @@ class TxnFilterBar extends StatelessWidget {
     required this.onChanged,
     this.accountOptions = const [],
     this.categoryOptions = const [],
-    this.monthOptions = const [],
+    this.resetState = const TxnFilterState(),
   });
 
   final TxnFilterState state;
@@ -412,29 +421,37 @@ class TxnFilterBar extends StatelessWidget {
   /// 可选账户：(id, 显示名) 列表。调用方从 account list 注入。
   final List<FilterOption> accountOptions;
   final List<FilterOption> categoryOptions;
-  final List<FilterOption> monthOptions;
+
+  /// 重置的目标（F81：交易记录页传 [TxnFilterState.listPageDefault]，范围是
+  /// 本月）。当前选择与它逐项相同时重置钮不可点；点了回到「它的范围、其余
+  /// 不限」。
+  final TxnFilterState resetState;
+
+  /// 范围钮最窄、最宽。钮面写着当前范围，随文字长短伸缩；自定义起止的
+  /// 文字最长，超出时省略。
+  static const rangeButtonConstraints = BoxConstraints(
+      minWidth: 96, maxWidth: 260);
 
   void _setAccount(String? id) => onChanged(state.copyWith(accountId: id));
   void _setCategory(String? c) => onChanged(state.copyWith(category: c));
-  void _setMonth(String? m) => onChanged(state.copyWith(month: m));
+  // F81 FR-11:范围钮回传选定的范围,其余筛选不动。
+  void _setRange(TxnRange r) => onChanged(state.copyWith(range: r));
   // F8 FR-2:标签反查(null = 全部标签,清空态)。
   void _setTag(String? id) => onChanged(state.copyWith(tagId: id));
-  // 空串归 null:空输入不视为过滤(isDefault/copyWith 口径统一)。
+  // 空串归 null:空输入不视为过滤(copyWith 口径统一)。
   void _setSearch(String v) =>
       onChanged(state.copyWith(searchText: v.isEmpty ? null : v));
   void _setSort(TxnSortKey key, TxnSortDir dir) =>
       onChanged(state.copyWith(sortKey: key, sortDir: dir));
-  void _reset() => onChanged(const TxnFilterState(type: TxnTypeFilter.all));
+  // 重置:范围回到 [resetState] 的范围,其余筛选清空、排序回到默认。
+  void _reset() => onChanged(TxnFilterState(range: resetState.range));
 
   @override
   Widget build(BuildContext context) {
     // 类型分段抽到独立 TxnTypeSeg(transactions_page 渲染),TxnFilterBar 只保留
-    // 搜索/账户/分类/月份/标签 下拉 + 排序 + 重置。
+    // 搜索/账户/分类/范围/标签 下拉 + 排序 + 重置。
     // 提交制(回车/清除才提交):逐键提交会触发整页 Loading 替换卸载本条,
     // 输入焦点丢失(fix round 1)。
-    // 标签段(F8 FR-2)条件渲染:boundRemote 隐藏时连同间距一起省去,避免
-    // 残留空白占位(可用性判定见 tagFilterAvailable,控件自身也兜底自隐藏)。
-    final showTag = tagFilterAvailable();
     final searchField = TxnSearchField(
       value: state.searchText ?? '',
       onCommit: _setSearch,
@@ -451,11 +468,11 @@ class TxnFilterBar extends StatelessWidget {
       options: categoryOptions,
       onChanged: _setCategory,
     );
-    final monthPicker = _Picker(
-      label: '月份',
-      value: state.month,
-      options: monthOptions,
-      onChanged: _setMonth,
+    // Row / Wrap 给非弹性子项的宽度无上界,范围钮自己收一下:随文字伸缩,
+    // 最宽 [rangeButtonConstraints]。
+    final rangeButton = ConstrainedBox(
+      constraints: rangeButtonConstraints,
+      child: TxnRangeButton(value: state.range, onChanged: _setRange),
     );
     final tagPicker = TxnTagPicker(
       value: state.tagId,
@@ -466,14 +483,15 @@ class TxnFilterBar extends StatelessWidget {
       sortDir: state.sortDir,
       onChanged: _setSort,
     );
-    final resetBtn = _ResetButton(onTap: _reset, enabled: !state.isDefault);
+    final resetBtn = _ResetButton(
+        onTap: _reset, enabled: !state.sameSelection(resetState));
 
     return ResponsiveLayout(
       mobile: Container(
         padding: const EdgeInsets.all(AppSpacing.sm),
         decoration: _boxDecoration(context),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             searchField,
             const SizedBox(height: AppSpacing.xs),
@@ -481,11 +499,13 @@ class TxnFilterBar extends StatelessWidget {
             const SizedBox(height: AppSpacing.xs),
             categoryPicker,
             const SizedBox(height: AppSpacing.xs),
-            monthPicker,
-            if (showTag) ...[
-              const SizedBox(height: AppSpacing.xs),
-              tagPicker,
-            ],
+            // 与上下两枚下拉同宽(拉满一行)。
+            SizedBox(
+              width: double.infinity,
+              child: TxnRangeButton(value: state.range, onChanged: _setRange),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            tagPicker,
             const SizedBox(height: AppSpacing.xs),
             sortControl,
             const SizedBox(height: AppSpacing.sm),
@@ -505,8 +525,8 @@ class TxnFilterBar extends StatelessWidget {
             SizedBox(width: 220, child: searchField),
             accountPicker,
             categoryPicker,
-            monthPicker,
-            if (showTag) tagPicker,
+            rangeButton,
+            tagPicker,
             sortControl,
             resetBtn,
           ],
@@ -525,11 +545,9 @@ class TxnFilterBar extends StatelessWidget {
             const SizedBox(width: AppSpacing.sm),
             Expanded(flex: 2, child: categoryPicker),
             const SizedBox(width: AppSpacing.sm),
-            Expanded(flex: 2, child: monthPicker),
-            if (showTag) ...[
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(flex: 2, child: tagPicker),
-            ],
+            rangeButton,
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(flex: 2, child: tagPicker),
             const SizedBox(width: AppSpacing.sm),
             sortControl,
             const SizedBox(width: AppSpacing.sm),
