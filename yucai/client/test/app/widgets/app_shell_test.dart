@@ -22,6 +22,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/app/nav_settings.dart';
 import 'package:yucai_client/app/widgets/command_palette.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/currency/data/currency_settings.dart';
 import 'package:yucai_client/account/domain/usecases/create_account_usecase.dart';
@@ -611,13 +612,22 @@ void main() {
   // (Flutter #153004 家族);修法 = scope 下沉到页面体(CurrentRoute-
   // SelectionArea,见 core/widgets)。shell 层(chrome)不得再包
   // SelectionArea —— 一回来就复发。拖选正向契约见
+  // F82:页身自己带选区(PageTextSelection),所以不再断言「一个都没有」,改断言
+  // 「内容区里的每一个 SelectionArea 都在页面级组件里面」。
   // transactions_page_test(页身 scope 真手势)与 integration e2e(真机)。
-  testWidgets('反馈1a 回归锚:AppShell 内容区无 SelectionArea(scope 在页身)',
+  testWidgets('反馈1a 回归锚:内容区里的 SelectionArea 都在页身上(shell 层不包)',
       (tester) async {
     await pumpShell(tester);
-    expect(find.byType(SelectionArea), findsNothing,
-        reason: 'scope 已下沉页面体(CurrentRouteSelectionArea);'
-            'shell/路由层 scope = #153004 拖选失效复发点');
+    // 夹具前提:首页(外壳的缺省页)的页身带着选区。
+    expect(find.byType(SelectionArea), findsWidgets);
+    for (final Element scope in find.byType(SelectionArea).evaluate()) {
+      expect(
+          find.ancestor(
+              of: find.byWidget(scope.widget),
+              matching: find.byType(PageTextSelection)),
+          findsOneWidget,
+          reason: 'scope 已下沉页面体;shell/路由层 scope = #153004 拖选失效复发点');
+    }
   });
 }
 

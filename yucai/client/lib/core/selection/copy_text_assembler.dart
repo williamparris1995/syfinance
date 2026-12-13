@@ -139,9 +139,11 @@ String _clean(String text) {
   return buffer.toString().replaceAll(_inlineBreaks, ' ').trim();
 }
 
-/// 剔除合并件:一段的某个矩形里套着层数更深的段的矩形(相等也算),它就是
-/// 滚动区合并出来的那一份。矩形按上沿排好,每个矩形只看纵向落在它范围里
-/// 的那几段,不逐个比较。
+/// 剔除合并件:一段的某个矩形与层数更深的段的矩形有重叠(相等也算),它就是
+/// 滚动区合并出来的那一份。合并件的范围是从里面各段算出来的,但两边分开算,
+/// 可能差几个像素——账户卡悬停时整张卡上移 2 像素,网格合并出来的那一份比文字
+/// 自己的矩形高 2 像素,一个套不住另一个——所以不要求「套着」,有重叠就算;只是
+/// 挨着的不算。矩形按上沿排好,每个矩形只看纵向与它沾边的那几段,不逐个比较。
 void _dropAggregates(List<_Seg> segs) {
   int maxDepth = 0;
   for (final _Seg seg in segs) {
@@ -153,13 +155,19 @@ void _dropAggregates(List<_Seg> segs) {
       for (final Rect rect in seg.rects) _Entry(rect, seg.depth),
   ]..sort((_Entry a, _Entry b) => a.rect.top.compareTo(b.rect.top));
   final List<double> tops = <double>[for (final _Entry entry in entries) entry.rect.top];
+  // 与当前矩形有纵向重叠的段,上沿最多比当前矩形的上沿高出去它自己的高度;
+  // 从那里往下的那一段才可能重叠。
+  double tallest = 0;
+  for (final _Entry entry in entries) {
+    if (entry.rect.height > tallest) tallest = entry.rect.height;
+  }
   segs.removeWhere((_Seg seg) {
     if (seg.depth >= maxDepth) return false;
     for (final Rect rect in seg.rects) {
-      for (int i = _lowerBound(tops, rect.top);
-          i < entries.length && entries[i].rect.top <= rect.bottom;
+      for (int i = _lowerBound(tops, rect.top - tallest);
+          i < entries.length && entries[i].rect.top < rect.bottom;
           i++) {
-        if (entries[i].depth > seg.depth && _contains(rect, entries[i].rect)) {
+        if (entries[i].depth > seg.depth && rect.overlaps(entries[i].rect)) {
           return true;
         }
       }
@@ -167,13 +175,6 @@ void _dropAggregates(List<_Seg> segs) {
     return false;
   });
 }
-
-/// [outer] 的范围里套着 [inner](两个矩形相等也算)。
-bool _contains(Rect outer, Rect inner) =>
-    outer.left <= inner.left &&
-    outer.right >= inner.right &&
-    outer.top <= inner.top &&
-    outer.bottom >= inner.bottom;
 
 /// 第一个不小于 [key] 的位置。
 int _lowerBound(List<double> values, double key) {

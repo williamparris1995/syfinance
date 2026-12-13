@@ -9,7 +9,6 @@ import 'dart:math' as math;
 
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -201,18 +200,6 @@ Future<_FakeTxnRepo> _pumpPage(
   return txnRepo;
 }
 
-/// 往剪贴板替身里放一个记号:复制什么都不写的时候,读出来的是它。
-Future<void> _markClipboard() =>
-    Clipboard.setData(const ClipboardData(text: '@'));
-
-/// 文字最后一个字的右下(离下沿 1 个逻辑像素)。
-Offset _bottomRightOf(WidgetTester t, Finder text) {
-  final Text widget = t.widget<Text>(text);
-  final int length = (widget.data ?? widget.textSpan!.toPlainText()).length;
-  return charPointAt(t, text, length - 1,
-      fx: 0.8, fromTop: t.getRect(text).height - 1);
-}
-
 /// 在描述文字第 [char] 个字的下半部分、靠左的一点(拖选的起点)。
 Offset _inDesc(WidgetTester t, Finder desc, int char) =>
     charPointAt(t, desc, char, fx: 0.2, fromTop: _descLowerHalf);
@@ -232,20 +219,8 @@ Future<void> _dragSelectDesc(WidgetTester t, Finder desc) async {
 /// 整行:从日期格第一个字的左上拖到金额格最后一个字的右下。
 Future<void> _dragWholeRow(WidgetTester t, Finder date, Finder amount) =>
     dragSelectPoints(
-        t, charPointAt(t, date, 0, fx: 0.2, fromTop: 1), _bottomRightOf(t, amount),
+        t, charPointAt(t, date, 0, fx: 0.2, fromTop: 1), bottomRightOf(t, amount),
         steps: 150);
-
-/// 选中的各段里文字是 [text] 的那一段里的一点(窗口坐标;滚动之后取,就是
-/// 滚动之后的位置)。
-Offset _pointOnSelected(PageSelectionController c, String text) {
-  for (final SelectionPiece piece in c.selectedPieces) {
-    final SelectedText? selected = selectedTextOf(piece);
-    if (selected != null && selected.text == text) {
-      return selected.rects.first.center;
-    }
-  }
-  throw StateError('选区里没有「$text」');
-}
 
 /// 页面主滚动(列表的滚动位置;下拉刷新里第一个滚动区)。
 ScrollPosition _listPosition(WidgetTester t) => t
@@ -318,10 +293,10 @@ void main() {
     await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
     final PageSelectionController c = pageControllerOf(t);
     await _dragWholeRow(t, find.text('12-12'), find.text('¥35.00'));
-    await _markClipboard();
+    await markClipboard();
 
     // 选「复制」:右键落在选中的文字上,点选区菜单里的「复制」。
-    await rightClickAt(t, _pointOnSelected(c, '餐饮'));
+    await rightClickAt(t, pointOnSelected(c, '餐饮'));
     await t.tap(find.text('复制'));
     await t.pumpAndSettle();
 
@@ -332,9 +307,9 @@ void main() {
     await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
     final Finder name = find.text('午餐');
     final Finder category = find.text('餐饮');
-    await _markClipboard();
+    await markClipboard();
 
-    await dragSelectPoints(t, _inDesc(t, name, 0), _bottomRightOf(t, category));
+    await dragSelectPoints(t, _inDesc(t, name, 0), bottomRightOf(t, category));
     await pressCtrlC(t);
 
     // 描述格下面的小字没有被拖到,不在里面;左边的日期格也不在。
@@ -344,7 +319,7 @@ void main() {
   testWidgets('两行整行复制(FR-5)', (t) async {
     await _pumpPage(t,
         rows: <Transaction>[_dache(), _lunch()], totals: _sampleTotals);
-    await _markClipboard();
+    await markClipboard();
 
     await _dragWholeRow(t, find.text('12-13'), find.text('¥35.00'));
     await pressCtrlC(t);
@@ -359,12 +334,12 @@ void main() {
   testWidgets('两行各只选到一部分(FR-5)', (t) async {
     await _pumpPage(t,
         rows: <Transaction>[_dache(), _lunch()], totals: _sampleTotals);
-    await _markClipboard();
+    await markClipboard();
 
     await dragSelectPoints(
         t,
         _inDesc(t, find.text('打车'), 1),
-        _bottomRightOf(t, find.text('¥35.00')));
+        bottomRightOf(t, find.text('¥35.00')));
     await pressCtrlC(t);
 
     expect(
@@ -376,12 +351,12 @@ void main() {
 
   testWidgets('描述格里的账户小字(FR-6)', (t) async {
     await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
-    await _markClipboard();
+    await markClipboard();
 
     await dragSelectPoints(
         t,
         _inDesc(t, find.text('午餐'), 1),
-        _bottomRightOf(t, find.text('¥35.00')));
+        bottomRightOf(t, find.text('¥35.00')));
     await pressCtrlC(t);
 
     // 描述格里选到的「餐」与下面的小字之间是一个空格,不是换行。
@@ -406,7 +381,7 @@ void main() {
       }
     }
 
-    await _markClipboard();
+    await markClipboard();
     await _dragWholeRow(t, find.text('12-12'), find.text('¥35.00'));
     expectNoIconGlyph();
     await pressCtrlC(t);
@@ -427,7 +402,7 @@ void main() {
         Offset(amount.right + 70, amount.bottom - 1),
         steps: 150);
     expectNoIconGlyph();
-    await _markClipboard();
+    await markClipboard();
     await pressCtrlC(t);
 
     expect(lastCopied, '12-12\t午餐 招行卡\t餐饮\t招行卡\t¥35.00');
@@ -436,12 +411,12 @@ void main() {
   testWidgets('月份节头占一行:月份与右侧的小计是两个格,小计里的几段用空格连接(FR-5、FR-6)', (t) async {
     await _pumpPage(t,
         rows: <Transaction>[_dache(), _lunch()], totals: _sampleTotals);
-    await _markClipboard();
+    await markClipboard();
 
     await dragSelectPoints(
         t,
         charPointAt(t, find.text('2026 年 12 月'), 0, fx: 0.2),
-        _bottomRightOf(t, find.text('支出 63.00')),
+        bottomRightOf(t, find.text('支出 63.00')),
         steps: 100);
     await pressCtrlC(t);
 
@@ -453,12 +428,12 @@ void main() {
         rows: <Transaction>[_lunch()],
         window: const Size(375, 900),
         totals: _sampleTotals);
-    await _markClipboard();
+    await markClipboard();
 
     await dragSelectPoints(
         t,
         charPointAt(t, find.text('午餐'), 0, fx: 0.2),
-        _bottomRightOf(t, find.text('¥35.00')));
+        bottomRightOf(t, find.text('¥35.00')));
 
     await pressCtrlC(t);
     final String copied = lastCopied!;
@@ -469,11 +444,11 @@ void main() {
 
     // 手机宽度的月份节头是一段文字,全选之后占一行。
     final PageSelectionController c = pageControllerOf(t);
-    await rightClickAt(t, _pointOnSelected(c, '午餐'));
+    await rightClickAt(t, pointOnSelected(c, '午餐'));
     await t.tap(find.text('全选已加载的 1 笔'));
     await t.pump();
     await t.pump();
-    await _markClipboard();
+    await markClipboard();
     await pressCtrlC(t);
     expect(lastCopied, contains('\n2026 年 12 月 · 2 笔\n'));
   });
@@ -483,9 +458,9 @@ void main() {
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
-    await _markClipboard();
+    await markClipboard();
 
-    await rightClickAt(t, _pointOnSelected(c, '午餐'));
+    await rightClickAt(t, pointOnSelected(c, '午餐'));
     _expectSelectionMenu('全选已加载的 1 笔');
     await t.tap(find.text('复制'));
     await t.pumpAndSettle();
@@ -505,7 +480,7 @@ void main() {
         _inDesc(t, find.text('打车'), 1),
         _inDesc(t, find.text('买菜'), 1));
 
-    await rightClickAt(t, _pointOnSelected(c, '午餐'));
+    await rightClickAt(t, pointOnSelected(c, '午餐'));
 
     _expectSelectionMenu('全选已加载的 3 笔');
   });
@@ -549,7 +524,7 @@ void main() {
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
 
-    await rightClickAt(t, _pointOnSelected(c, '午餐'));
+    await rightClickAt(t, pointOnSelected(c, '午餐'));
 
     _expectSelectionMenu('全选已加载的 1 笔');
     expect(find.byType(PopupMenuItem<String>), findsNWidgets(2),
@@ -564,7 +539,7 @@ void main() {
 
     await rightClickHoldAt(
       t,
-      _pointOnSelected(c, '午餐'),
+      pointOnSelected(c, '午餐'),
       whileHeld: () {
         // 选区菜单在右键按下的时候就出来(页面级组件在按下时裁决);按着的时候
         // 不能再冒出行菜单。
@@ -584,14 +559,14 @@ void main() {
     final PageSelectionController c = pageControllerOf(t);
     final Finder fifth = find.text('第 5 笔');
     await _dragSelectDesc(t, fifth);
-    final Offset before = _pointOnSelected(c, '第 5 笔');
+    final Offset before = pointOnSelected(c, '第 5 笔');
 
     _listPosition(t).jumpTo(_listPosition(t).pixels + 200);
     await t.pump();
-    expect(_pointOnSelected(c, '第 5 笔').dy, lessThan(before.dy - 100),
+    expect(pointOnSelected(c, '第 5 笔').dy, lessThan(before.dy - 100),
         reason: '夹具前提:选中的文字跟着列表往上走了');
 
-    await rightClickAt(t, _pointOnSelected(c, '第 5 笔'));
+    await rightClickAt(t, pointOnSelected(c, '第 5 笔'));
 
     _expectSelectionMenu('全选已加载的 30 笔');
   });
@@ -604,7 +579,7 @@ void main() {
     final Finder row = find.text('第 136 笔');
     await _dragSelectDesc(t, row);
 
-    await rightClickAt(t, _pointOnSelected(c, '第 136 笔'));
+    await rightClickAt(t, pointOnSelected(c, '第 136 笔'));
 
     expect(find.text('全选已加载的 150 笔'), findsOneWidget);
     expect(find.text('全选'), findsNothing);
@@ -621,8 +596,8 @@ void main() {
     final PageSelectionController c = pageControllerOf(t);
     final Finder row = find.text('第 136 笔');
     await _dragSelectDesc(t, row);
-    await rightClickAt(t, _pointOnSelected(c, '第 136 笔'));
-    await _markClipboard();
+    await rightClickAt(t, pointOnSelected(c, '第 136 笔'));
+    await markClipboard();
 
     await t.tap(find.text('全选已加载的 150 笔'));
     await t.pump();
@@ -642,7 +617,7 @@ void main() {
     final PageSelectionController c = pageControllerOf(t);
     final Finder row = find.text('第 136 笔');
     await _dragSelectDesc(t, row);
-    await rightClickAt(t, _pointOnSelected(c, '第 136 笔'));
+    await rightClickAt(t, pointOnSelected(c, '第 136 笔'));
     await t.tap(find.text('全选已加载的 150 笔'));
     await t.pump();
     await t.pump();
@@ -653,7 +628,7 @@ void main() {
     await t.pump();
     await t.pump();
     expect(find.text('已全部加载 · 共 200 笔'), findsOneWidget);
-    await _markClipboard();
+    await markClipboard();
     await pressCtrlC(t);
     expect(_txnLines(lastCopied!), 150, reason: '新加载的五十笔不在选区里');
     expect(lastCopied, isNot(contains('第 151 笔')));
@@ -671,8 +646,8 @@ void main() {
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
-    await rightClickAt(t, _pointOnSelected(c, '午餐'));
-    await _markClipboard();
+    await rightClickAt(t, pointOnSelected(c, '午餐'));
+    await markClipboard();
 
     await t.tap(find.text('全选已加载的 1 笔'));
     await t.pump();
@@ -766,8 +741,8 @@ void main() {
 
     final Finder dache = find.text('打车');
     await _dragSelectDesc(t, dache);
-    await rightClickAt(t, _pointOnSelected(c, '打车'));
-    await _markClipboard();
+    await rightClickAt(t, pointOnSelected(c, '打车'));
+    await markClipboard();
     await t.tap(find.text('全选已加载的 1 笔'));
     await t.pump();
     await t.pump();

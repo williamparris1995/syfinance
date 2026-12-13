@@ -265,6 +265,41 @@ void main() {
           '页头标题\n行一\n行二');
     });
 
+    test('合并件的矩形与里面那一段差几个像素(卡片悬停上移之类):只要重叠就剔除', () {
+      // 实测(账户页):鼠标停在卡上时,网格合并出来的那一份比文字自己的矩形高
+      // 2 像素,一个套不住另一个;按「套着」判就成了两段。另一个方向(合并件比
+      // 文字低)也要剔除:它在文字的上沿之上才开始,只从上沿往下找会漏掉它。
+      for (final (double mergedTop, double textTop) in <(double, double)>[
+        (402, 404),
+        (404, 402),
+      ]) {
+        expect(
+            assembleSelectedText(<SelectedText>[
+              seg('招行', <Rect>[rr(217, mergedTop, 33, 21)]),
+              seg('招行', <Rect>[rr(217, textTop, 33, 21)], depth: 1),
+            ], const <CopyMarker>[]),
+            '招行');
+      }
+    });
+
+    test('层数浅的段与深层的段只是挨着、不重叠:不是合并件,留着', () {
+      // 两个方向都写:浅的一段在上(深的那一段贴着它的下沿),浅的一段在下
+      // (深的那一段贴着它的上沿——从上沿往上找会找到它)。
+      for (final int shallowTop in <int>[0, 16]) {
+        expect(
+            assembleSelectedText(<SelectedText>[
+              if (shallowTop == 0) ...<SelectedText>[
+                seg('页头标题', <Rect>[rr(0, 0, 80, 16)]),
+                seg('行一', <Rect>[rr(0, 16, 40, 16)], depth: 1),
+              ] else ...<SelectedText>[
+                seg('行一', <Rect>[rr(0, 0, 40, 16)], depth: 1),
+                seg('页脚说明', <Rect>[rr(0, 16, 80, 16)]),
+              ],
+            ], const <CopyMarker>[]),
+            shallowTop == 0 ? '页头标题\n行一' : '行一\n页脚说明');
+      }
+    });
+
     test('备注里带回车:换行、回车、制表符各换成一个空格,行列不乱', () {
       expect(
           assembleSelectedText(<SelectedText>[

@@ -206,6 +206,38 @@ String selectedTexts(PageSelectionController controller) => controller.selectedP
     .map((SelectionPiece piece) => selectedTextOf(piece)!.text)
     .join('|');
 
+/// 选中的各段里文字是 [text] 的那一段里的一点(窗口坐标;滚动之后取,就是
+/// 滚动之后的位置)。
+Offset pointOnSelected(PageSelectionController controller, String text) {
+  for (final SelectionPiece piece in controller.selectedPieces) {
+    final SelectedText? selected = selectedTextOf(piece);
+    if (selected != null && selected.text == text) {
+      return selected.rects.first.center;
+    }
+  }
+  throw StateError('选区里没有「$text」');
+}
+
+/// 单行文字最后一个字的右下(离下沿 1 个逻辑像素):整行、整张卡拖选的终点。
+Offset bottomRightOf(WidgetTester t, Finder text) {
+  final Text widget = t.widget<Text>(text);
+  final int length = (widget.data ?? widget.textSpan!.toPlainText()).length;
+  return charPointAt(t, text, length - 1,
+      fx: 0.8, fromTop: t.getRect(text).height - 1);
+}
+
+/// 拖选一段单行文字:从第一个字的前半拖到最后一个字的后半。
+Future<void> dragSelectText(WidgetTester t, Finder text) async {
+  final Text widget = t.widget<Text>(text);
+  final int length = (widget.data ?? widget.textSpan!.toPlainText()).length;
+  await dragSelectPoints(
+      t, charPointAt(t, text, 0, fx: 0.2), charPointAt(t, text, length - 1, fx: 0.8));
+}
+
+/// 往剪贴板替身里放一个记号:复制什么都不写的时候,读出来的是它。
+Future<void> markClipboard() =>
+    Clipboard.setData(const ClipboardData(text: '@'));
+
 Future<void> _pressCtrl(WidgetTester t, LogicalKeyboardKey key) async {
   await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
   await t.sendKeyEvent(key);

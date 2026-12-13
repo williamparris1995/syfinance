@@ -43,6 +43,9 @@ import 'package:yucai_client/auth/presentation/pages/home_page.dart';
 import 'package:yucai_client/budget/domain/entities/budget_entity.dart';
 import 'package:yucai_client/budget/domain/repositories/budget_repository.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/theme/app_theme.dart';
 import 'package:yucai_client/core/widgets/debt_detail_widgets.dart';
 import 'package:yucai_client/currency/data/currency_settings.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
@@ -59,6 +62,8 @@ import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/holding/domain/value_objects.dart' as holding_vo;
 import 'package:yucai_client/debt/domain/value_objects.dart' as debt_vo;
 import 'package:yucai_client/holding/presentation/widgets/holding_pie_chart.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockOidcLogin extends Mock implements OidcLoginUseCase {}
 class _MockProfile extends Mock implements GetProfileUseCase {}
@@ -168,6 +173,7 @@ Widget _harness({
   bool summaryFail = false,
   BudgetView? budget,
   List<GoalView> goals = const [],
+  ThemeData? theme,
 }) {
   final getIt = GetIt.instance;
   getIt.registerSingleton<NetWorthDataSource>(_FakeNetWorthDs(netWorthResult));
@@ -236,7 +242,9 @@ Widget _harness({
   getIt.registerSingleton<GoalRepository>(goalRepo);
 
   final authBloc = _SeededAuthedBloc();
+  // F82:给了主题就用它(选字用例要应用的字体,拖选的几何才与真应用相同)。
   return MaterialApp(
+    theme: theme,
     home: MultiBlocProvider(
       providers: [
         BlocProvider<AuthBloc>.value(value: authBloc),
@@ -871,5 +879,136 @@ void main() {
     // OD .ie-row border-bottom: 1px dashed;income/expense 两行间一条虚线分隔。
     // 复用 core/widgets DebtDashedDivider(水平虚线 CustomPaint)。
     expect(find.byType(DebtDashedDivider), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制:资产分解的汇总卡、近期交易的小行(FR-1)',
+      (t) async {
+    t.view.physicalSize = const Size(1440, 1400);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(
+      netWorthResult: () async => _view(),
+      baseCurrency: 'CNY',
+      theme: AppTheme.light(),
+      txns: [_txn(desc: '星巴克拿铁')],
+      debts: [_debt(name: '招商银行房贷')],
+    ));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    expect(find.byType(PageTextSelection), findsOneWidget,
+        reason: '页身接在页面级组件上');
+
+    // 拖选跨了两行文字:起点那一行从起点往右都进选区,中间的行整行进选区,终点那一行
+    // 到终点为止——所以同一排的四张卡都选上了。每张卡是一行:标签、数值、说明三个格。
+    await markClipboard();
+    await dragSelectPoints(
+        t,
+        charPointAt(t, find.text('流动资产'), 0, fx: 0.2),
+        bottomRightOf(t, find.text('储蓄 / 现金类账户')));
+    await pressCtrlC(t);
+    expect(lastCopied,
+        '流动资产\t¥12,000.00\t储蓄 / 现金类账户\n'
+        '投资资产\t¥0.00\n'
+        '固定资产\t¥0.00\n'
+        '总负债\t¥3,000.00');
+
+    // 近期交易的小行是一行:描述和日期叠在一个格里(空格连接),金额是一个格。
+    await markClipboard();
+    await dragSelectPoints(
+        t,
+        charPointAt(t, find.text('星巴克拿铁'), 0, fx: 0.2),
+        bottomRightOf(t, find.text('¥25.00')));
+    await pressCtrlC(t);
+    expect(lastCopied, '星巴克拿铁 7/1\t¥25.00');
+
+    // 快捷操作的两格:各是一行(没有标记的话,同一排的文字会并成一行)。
+    await markClipboard();
+    await dragSelectPoints(
+        t,
+        charPointAt(t, find.text('记一笔'), 0, fx: 0.2),
+        bottomRightOf(t, find.text('转账')));
+    await pressCtrlC(t);
+    expect(lastCopied, '记一笔\n转账');
+
+    // 即将到期的小行:名字与到期日是一个格,金额是一个格。
+    await markClipboard();
+    await dragSelectPoints(
+        t,
+        charPointAt(t, find.text('招商银行房贷'), 0, fx: 0.2),
+        bottomRightOf(t, find.text('¥3,000.00').last));
+    await pressCtrlC(t);
+    expect(lastCopied, '招商银行房贷 到期 8/1\t¥3,000.00');
+  });
+
+  testWidgets('F82 嵌在页面里的网格里的文字鼠标能拖选;饼图里的数字选不中(FR-18)',
+      (t) async {
+    t.view.physicalSize = const Size(1440, 1400);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(
+      netWorthResult: () async => _view(),
+      baseCurrency: 'CNY',
+      theme: AppTheme.light(),
+      holdings: [_holding()],
+    ));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+
+    await dragSelectText(t, find.text('流动资产'));
+    expect(c.hasSelection, isTrue, reason: '网格里的文字鼠标能拖选');
+
+    // 资产配置的饼图:图里的文字(环中间的占比与名称、图例)都没有登记到页面上,
+    // 所以全选选不到、拖选也选不到。
+    final Rect chart = t.getRect(find.byType(HoldingPieChart));
+    expect(
+        find.descendant(
+            of: find.byType(HoldingPieChart), matching: find.byType(Text)),
+        findsWidgets,
+        reason: '夹具前提:饼图里有文字');
+    expect(
+        c.registry.pieces.where((SelectionPiece piece) => piece
+            .selectable
+            .boundingBoxes
+            // 外层滚动区合并出来的那一份范围是整页,会盖到图上:只看整段落
+            // 在图的范围里的。
+            .any((Rect r) =>
+                chart.contains(r.topLeft) && chart.contains(r.bottomRight))),
+        isEmpty,
+        reason: '饼图里的文字不参与选字');
+    // 在图里从环中间往右拖一道:图里没有登记的文字,选不到东西。
+    await dragSelectPoints(
+        t, chart.center, Offset(chart.right - 30, chart.center.dy));
+    expect(c.hasSelection, isFalse, reason: '饼图里的数字选不中');
+
+    // 全选也选不到:复制出来的文字里没有图里的文字。
+    final List<String> chartTexts = t
+        .widgetList<Text>(find.descendant(
+            of: find.byType(HoldingPieChart), matching: find.byType(Text)))
+        .map((Text w) => w.data ?? w.textSpan!.toPlainText())
+        .toList();
+    await markClipboard();
+    await selectAllFromController(t);
+    await pressCtrlC(t);
+    expect(lastCopied, contains('流动资产'), reason: '夹具前提:页身上的文字复制得出来');
+    final Set<String> cells = lastCopied!.split(RegExp(r'[\t\n]')).toSet();
+    int checked = 0;
+    for (final String chartText in chartTexts.toSet()) {
+      // 这段文字在整页上只出现在图里时才拿来核(「现金」这类词页面上别处也可能有)。
+      if (find.text(chartText).evaluate().length !=
+          chartTexts.where((String s) => s == chartText).length) {
+        continue;
+      }
+      // 按格比,不按子串比:页面上别的文字里也有「基金」这两个字
+      // (「证券 / 基金 / 理财」)。
+      expect(cells, isNot(contains(chartText)),
+          reason: '饼图里的「$chartText」不该被复制走');
+      checked++;
+    }
+    expect(checked, greaterThan(0), reason: '夹具前提:图里有只属于它的文字');
   });
 }
