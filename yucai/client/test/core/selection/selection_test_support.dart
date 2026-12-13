@@ -1,7 +1,7 @@
 // F82 页面测试的共用助手:剪贴板替身、鼠标拖选、快捷键、示例交易行。
 //
-// 手势助手只有这一份,页面测试一律用它;一个用例一次手势。后面的任务用到右键、
-// 全选的助手时再加。
+// 手势助手只有这一份,页面测试一律用它;一个用例一次手势。右键的助手在任务 5
+// 里加。
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -94,6 +94,36 @@ Future<void> _pressCtrl(WidgetTester t, LogicalKeyboardKey key) async {
 /// Ctrl+C。
 Future<void> pressCtrlC(WidgetTester t) =>
     _pressCtrl(t, LogicalKeyboardKey.keyC);
+
+/// Ctrl+A。
+Future<void> pressCtrlA(WidgetTester t) =>
+    _pressCtrl(t, LogicalKeyboardKey.keyA);
+
+/// 控制器的全选,之后 pump 两次:第一帧列表把已加载的行建出来、再选一遍,
+/// 第二帧画出来。
+Future<void> selectAllFromController(WidgetTester t) async {
+  await pageControllerOf(t).selectAll();
+  await t.pump();
+  await t.pump();
+}
+
+/// 页面上每个建出来的行(CopyRow)的个数。
+int builtRows(WidgetTester t) =>
+    find.byType(CopyRow, skipOffstage: false).evaluate().length;
+
+/// 第 [i] 行的示例交易行:行里各格的文字跟着 [i] 变,数得出选到了哪几行
+/// (全选测试用)。复制出来是 [numberedRowLine]。
+Widget numberedRow(int i) => sampleTxnRow(
+      date: '12-$i',
+      desc: '第$i笔',
+      sub: '招行卡',
+      category: '餐饮',
+      account: '招行卡',
+      amount: '¥$i.00',
+    );
+
+/// [numberedRow] 复制出来的一行。
+String numberedRowLine(int i) => '12-$i\t第$i笔 招行卡\t餐饮\t招行卡\t¥$i.00';
 
 /// 图标字体里的一个字(私有区码位,拼装时会被剔除)。
 const String kSampleIconGlyph = '\uE900';

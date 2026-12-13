@@ -109,9 +109,6 @@ String rowLine(int i) => '12-1$i\t第$i$i笔 招行卡\t餐饮\t招行卡\t¥$i.
 int markersOf(PageSelectionController c, CopyMarkerKind kind) =>
     c.copyMarkers.where((CopyMarker m) => m.kind == kind).length;
 
-int builtRows(WidgetTester t) =>
-    find.byType(CopyRow, skipOffstage: false).evaluate().length;
-
 /// [markers] 里的行标记在窗口里的范围。
 List<Rect> markerRects(List<CopyMarker> markers) => <Rect>[
       for (final CopyMarker m in markers)
