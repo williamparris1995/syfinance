@@ -122,6 +122,33 @@
 
 / **对 F82 的意义**:按各页的结构推算,内容页里长按选不了字的只有嵌在网格里的那些——首页的资产分解四卡和快捷入口四格、账户页的账户卡、证券页的证券卡、账户详情的三个信息格、债务详情和债权详情的信息格与统计格、交易记录的汇总四格。这是按结构推算的,真实页面没有逐页测,真壳或真机里要核。
 
+### 2e. 设计阶段在真实交易页上的实测(2026-12-13)
+
+做法:用测试夹具把交易记录页搭起来(账户「招行卡」「餐饮」「交通」,两笔支出「午餐」「打车」,列表里「午餐」在上),窗口调到 1440×1100 让两行都在屏内。每个手势单独一个用例,分 30 步移动,按下和松开都落在字的中间;读框架默认复制的结果。文件与日志在仓库外:`.tmp_forensics/f82_text_selection/zz_realrow2_probe_test.dart`、`probe_realrow2_final.log`、`probe_realrow4.log`。
+
+| 手势 | 进了选区的文字(按屏序;图标字不显示) |
+|---|---|
+| 「午餐」行:日期格「1」的左上 → 金额格末字「0」的右下 | 12-12、午餐、餐饮、招、招行卡、¥35.00、招行卡。整行都在(末尾的「招行卡」是描述格下面的小字) |
+| 「午餐」行:日期格首字 → 金额格末字,指针一直保持在日期那一行字的高度 | 12-12、午餐、餐饮、招、招行卡、¥35.00。小字不在内 |
+| 「午餐」行:描述格开头(上沿) → 分类格结尾 | 午餐、餐饮 |
+| 「午餐」行:描述「午」「餐」中间 → 同一行金额格右下 | 餐、招行卡(小字)、餐饮、招、招行卡、¥35.00 |
+| 「午餐」行描述中间 → 「打车」行金额格末字 | 餐、招行卡(小字)、餐饮、招、招行卡、¥35.00;日期分隔「12 月 13 日 · 周日 · 0 笔」;12-13、打车、交通、招、招行卡、¥28.00 |
+| 分类格 → 账户格 | 餐饮、招、招行卡 |
+| 金额格内 | ¥35.00 |
+
+/ **对 F82 的意义**:
+- 拖选的范围由框架按指针扫过的矩形定:矩形碰到的文字段才进选区,两头的段按位置截取。所以指针一直保持在上面一行字的高度时,描述格下面的小字不进选区;「只拖描述格」而要选到小字,指针就得往下走,右边的格也就跟着进选区。
+- 行里的金额不带正负号,支出行也是「¥35.00」,靠颜色区分收支。
+  / **来源**:`yucai/client/lib/transaction/presentation/pages/transactions_page.dart`(`_TxTableRow.build` 里 `amount = txn.totalDebitCents`;`_formatCents`)。
+- 账户格前面的头像字(账户名的第一个字)是真文字,会进选区、进复制结果。分类图标和行尾的按钮是图标字体,在复制结果里各占一个私有区字符。
+- 列表项依次是:页头块、表头带(日期、交易详情、分类、账户、金额)、月份节头(年月、笔数、收入、支出)、日期分隔、行……页脚(「已全部加载 · 共 N 笔」)。全选或跨行拖选时它们都在选区里,复制出来各占行。
+- 测试上的一处假象:预建区里已经构建的行,查找器默认找不到(`SliverMultiBoxAdaptorElement.debugVisitOnstageChildren` 只走可见范围),要用 `skipOffstage: false` 的查找器,或者把窗口调高。上一轮探针报「第二行找不到」是这个原因。
+- 按钮上的文字、下拉里没打开的选项、搜索框的占位提示,今天都能被选中。拖过类型分段,复制得到「部收入支出转账」;按 Ctrl+A 再复制,结果里有没打开的下拉选项(「招行卡」「餐饮」「交通」「全部分类」「其他资产」「储蓄」这些)和占位提示「搜索描述…」。
+  / **来源**:日志 `probe_buttons.log`。
+  / **对 F82 的意义**:规格质询记录里「除按钮、输入框、下拉、图标、图表内部外全部可选」这句话,对按钮和下拉不成立。看不见的内容必须排除出选字;看得见的按钮文字怎么处理由用户裁定(设计 ADR-15)。
+- 内容页及其共用部件里带文字与点击的操作件约 230 处:按钮约 80、下拉与菜单约 43、开关 13、输入框 15、分段 9、可点击的行与卡片约 50。其中不少在对话框里。框架的 Material 部件没有一个把自己排除在选区之外。
+  / **来源**:脚本 `count_controls.py`(仓库外);`SDK:packages/flutter/lib/src/material` 下检索 `SelectionContainer.disabled`,没有命中。
+
 ---
 
 ## 三、Flutter 框架(本机 SDK 3.44.1 源码)
@@ -216,6 +243,40 @@
 - **结论**:能被选中的文字,鼠标移上去自动变成 I 形光标;想换成别的光标,可以在页面上设 `DefaultSelectionStyle(mouseCursor: …)`。选区的高亮色也从这个样式里取。
   / **来源**:`SDK:widgets/text.dart:753–755`、`SDK:widgets/default_selection_style.dart:91–97`
   / **原文**:「The [MouseCursor] for mouse pointers hovering over selectable Text widgets. If this property is null, [SystemMouseCursors.text] will be used.」
+### 3i. 设计阶段验证过的机制(2026-12-13,一次性探针)
+
+探针与日志在仓库外:`.tmp_forensics/f82_text_selection/`,日志 `probe_design1.log` 到 `probe_design5.log`。
+
+- **结论**:页面级的「复制」「全选」可以接管:在 `SelectionArea` 上方放一层 `Actions`,登记 `CopySelectionTextIntent`、`SelectAllTextIntent`,框架自带的两个动作就不再运行。
+- **结论**:要看到每一段文字各自的选区,须在每个滚动区的里面放一个登记处(`SelectionRegistrarScope` 加一个透传的 `SelectionRegistrar`),把登记转手交给滚动区自己的处理器;放在滚动区外面只能看到滚动区合并后的一个整体。列表用 `ListView` 的子类改写 `buildSlivers` 最省事。滚动区整体那一份在拼装时剔除。
+- **结论**:一次右键只出一个事件:页面级放一个只认鼠标右键、一按下就赢的手势识别器。框架自带的右键处理不再触发,左键和触摸不受影响。
+- **结论**:这个识别器会压住输入框自己的右键菜单(剪切、复制、粘贴)。识别器加入手势竞争之前先看落点:命中路径里有可编辑的文本(`RenderEditable`)就不加入,输入框的菜单照旧出现。按住右键半秒,页面级仍然只有一个事件。
+  / **来源**:日志 `probe_rightclick.log`(替身页面:选区里放一段文字和一个输入框)。
+  / **原文**:「R15 no guard / field: grabs=1 toolbars=[]」「R15 guard / field: grabs=0 toolbars=[_SelectionToolbarWrapper,AdaptiveTextSelectionToolbar,DesktopTextSelectionToolbar,DesktopTextSelectionToolbarButton]」「R15 held: grabsWhileHeld=1 … grabsAfterUp=1」。
+- **结论**:可点击的行(`InkWell`)里面的文字,第一下点击就触发了行的动作,双击、三击都不选字;不可点击的文字上,双击选中一个词,三击选中一段。上下叠着两行字的格里,三击只选中点中的那一行。
+  / **来源**:日志 `probe_dblclick.log`(替身页面:选区里放一个可点击的行和一行不可点的说明)。
+  / **原文**:「double click on 午饭 (inside the row): tapsAfterFirstClick=1 tapsAtEnd=2 hasSelection=false」「double click on plain text: tapsAfterFirstClick=0 tapsAtEnd=0 hasSelection=true」「triple click on plain text: tapsAfterFirstClick=0 tapsAtEnd=0 hasSelection=true」。
+  / **对 F82 的意义**:规格 FR-2 原先写「页身的文字上双击选词、三击选中整个格」,在可点击的行上不成立。定为:可点击的行和卡片上单击优先,三击选中一段文字(设计 ADR-16)。
+- **结论**:按需构建的列表上全选可以管到整页:全选期间把列表的缓存范围(`cacheExtent`)临时放大到一个有限的大数,所有已加载的行都会被构建,随后交给框架的全选一次选中;清掉选区后恢复。
+  / **来源**:日志 `probe_design5.log`。
+  / **原文**:「R8 n=2000 boost: tracked=2001 selected=2001 builtMs=1341 totalMs=1684 errors=0」「R8 n=10000 boost: tracked=10001 selected=10001 builtMs=5425 totalMs=6542 errors=0」。
+  / **对 F82 的意义**:传无穷大会触发语义节点断言(「tried to set a non-finite rect」),必须用有限值。耗时与已加载的行数成正比,测试宿主里 2,000 行约 1.3 秒、10,000 行约 5.4 秒。
+- **结论**:复制出来的文字可以这样拼:标记过的行(或卡片)出一行,格与格之间用制表符;标记过的格里叠着的小字用空格连接;表格式的行按横坐标排格,卡片按视觉行取格;没有标记的文字按视觉行分段,同一行里用制表符。图标字体字符(U+E000 到 U+F8FF)和 U+FFFC 剔除。表格行、卡片、详情页的标签值、标题加行四类版面逐项核对一致。
+  / **来源**:日志 `probe_design5.log`(R9 各项)。
+- **结论**:`RenderParagraph` 上按段读选区的接口标着「仅测试用」,产品代码不能用。
+  / **来源**:`SDK:rendering/paragraph.dart:448–449`。
+  / **原文**:「@visibleForTesting List<TextSelection> get selections」。
+  / **对 F82 的意义**:读不到每段文字的选区,只能走登记处这条路。
+- **结论**:全选期间建完行的开关可以收在 `ListView` 子类的内部(改写 `build`,以及缓存范围的取值),调用点只换一个类名;从滚动过的位置再全选,结果一样。
+  / **来源**:日志 `probe_design6.log`。
+  / **原文**:「R12 again from a scrolled position: pieces=300 selected=300 errors=0」。
+- **结论**:全选之后又加载 50 行、滚到末尾、再全选一次、再清掉,全程零报错;新加载的行在第二次全选之前不在选区里。
+  / **来源**:日志 `probe_design7.log`。
+  / **原文**:「R13 after 50 more rows: pieces=350 selected=300 errors=0」「R13 after second select-all: pieces=350 selected=350 errors=0」。
+  / **对 F82 的意义**:规格 FR-10 第三个场景之后的这条路,不会撞上 3d 里那个没修的缺陷。
+- **结论**:把下拉按钮和输入框用 `SelectionContainer.disabled` 包起来之后,全选不再选到没打开的下拉选项和输入框的占位提示,页身上别的文字照常被选中。不包的时候,这两样都会被全选复制走。
+  / **来源**:日志 `probe_dropdown.log`(替身页面:`DropdownButton` 加一个带占位提示的 `TextField`)。
+  / **原文**:「R14 wrapped=false/false … hasOptionB=true hasOptionC=true hasHint=true hasBody=true」「R14 wrapped=true/true clipboard=“正文一行” hasOptionB=false hasOptionC=false hasHint=false hasBody=true」。
 
 ---
 
