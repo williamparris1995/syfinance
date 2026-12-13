@@ -19,11 +19,48 @@ String assembleSelectedText(List<SelectedText> texts, List<CopyMarker> markers) 
   // 1. 清理:图标字体的字符、占位字符删掉;段内部的换行与制表符换成空格。
   final List<_Seg> segs = <_Seg>[];
   for (final SelectedText text in texts) {
-    if (text.rects.isEmpty) continue;
-    final String cleaned = _clean(text.text);
-    if (cleaned.isEmpty) continue;
-    segs.add(_Seg(cleaned, text.rects, text.depth));
+    final _Seg? seg = _segment(text.text, text.rects, text.depth);
+    if (seg != null) {
+      segs.add(seg);
+    }
   }
+  return _assemble(segs, markers);
+}
+
+/// 最细一层里带选区的段(design.md L5 的第 1、2 步):复制和落点判断共用。
+List<SelectionPiece> finestSelected(List<SelectionPiece> pieces) {
+  final List<_Seg> segs = _readSelection(pieces);
+  _dropAggregates(segs);
+  return <SelectionPiece>[for (final _Seg seg in segs) seg.piece!];
+}
+
+/// design.md L5 的签名:从登记表里的段读出选中内容,交给拼装。
+String assembleCopyText(List<SelectionPiece> pieces, List<CopyMarker> markers) =>
+    _assemble(_readSelection(pieces), markers);
+
+/// 第 1 步(清理)之后的一段:没有矩形、或者清理之后没有文字的,丢弃。
+_Seg? _segment(String text, List<Rect> rects, int depth, [SelectionPiece? piece]) {
+  if (rects.isEmpty) return null;
+  final String cleaned = _clean(text);
+  return cleaned.isEmpty ? null : _Seg(cleaned, rects, depth, piece);
+}
+
+/// 从登记表里的段读出选中的内容,做完第 1 步。
+List<_Seg> _readSelection(List<SelectionPiece> pieces) {
+  final List<_Seg> segs = <_Seg>[];
+  for (final SelectionPiece piece in pieces) {
+    final SelectedText? text = selectedTextOf(piece);
+    if (text == null) continue;
+    final _Seg? seg = _segment(text.text, text.rects, text.depth, piece);
+    if (seg != null) {
+      segs.add(seg);
+    }
+  }
+  return segs;
+}
+
+/// 第 2 步到第 4 步:剔除合并件、归属、出行、排序。
+String _assemble(List<_Seg> segs, List<CopyMarker> markers) {
   _dropAggregates(segs);
   if (segs.isEmpty) return '';
 
@@ -68,18 +105,6 @@ String assembleSelectedText(List<SelectedText> texts, List<CopyMarker> markers) 
       return byLeft != 0 ? byLeft : a.compareTo(b);
     });
   return order.map((int i) => lines[i].text).join('\n');
-}
-
-/// design.md L5 的签名:从登记表里的段读出选中内容,交给 [assembleSelectedText]。
-String assembleCopyText(List<SelectionPiece> pieces, List<CopyMarker> markers) {
-  final List<SelectedText> texts = <SelectedText>[];
-  for (final SelectionPiece piece in pieces) {
-    final SelectedText? text = selectedTextOf(piece);
-    if (text != null) {
-      texts.add(text);
-    }
-  }
-  return assembleSelectedText(texts, markers);
 }
 
 final RegExp _inlineBreaks = RegExp(r'[\r\n\t]+');
@@ -274,13 +299,15 @@ int _byCentreY(_Seg a, _Seg b) => a.rects.first.center.dy.compareTo(b.rects.firs
 
 int _byLeft(_Seg a, _Seg b) => a.rects.first.left.compareTo(b.rects.first.left);
 
-/// 一段选中的文字:清理后的文字、每一行选中文字的矩形(窗口坐标)、层数。
+/// 一段选中的文字:清理后的文字、每一行选中文字的矩形(窗口坐标)、层数,
+/// 以及它在登记表里的那一段(拼装函数的纯函数入口没有)。
 class _Seg {
-  _Seg(this.text, this.rects, this.depth);
+  _Seg(this.text, this.rects, this.depth, [this.piece]);
 
   final String text;
   final List<Rect> rects;
   final int depth;
+  final SelectionPiece? piece;
   _Box? row;
   _Box? cell;
 }

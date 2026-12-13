@@ -75,6 +75,15 @@ class _FakeSelectable with Selectable {
 
 void main() {
   group('拼装出来的文字', () {
+    test('没有矩形的段丢弃', () {
+      expect(
+        assembleSelectedText(<SelectedText>[
+          seg('没有矩形', <Rect>[]),
+          seg('有矩形', <Rect>[rr(0, 0, 40, 16)]),
+        ], const <CopyMarker>[]),
+        '有矩形',
+      );
+    });
     test('整行复制:格间制表符,格里的两行小字用空格连接(FR-4、FR-6)', () {
       expect(assembleSelectedText(lunchPieces(56), rowMarkers(56)),
           '12-12\t午餐 招行卡\t餐饮\t招行卡\t¥35.00');
@@ -308,6 +317,20 @@ void main() {
       expect(text!.rects, <Rect>[rr(100, 200, 40, 16)]);
       expect(text.depth, 1);
       expect(selectedTextOf(pieces[1]), isNull);
+    });
+
+    test('最细一层里带选区的段:没有选区的、只剩图标字符的不在里面,合并件剔除', () {
+      final List<SelectionPiece> pieces = <SelectionPiece>[
+        // 滚动区合并出来的那一份:套着里面各段的矩形,层数浅。
+        SelectionPiece(
+            _FakeSelectable('12-10第00笔招行卡', <Rect>[rr(0, 0, 600, 39)]), 0),
+        SelectionPiece(_FakeSelectable('12-10', <Rect>[rr(0, 10, 40, 16)]), 1),
+        SelectionPiece(_FakeSelectable(null, <Rect>[]), 1),
+        SelectionPiece(_FakeSelectable('\uE900', <Rect>[rr(0, 0, 16, 16)]), 1),
+        SelectionPiece(_FakeSelectable('第00笔', <Rect>[rr(96, 0, 42, 20)]), 1),
+      ];
+      expect(finestSelected(pieces), <SelectionPiece>[pieces[1], pieces[4]]);
+      expect(assembleCopyText(pieces, const <CopyMarker>[]), '12-10\t第00笔');
     });
   });
 }

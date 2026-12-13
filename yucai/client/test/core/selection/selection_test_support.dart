@@ -1,0 +1,192 @@
+// F82 页面测试的共用助手:剪贴板替身、鼠标拖选、快捷键、示例交易行。
+//
+// 手势助手只有这一份,页面测试一律用它;一个用例一次手势。后面的任务用到右键、
+// 全选的助手时再加。
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+
+String? _lastCopied;
+
+/// 最近一次写进剪贴板的文字。
+String? get lastCopied => _lastCopied;
+
+/// 内存剪贴板替身(先例 context_menu_region_test._mockClipboard)。用例里调;
+/// 每次写入之前先把上次的内容清掉。
+void installClipboardMock(WidgetTester t) {
+  _lastCopied = null;
+  t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+    SystemChannels.platform,
+    (MethodCall call) async {
+      switch (call.method) {
+        case 'Clipboard.setData':
+          _lastCopied = (call.arguments as Map?)?['text'] as String?;
+          return null;
+        case 'Clipboard.getData':
+          return _lastCopied == null
+              ? null
+              : <String, Object>{'text': _lastCopied!};
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => t.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, null),
+  );
+}
+
+/// 页面里那个页面级组件的控制器;页面里必须恰好有一个。
+PageSelectionController pageControllerOf(WidgetTester t) {
+  expect(find.byType(PageTextSelection), findsOneWidget);
+  return t.widget<PageSelectionScope>(find.byType(PageSelectionScope)).controller;
+}
+
+/// [text] 第 [char] 个字里面的一点。测试字体里每个字一样宽:横向取这个字
+/// 从左往右 [fx] 处(0 到 1),纵向取文字这一行从上沿往下 [fromTop] 处,不给
+/// 就取中线。[fx] 取 0.2 落在字的前一半(取整到字的前沿),取 0.8 落在后一半
+/// (取整到字的后沿)。
+Offset charPointAt(
+  WidgetTester t,
+  Finder text,
+  int char, {
+  double fx = 0.5,
+  double? fromTop,
+}) {
+  final Rect box = t.getRect(text);
+  final Text widget = t.widget<Text>(text);
+  final int length = (widget.data ?? widget.textSpan!.toPlainText()).length;
+  return Offset(
+    box.left + (char + fx) * box.width / length,
+    box.top + (fromTop ?? box.height / 2),
+  );
+}
+
+/// 鼠标左键从 from 拖到 to。
+Future<void> dragSelectPoints(
+  WidgetTester t,
+  Offset from,
+  Offset to, {
+  int steps = 30,
+}) async {
+  final TestGesture gesture =
+      await t.startGesture(from, kind: PointerDeviceKind.mouse);
+  await t.pump(const Duration(milliseconds: 100));
+  for (int i = 1; i <= steps; i++) {
+    await gesture.moveTo(Offset.lerp(from, to, i / steps)!);
+    await t.pump(const Duration(milliseconds: 16));
+  }
+  await gesture.up();
+  await t.pump(const Duration(milliseconds: 200));
+}
+
+Future<void> _pressCtrl(WidgetTester t, LogicalKeyboardKey key) async {
+  await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await t.sendKeyEvent(key);
+  await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await t.pump();
+}
+
+/// Ctrl+C。
+Future<void> pressCtrlC(WidgetTester t) =>
+    _pressCtrl(t, LogicalKeyboardKey.keyC);
+
+/// 图标字体里的一个字(私有区码位,拼装时会被剔除)。
+const String kSampleIconGlyph = '\uE900';
+
+/// spec 示例数据的一行,替身版:已打 CopyRow,描述格已打 CopyCell。
+///
+/// 版面照真实交易行的高低关系(真字体下量出来的):行高 39;描述格里名字一行
+/// 20 高,下面空 2,账户小字一行 17 高;其余各格的文字比描述格矮,垂直居中,
+/// 上沿比描述文字低 10 左右——从描述文字往右拖,按下点在日期格上沿之上还是
+/// 之下,决定左边的日期格进不进选区(见 code-ledger.md 任务 3 的发现)。
+///
+/// [iconBox]、[avatar] 为真时在行首、账户格前各放一段图标字体的文字和头像字,
+/// 外面包 SelectionContainer.disabled(不参与选字)。
+Widget sampleTxnRow({
+  required String date,
+  required String desc,
+  required String sub,
+  required String category,
+  required String account,
+  required String amount,
+  bool iconBox = false,
+  bool avatar = false,
+}) {
+  Widget cell(double width, String text, double fontSize) => SizedBox(
+        width: width,
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(text, style: TextStyle(fontSize: fontSize)),
+        ),
+      );
+  return CopyRow(
+    child: Row(
+      children: <Widget>[
+        if (iconBox) ...<Widget>[
+          const SelectionContainer.disabled(
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Center(
+                child: Text(kSampleIconGlyph, style: TextStyle(fontSize: 16)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        cell(80, date, 13),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 148,
+          child: CopyCell(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Text(desc),
+                const SizedBox(height: 2),
+                Text(sub, style: const TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        cell(140, category, 12),
+        const SizedBox(width: 8),
+        if (avatar) ...<Widget>[
+          SelectionContainer.disabled(
+            child: SizedBox(
+              width: 28,
+              child: Center(
+                child: Text(
+                  account.characters.first,
+                  style: const TextStyle(fontSize: 10),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+        cell(112, account, 13),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Text(amount),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// 一行没有标记的文字(列表里的日期分隔)。
+Widget sampleDaySeparator(String text) => SizedBox(
+      height: 24,
+      child: Align(alignment: Alignment.centerLeft, child: Text(text)),
+    );

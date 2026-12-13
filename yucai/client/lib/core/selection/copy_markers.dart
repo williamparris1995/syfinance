@@ -5,7 +5,9 @@
 /// 同一个格里。标记只声明结构,不含文字。
 library;
 
-import 'dart:ui' show Rect;
+import 'package:flutter/widgets.dart';
+
+import 'page_text_selection.dart';
 
 /// 标记的种类:列表里的一项(一行,或者一张卡片),或者一项里的一个格。
 enum CopyMarkerKind { row, cell }
@@ -16,4 +18,82 @@ class CopyMarker {
 
   final CopyMarkerKind kind;
   final Rect Function() rect;
+}
+
+/// 列表里的一项(一行,或者一张卡片):复制出来占一行。
+class CopyRow extends StatefulWidget {
+  const CopyRow({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<CopyRow> createState() => _CopyRowState();
+}
+
+class _CopyRowState extends _CopyMarkerState<CopyRow> {
+  _CopyRowState() : super(CopyMarkerKind.row);
+
+  @override
+  Widget get child => widget.child;
+}
+
+/// 一项里上下叠着几行文字的格:这几行之间用空格连接。
+class CopyCell extends StatefulWidget {
+  const CopyCell({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<CopyCell> createState() => _CopyCellState();
+}
+
+class _CopyCellState extends _CopyMarkerState<CopyCell> {
+  _CopyCellState() : super(CopyMarkerKind.cell);
+
+  @override
+  Widget get child => widget.child;
+}
+
+/// 两种标记共用的状态:构建时向控制器登记一个标记,销毁时撤销;控制器换了
+/// 就从旧的那边撤掉、登记到新的;外面没有页面级组件时不登记。
+abstract class _CopyMarkerState<T extends StatefulWidget> extends State<T> {
+  _CopyMarkerState(this.kind);
+
+  final CopyMarkerKind kind;
+  late final CopyMarker _marker = CopyMarker(kind: kind, rect: _rect);
+  PageSelectionController? _controller;
+
+  /// 标记包着的内容。
+  Widget get child;
+
+  /// 标记那个盒子在窗口里的范围;到用时才计算,滚动之后也是对的。
+  Rect _rect() {
+    final RenderObject? box = context.findRenderObject();
+    if (box is RenderBox && box.hasSize) {
+      return box.localToGlobal(Offset.zero) & box.size;
+    }
+    return Rect.zero;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final PageSelectionController? controller =
+        PageSelectionScope.maybeOf(context);
+    if (identical(controller, _controller)) {
+      return;
+    }
+    _controller?.removeCopyMarker(_marker);
+    _controller = controller;
+    controller?.addCopyMarker(_marker);
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeCopyMarker(_marker);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => child;
 }
