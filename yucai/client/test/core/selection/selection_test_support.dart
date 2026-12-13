@@ -1,4 +1,5 @@
-// F82 页面测试的共用助手:剪贴板替身、鼠标拖选、右键、快捷键、示例交易行。
+// F82 页面测试的共用助手:剪贴板替身、鼠标拖选、右键、触摸长按、连点、快捷键、
+// 示例交易行。
 //
 // 手势助手只有这一份,页面测试一律用它。一个用例里可以有几次手势(先拖选再
 // 右键),每次手势收尾时把指针移走。
@@ -12,6 +13,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 
 String? _lastCopied;
 
@@ -132,6 +134,49 @@ Future<void> rightClickHoldAt(
   await t.pump();
   await t.pump(const Duration(milliseconds: 300));
 }
+
+/// 触摸长按:在 [at] 按住 [hold] 再松开,之后等工具条出场。
+Future<void> longPressAt(
+  WidgetTester t,
+  Offset at, {
+  Duration hold = const Duration(milliseconds: 600),
+}) async {
+  final TestGesture gesture = await t.startGesture(at);
+  await t.pump(hold);
+  await gesture.up();
+  await gesture.removePointer();
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
+}
+
+/// 触摸长按之后按住不放,拖到 [to] 再松开。
+Future<void> longPressDragTo(WidgetTester t, Offset from, Offset to) async {
+  final TestGesture gesture = await t.startGesture(from);
+  await t.pump(const Duration(milliseconds: 600));
+  const int steps = 10;
+  for (int i = 1; i <= steps; i++) {
+    await gesture.moveTo(Offset.lerp(from, to, i / steps)!);
+    await t.pump(const Duration(milliseconds: 30));
+  }
+  await gesture.up();
+  await gesture.removePointer();
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
+}
+
+/// 鼠标在 [at] 连点 [times] 下。
+Future<void> clickAt(WidgetTester t, Offset at, {int times = 1}) async {
+  for (int i = 0; i < times; i++) {
+    await t.tapAt(at, kind: PointerDeviceKind.mouse);
+    await t.pump(const Duration(milliseconds: 40));
+  }
+  await t.pump(const Duration(milliseconds: 400));
+}
+
+/// 选中的各段文字,按登记的先后用「|」连起来。
+String selectedTexts(PageSelectionController controller) => controller.selectedPieces
+    .map((SelectionPiece piece) => selectedTextOf(piece)!.text)
+    .join('|');
 
 Future<void> _pressCtrl(WidgetTester t, LogicalKeyboardKey key) async {
   await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);

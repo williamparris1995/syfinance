@@ -1,14 +1,16 @@
 /// F82 页面级组件(design.md 的 L1):每个内容页的页身外面套一层。
 ///
-/// 从外到里:范围(把控制器交给下面的登记处、标记和右键挂载区)→ 复制与全选的
-/// 动作(Ctrl+C、Ctrl+A 走应用自己,ADR-2)→ 右键识别器(页身里所有的右键都归
-/// 它,ADR-6)→ 右键菜单宿主(行上的挂载区登记到这里,ADR-7)→ 过渡门(选区组件
-/// 带着控制器的焦点节点和键)→ 全选开关的复位 → 可建完的开关 → 页面根部的登记
-/// 处 → 页面的内容。控制器由本部件创建和销毁;过渡门把选区组件摘掉又挂回来
-/// 的时候,选区组件是新的,控制器不变。
+/// 从外到里:记下按下位置的监听(最外层,只记位置)→ 范围(把控制器交给下面的
+/// 登记处、标记和右键挂载区)→ 复制与全选的动作(Ctrl+C、Ctrl+A 走应用自己,
+/// ADR-2)→ 右键识别器(页身里所有的右键都归它,ADR-6)→ 右键菜单宿主(行上的
+/// 挂载区登记到这里,ADR-7)→ 过渡门(选区组件带着控制器的焦点节点、菜单构建器
+/// 和键)→ 全选开关的复位 → 可建完的开关 → 页面根部的登记处 → 页面的内容。
+/// 控制器由本部件创建和销毁;过渡门把选区组件摘掉又挂回来的时候,选区组件是
+/// 新的,控制器不变。
 ///
 /// 右键的菜单都是路由。选区组件一失去焦点就清掉选区,所以选区菜单不抢焦点
 /// (焦点留在页身里,Esc 由这一层接回);行菜单照旧抢焦点,键盘照常可用。
+/// 触摸长按之后的工具条是框架的自适应工具条(不是路由),内容是同样的两项。
 library;
 
 import 'dart:async' show scheduleMicrotask, unawaited;
@@ -27,7 +29,8 @@ import 'copy_text_assembler.dart';
 import 'selection_tracker_scope.dart';
 import 'tracked_list_view.dart';
 
-/// 页面的选区、复制标记、全选和右键都归它管;页面里的部件从 [PageSelectionScope] 取。
+/// 页面的选区、复制标记、全选、右键和触摸工具条都归它管;页面里的部件从
+/// [PageSelectionScope] 取。
 class PageTextSelection extends StatefulWidget {
   const PageTextSelection({
     super.key,
@@ -73,27 +76,34 @@ class _PageTextSelectionState extends State<PageTextSelection> {
 
   @override
   Widget build(BuildContext context) {
-    return PageSelectionScope(
-      controller: _controller,
-      child: Actions(
-        actions: <Type, Action<Intent>>{
-          CopySelectionTextIntent: _copyAction,
-          SelectAllTextIntent: _selectAllAction,
-          DismissIntent: _dismissAction,
-        },
-        child: _RightClickGrab(
-          onGrab: _controller.onSecondaryButtonDown,
-          child: ContextMenuRegionHostScope(
-            host: _controller,
-            child: CurrentRouteSelectionArea(
-              focusNode: _controller.focusNode,
-              selectionKey: _controller.selectionAreaKey,
-              onSelectionChanged: _controller.selectionChanged,
-              child: _ResetBuildAllRows(
-                controller: _controller,
-                child: BuildAllRowsScope(
-                  notifier: _controller.buildAllRows,
-                  child: SelectionTrackerScope(child: widget.child),
+    return Listener(
+      // 只记按下的位置,不参与手势竞争:页身里的手势照旧。
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (PointerDownEvent event) =>
+          _controller.lastPointerDown = event.position,
+      child: PageSelectionScope(
+        controller: _controller,
+        child: Actions(
+          actions: <Type, Action<Intent>>{
+            CopySelectionTextIntent: _copyAction,
+            SelectAllTextIntent: _selectAllAction,
+            DismissIntent: _dismissAction,
+          },
+          child: _RightClickGrab(
+            onGrab: _controller.onSecondaryButtonDown,
+            child: ContextMenuRegionHostScope(
+              host: _controller,
+              child: CurrentRouteSelectionArea(
+                focusNode: _controller.focusNode,
+                selectionKey: _controller.selectionAreaKey,
+                contextMenuBuilder: _controller.touchToolbar,
+                onSelectionChanged: _controller.selectionChanged,
+                child: _ResetBuildAllRows(
+                  controller: _controller,
+                  child: BuildAllRowsScope(
+                    notifier: _controller.buildAllRows,
+                    child: SelectionTrackerScope(child: widget.child),
+                  ),
                 ),
               ),
             ),
@@ -324,6 +334,44 @@ class PageSelectionController extends ChangeNotifier
           onTap: () => unawaited(selectAll()),
         ),
       ];
+
+  /// 页面上最近一次按下的位置(窗口坐标):选区收起时触摸工具条退到这里。
+  Offset? lastPointerDown;
+
+  /// 触摸长按之后的工具条(design.md 的 L9、ADR-10):框架按平台自适应的工具条,
+  /// 两项是应用自己的「复制」与全选那一项,文字不取系统按语言给的默认文字。
+  ///
+  /// 框架一帧里可能来问好几次,每次原样给。取选中位置之前先确认选区没有收起:
+  /// 选区收起了(或者根本没有)时取起止点会抛空值错误,位置退到页身上最近一次
+  /// 按下的地方;连它也没有就什么都不弹。
+  Widget touchToolbar(BuildContext context, SelectableRegionState region) {
+    final bool selected = region.contextMenuButtonItems.any(
+      (ContextMenuButtonItem item) => item.type == ContextMenuButtonType.copy,
+    );
+    final TextSelectionToolbarAnchors? anchors;
+    if (selected) {
+      anchors = region.contextMenuAnchors;
+    } else {
+      final Offset? pressed = lastPointerDown;
+      if (pressed == null) return const SizedBox.shrink();
+      anchors = TextSelectionToolbarAnchors(primaryAnchor: pressed);
+    }
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: anchors,
+      buttonItems: <ContextMenuButtonItem>[
+        ContextMenuButtonItem(
+          onPressed: () => unawaited(copy()),
+          type: ContextMenuButtonType.copy,
+          label: '复制',
+        ),
+        ContextMenuButtonItem(
+          onPressed: () => unawaited(selectAll()),
+          type: ContextMenuButtonType.selectAll,
+          label: selectAllLabel,
+        ),
+      ],
+    );
+  }
 
   /// 右键按下时的统一裁决(design.md 的 L6);[globalPosition] 是窗口坐标。
   ///
