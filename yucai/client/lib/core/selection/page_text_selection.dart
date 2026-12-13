@@ -1,18 +1,25 @@
 /// F82 页面级组件(design.md 的 L1):每个内容页的页身外面套一层。
 ///
 /// 从外到里:范围(把控制器交给下面的登记处、标记和右键挂载区)→ 复制与全选的
-/// 动作(Ctrl+C、Ctrl+A 走应用自己,ADR-2)→ 过渡门(选区组件带着控制器的焦点
-/// 节点和键)→ 全选开关的复位 → 可建完的开关 → 页面根部的登记处 → 页面的
-/// 内容。控制器由本部件创建和销毁;过渡门把选区组件摘掉又挂回来的时候,选区
-/// 组件是新的,控制器不变。
+/// 动作(Ctrl+C、Ctrl+A 走应用自己,ADR-2)→ 右键识别器(页身里所有的右键都归
+/// 它,ADR-6)→ 右键菜单宿主(行上的挂载区登记到这里,ADR-7)→ 过渡门(选区组件
+/// 带着控制器的焦点节点和键)→ 全选开关的复位 → 可建完的开关 → 页面根部的登记
+/// 处 → 页面的内容。控制器由本部件创建和销毁;过渡门把选区组件摘掉又挂回来
+/// 的时候,选区组件是新的,控制器不变。
+///
+/// 右键的菜单都是路由。选区组件一失去焦点就清掉选区,所以选区菜单不抢焦点
+/// (焦点留在页身里,Esc 由这一层接回);行菜单照旧抢焦点,键盘照常可用。
 library;
 
 import 'dart:async' show scheduleMicrotask, unawaited;
 
+import 'package:design_kit/design_kit.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/rendering.dart' show RenderEditable, SelectedContent;
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:yucai_client/core/widgets/current_route_selection_area.dart';
 
 import 'copy_markers.dart';
@@ -20,7 +27,7 @@ import 'copy_text_assembler.dart';
 import 'selection_tracker_scope.dart';
 import 'tracked_list_view.dart';
 
-/// 页面的选区、复制标记和全选都归它管;页面里的部件从 [PageSelectionScope] 取。
+/// 页面的选区、复制标记、全选和右键都归它管;页面里的部件从 [PageSelectionScope] 取。
 class PageTextSelection extends StatefulWidget {
   const PageTextSelection({
     super.key,
@@ -42,6 +49,21 @@ class _PageTextSelectionState extends State<PageTextSelection> {
       PageSelectionController(selectAllScope: widget.selectAllLabel);
   late final _CopyAction _copyAction = _CopyAction(_controller);
   late final _SelectAllAction _selectAllAction = _SelectAllAction(_controller);
+  late final _DismissSelectionMenuAction _dismissAction =
+      _DismissSelectionMenuAction(_controller);
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.menuContext = context;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 页面级组件的外面原本处理 Esc 的动作:选区菜单没开着时交还给它。
+    _dismissAction.outer = Actions.maybeFind<DismissIntent>(context);
+  }
 
   @override
   void didUpdateWidget(PageTextSelection oldWidget) {
@@ -57,16 +79,23 @@ class _PageTextSelectionState extends State<PageTextSelection> {
         actions: <Type, Action<Intent>>{
           CopySelectionTextIntent: _copyAction,
           SelectAllTextIntent: _selectAllAction,
+          DismissIntent: _dismissAction,
         },
-        child: CurrentRouteSelectionArea(
-          focusNode: _controller.focusNode,
-          selectionKey: _controller.selectionAreaKey,
-          onSelectionChanged: _controller.selectionChanged,
-          child: _ResetBuildAllRows(
-            controller: _controller,
-            child: BuildAllRowsScope(
-              notifier: _controller.buildAllRows,
-              child: SelectionTrackerScope(child: widget.child),
+        child: _RightClickGrab(
+          onGrab: _controller.onSecondaryButtonDown,
+          child: ContextMenuRegionHostScope(
+            host: _controller,
+            child: CurrentRouteSelectionArea(
+              focusNode: _controller.focusNode,
+              selectionKey: _controller.selectionAreaKey,
+              onSelectionChanged: _controller.selectionChanged,
+              child: _ResetBuildAllRows(
+                controller: _controller,
+                child: BuildAllRowsScope(
+                  notifier: _controller.buildAllRows,
+                  child: SelectionTrackerScope(child: widget.child),
+                ),
+              ),
             ),
           ),
         ),
@@ -76,6 +105,7 @@ class _PageTextSelectionState extends State<PageTextSelection> {
 
   @override
   void dispose() {
+    _controller.menuContext = null;
     _controller.dispose();
     super.dispose();
   }
@@ -116,12 +146,16 @@ class SelectAllLabel {
   final int Function() loadedCount;
 }
 
-/// 一个页面的选区控制器。
-class PageSelectionController extends ChangeNotifier {
+/// 一个页面的选区控制器;同时是这个页面的右键菜单宿主(design.md 的 L6)。
+class PageSelectionController extends ChangeNotifier
+    implements ContextMenuRegionHost {
   PageSelectionController({this.selectAllScope});
 
   /// 全选的范围说明(ADR-9);页面换了说明时由页面级组件更新。
   SelectAllLabel? selectAllScope;
+
+  /// 页面级组件自己的上下文:右键菜单从这里弹。页面级组件在树上时才有。
+  BuildContext? menuContext;
 
   /// 选区菜单里全选那一项的文字:没给范围是「全选」,给了是「全选已加载的
   /// 150 笔」——每次取的时候现算。
@@ -236,6 +270,109 @@ class PageSelectionController extends ChangeNotifier {
     _buildAllRows.value = false;
   }
 
+  /// 登记上来的右键挂载区(design.md 的 L6)。
+  final Set<ContextMenuRegionEntry> _menuRegions = <ContextMenuRegionEntry>{};
+
+  /// 选区菜单正开着。
+  bool _selectionMenuOpen = false;
+
+  bool get selectionMenuOpen => _selectionMenuOpen;
+
+  @override
+  void registerMenuRegion(ContextMenuRegionEntry entry) {
+    _menuRegions.add(entry);
+  }
+
+  @override
+  void unregisterMenuRegion(ContextMenuRegionEntry entry) {
+    _menuRegions.remove(entry);
+  }
+
+  /// 落点在不在选中的文字上(design.md 的 L6 第 2 步):最细一层的段里,落点在它
+  /// 某个选中矩形的范围之内(上下各放宽 3、左右各放宽 1 个逻辑像素)。
+  bool selectionContains(Offset globalPosition) =>
+      selectedTextContains(_registry.pieces, globalPosition);
+
+  /// 落点上的右键挂载区(design.md 的 L6 第 3 步):范围包含落点、范围最小的
+  /// 那一个;没有就 null。
+  ContextMenuRegionEntry? menuRegionAt(Offset globalPosition) {
+    ContextMenuRegionEntry? best;
+    double bestArea = double.infinity;
+    for (final ContextMenuRegionEntry entry in _menuRegions) {
+      final Rect rect = entry.rect();
+      if (!rect.contains(globalPosition)) continue;
+      final double area = rect.width * rect.height;
+      if (area < bestArea) {
+        best = entry;
+        bestArea = area;
+      }
+    }
+    return best;
+  }
+
+  /// 选区菜单的两项(design.md 的 L9):「复制」;「全选」或者「全选已加载的
+  /// N 笔(条)」,每次取的时候现算。
+  List<MenuItemData> get selectionMenuItems => <MenuItemData>[
+        MenuItemData(
+          label: '复制',
+          icon: LucideIcons.copy,
+          onTap: () => unawaited(copy()),
+        ),
+        MenuItemData(
+          label: selectAllLabel,
+          icon: LucideIcons.textSelect,
+          onTap: () => unawaited(selectAll()),
+        ),
+      ];
+
+  /// 右键按下时的统一裁决(design.md 的 L6);[globalPosition] 是窗口坐标。
+  ///
+  /// 落在选中的文字上弹选区菜单;否则有选区就清掉,落点上有行菜单就弹行菜单,
+  /// 都没有就不弹。过渡期间没有选区组件,跳过与选区有关的两步。
+  void onSecondaryButtonDown(Offset globalPosition) {
+    final BuildContext? context = menuContext;
+    if (context == null || !context.mounted) return;
+    _focusNode.requestFocus();
+    final SelectableRegionState? region = selection;
+    if (region != null && selectionContains(globalPosition)) {
+      unawaited(_showSelectionMenu(context, globalPosition));
+      return;
+    }
+    region?.clearSelection();
+    final ContextMenuRegionEntry? entry = menuRegionAt(globalPosition);
+    if (entry == null) return;
+    unawaited(
+      showContextMenuAt(context, globalPosition, entry.itemsAt(globalPosition)),
+    );
+  }
+
+  /// 弹选区菜单。菜单不抢焦点:选区组件一失去焦点就清掉选区,焦点进了菜单,
+  /// 「复制」复制到的就是空的。
+  Future<void> _showSelectionMenu(
+    BuildContext context,
+    Offset globalPosition,
+  ) async {
+    _selectionMenuOpen = true;
+    try {
+      await showContextMenuAt(
+        context,
+        globalPosition,
+        selectionMenuItems,
+        requestFocus: false,
+      );
+    } finally {
+      _selectionMenuOpen = false;
+    }
+  }
+
+  /// 关掉正开着的选区菜单。菜单不抢焦点,框架给它配的 Esc 处理够不着,所以
+  /// 由页面级组件的 Esc 动作来调。
+  void dismissSelectionMenu() {
+    final BuildContext? context = menuContext;
+    if (context == null || !context.mounted) return;
+    Navigator.of(context, rootNavigator: true).maybePop();
+  }
+
   @override
   void dispose() {
     _buildAllRows.dispose();
@@ -307,4 +444,110 @@ class _SelectAllAction extends _PageAction<SelectAllTextIntent> {
 
   @override
   void run() => unawaited(controller.selectAll());
+}
+
+/// 选区菜单开着的时候接管 Esc:菜单不抢焦点,Esc 得从页身里走到这一层才关得
+/// 了菜单。菜单没开着时不改变原来的行为,交还给页面级组件外面原本处理 Esc
+/// 的动作。
+class _DismissSelectionMenuAction extends Action<DismissIntent> {
+  _DismissSelectionMenuAction(this.controller);
+
+  final PageSelectionController controller;
+
+  /// 页面级组件的外面原本处理 Esc 的动作(通常是页面路由上的那一个)。
+  Action<DismissIntent>? outer;
+
+  @override
+  bool isEnabled(DismissIntent intent) =>
+      controller.selectionMenuOpen || (outer?.isEnabled(intent) ?? false);
+
+  @override
+  Object? invoke(DismissIntent intent, [BuildContext? context]) {
+    if (controller.selectionMenuOpen) {
+      controller.dismissSelectionMenu();
+      return null;
+    }
+    return outer?.invoke(intent);
+  }
+}
+
+/// 页面级的右键识别器(design.md 的 L1 第 3 层、ADR-6):页身里所有的右键都从
+/// 这里进,一按下就赢,把位置交给 [onGrab]。落点在输入框或者可编辑的文本里时
+/// 不参与,交给它自己的右键菜单。
+///
+/// 页身里以后要加别的右键处理都走这一层;别处自己挂的右键手势会被它压住。
+class _RightClickGrab extends StatefulWidget {
+  const _RightClickGrab({required this.onGrab, required this.child});
+
+  final void Function(Offset globalPosition) onGrab;
+  final Widget child;
+
+  @override
+  State<_RightClickGrab> createState() => _RightClickGrabState();
+}
+
+class _RightClickGrabState extends State<_RightClickGrab> {
+  @override
+  Widget build(BuildContext context) {
+    return RawGestureDetector(
+      // translucent:子树的命中照常,这一层只添右键识别;左键和触摸不参与。
+      behavior: HitTestBehavior.translucent,
+      gestures: <Type, GestureRecognizerFactory>{
+        _RightClickRecognizer:
+            GestureRecognizerFactoryWithHandlers<_RightClickRecognizer>(
+          () => _RightClickRecognizer(
+            onGrab: widget.onGrab,
+            landsOnEditable: _landsOnEditable,
+          ),
+          (_RightClickRecognizer instance) {
+            instance
+              ..onGrab = widget.onGrab
+              ..landsOnEditable = _landsOnEditable;
+          },
+        ),
+      },
+      child: widget.child,
+    );
+  }
+
+  /// 落点的命中路径里有没有可编辑的文本(输入框)。
+  bool _landsOnEditable(Offset globalPosition) {
+    final FlutterView? view = View.maybeOf(context);
+    if (view == null) return false;
+    final HitTestResult result = HitTestResult();
+    WidgetsBinding.instance.hitTestInView(result, globalPosition, view.viewId);
+    return result.path.any((HitTestEntry entry) => entry.target is RenderEditable);
+  }
+}
+
+/// 只认鼠标第二个按钮的识别器:一加入手势竞争就赢。
+class _RightClickRecognizer extends PrimaryPointerGestureRecognizer {
+  _RightClickRecognizer({
+    required this.onGrab,
+    required this.landsOnEditable,
+  }) : super(deadline: null);
+
+  void Function(Offset globalPosition) onGrab;
+  bool Function(Offset globalPosition) landsOnEditable;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      event.buttons == kSecondaryButton && event.kind == PointerDeviceKind.mouse;
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    if (landsOnEditable(event.position)) return;
+    super.addAllowedPointer(event);
+    resolve(GestureDisposition.accepted);
+    onGrab(event.position);
+  }
+
+  @override
+  void handlePrimaryPointer(PointerEvent event) {}
+
+  @override
+  void didExceedDeadline() {}
+
+  @override
+  String get debugDescription => 'right-click';
 }

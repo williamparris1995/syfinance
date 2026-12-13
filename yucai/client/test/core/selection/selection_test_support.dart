@@ -1,11 +1,14 @@
-// F82 页面测试的共用助手:剪贴板替身、鼠标拖选、快捷键、示例交易行。
+// F82 页面测试的共用助手:剪贴板替身、鼠标拖选、右键、快捷键、示例交易行。
 //
-// 手势助手只有这一份,页面测试一律用它;一个用例一次手势。右键的助手在任务 5
-// 里加。
+// 手势助手只有这一份,页面测试一律用它。一个用例里可以有几次手势(先拖选再
+// 右键),每次手势收尾时把指针移走。
+import 'package:design_kit/design_kit.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
@@ -38,6 +41,16 @@ void installClipboardMock(WidgetTester t) {
     () => t.binding.defaultBinaryMessenger
         .setMockMethodCallHandler(SystemChannels.platform, null),
   );
+}
+
+/// 把应用置为「在前台、窗口激活」(用户操作真应用时就是这个状态),用例结束时
+/// 复位。
+///
+/// 测试环境默认没有生命周期状态。选区组件只在应用激活时才「一失去焦点就清掉
+/// 选区」,不置上的话,菜单抢焦点导致选区丢失的问题测不出来。
+void resumeLifecycle(WidgetTester t) {
+  t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  addTearDown(SchedulerBinding.instance.resetInternalState);
 }
 
 /// 页面里那个页面级组件的控制器;页面里必须恰好有一个。
@@ -81,7 +94,43 @@ Future<void> dragSelectPoints(
     await t.pump(const Duration(milliseconds: 16));
   }
   await gesture.up();
+  await gesture.removePointer();
   await t.pump(const Duration(milliseconds: 200));
+}
+
+/// 在 [at] 按一下鼠标右键:按下就松开,再等菜单的出场动画走完。
+Future<void> rightClickAt(WidgetTester t, Offset at) async {
+  final TestGesture gesture = await t.startGesture(
+    at,
+    kind: PointerDeviceKind.mouse,
+    buttons: kSecondaryButton,
+  );
+  await t.pump();
+  await gesture.up();
+  await gesture.removePointer();
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
+}
+
+/// 在 [at] 按住鼠标右键 [hold] 这么久再松开;还按着的时候调一次 [whileHeld]。
+Future<void> rightClickHoldAt(
+  WidgetTester t,
+  Offset at, {
+  Duration hold = const Duration(milliseconds: 500),
+  VoidCallback? whileHeld,
+}) async {
+  final TestGesture gesture = await t.createGesture(
+    kind: PointerDeviceKind.mouse,
+    buttons: kSecondaryButton,
+  );
+  await gesture.down(at);
+  await t.pump();
+  await t.pump(hold);
+  whileHeld?.call();
+  await gesture.up();
+  await gesture.removePointer();
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
 }
 
 Future<void> _pressCtrl(WidgetTester t, LogicalKeyboardKey key) async {
@@ -214,6 +263,37 @@ Widget sampleTxnRow({
     ),
   );
 }
+
+/// [sampleTxnRow] 包上右键菜单(「编辑」「删除」两项),像交易记录页的行。
+Widget sampleMenuRow({
+  required String date,
+  required String desc,
+  required String sub,
+  required String category,
+  required String account,
+  required String amount,
+  VoidCallback? onEdit,
+  VoidCallback? onDelete,
+}) =>
+    ContextMenuRegion(
+      items: <MenuItemData>[
+        MenuItemData(label: '编辑', icon: LucideIcons.pencil, onTap: onEdit),
+        MenuItemData(
+          label: '删除',
+          icon: LucideIcons.trash2,
+          onTap: onDelete,
+          destructive: true,
+        ),
+      ],
+      child: sampleTxnRow(
+        date: date,
+        desc: desc,
+        sub: sub,
+        category: category,
+        account: account,
+        amount: amount,
+      ),
+    );
 
 /// 一行没有标记的文字(列表里的日期分隔)。
 Widget sampleDaySeparator(String text) => SizedBox(

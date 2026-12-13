@@ -28,10 +28,31 @@ String assembleSelectedText(List<SelectedText> texts, List<CopyMarker> markers) 
 }
 
 /// 最细一层里带选区的段(design.md L5 的第 1、2 步):复制和落点判断共用。
-List<SelectionPiece> finestSelected(List<SelectionPiece> pieces) {
+List<SelectionPiece> finestSelected(List<SelectionPiece> pieces) =>
+    <SelectionPiece>[for (final _Seg seg in _finest(pieces)) seg.piece!];
+
+/// 落点在不在选中的文字上(design.md 的 L6 第 2 步):最细一层里有一段带选区,
+/// 并且落点在它某个选中矩形的范围之内——上下各放宽 3 个、左右各放宽 1 个逻辑
+/// 像素(字与字之间、行与行之间的空隙算进去,点在字的边缘上也算)。
+bool selectedTextContains(List<SelectionPiece> pieces, Offset globalPosition) {
+  for (final _Seg seg in _finest(pieces)) {
+    for (final Rect rect in seg.rects) {
+      if (rect.left - 1 <= globalPosition.dx &&
+          globalPosition.dx <= rect.right + 1 &&
+          rect.top - 3 <= globalPosition.dy &&
+          globalPosition.dy <= rect.bottom + 3) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// 最细一层里带选区的段做完第 1 步(清理)和第 2 步(剔除合并件)。
+List<_Seg> _finest(List<SelectionPiece> pieces) {
   final List<_Seg> segs = _readSelection(pieces);
   _dropAggregates(segs);
-  return <SelectionPiece>[for (final _Seg seg in segs) seg.piece!];
+  return segs;
 }
 
 /// design.md L5 的签名:从登记表里的段读出选中内容,交给拼装。

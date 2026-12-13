@@ -50,6 +50,19 @@ class _FakeTxnRepo extends Mock implements TransactionRepository {}
 class _FakeAccountRepo extends Mock implements AccountRepository {}
 class _FakeTagRepo extends Mock implements TagRepository {}
 
+/// 右键菜单宿主的替身(F82 ADR-7):只记下登记上来的挂载区。
+class _FakeHost implements ContextMenuRegionHost {
+  final List<ContextMenuRegionEntry> entries = <ContextMenuRegionEntry>[];
+
+  @override
+  void registerMenuRegion(ContextMenuRegionEntry entry) =>
+      entries.add(entry);
+
+  @override
+  void unregisterMenuRegion(ContextMenuRegionEntry entry) =>
+      entries.remove(entry);
+}
+
 Transaction _txn(String id, String desc) => Transaction(
       id: id,
       transactionDate: DateTime(2026, 9, 15),
@@ -295,6 +308,154 @@ void main() {
     // 也没有弹出一张空菜单(没有压进新的路由)。
     expect(tester.state<NavigatorState>(find.byType(Navigator).first).canPop(),
         isFalse);
+  });
+
+  // ─────────── F82 ADR-7:外面有宿主时登记给宿主、不挂手势 ───────────
+
+  testWidgets('组件:有宿主 — 把自己登记给宿主,范围是这一块的全局矩形,菜单项就是 items;销毁时撤销',
+      (tester) async {
+    final host = _FakeHost();
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: ContextMenuRegionHostScope(
+        host: host,
+        child: const Scaffold(
+          body: Center(
+            child: ContextMenuRegion(
+              items: <MenuItemData>[
+                MenuItemData(label: '账户详情', icon: LucideIcons.info),
+                MenuItemData(label: '记一笔', icon: LucideIcons.plus),
+              ],
+              child: Padding(
+                  padding: EdgeInsets.all(24), child: Text('目标面')),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(host.entries, hasLength(1));
+    // 范围是这一块(连同内边距)在窗口里的矩形,不只是文字的那一块。
+    final ContextMenuRegionEntry entry = host.entries.single;
+    expect(entry.rect(), tester.getRect(find.byType(Padding).first));
+    expect(entry.rect(), tester.getRect(find.text('目标面')).inflate(24));
+    // 任何落点上菜单项都是 items。
+    expect(
+      entry.itemsAt(const Offset(3, 4)).map((MenuItemData i) => i.label),
+      <String>['账户详情', '记一笔'],
+    );
+
+    // 销毁时撤销。
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(host.entries, isEmpty);
+  });
+
+  testWidgets('组件:有宿主 — 行内不再挂手势,右键不自己弹菜单;没有宿主时照旧自己弹',
+      (tester) async {
+    final host = _FakeHost();
+    const Widget region = ContextMenuRegion(
+      items: <MenuItemData>[
+        MenuItemData(label: '账户详情', icon: LucideIcons.info),
+      ],
+      child: Text('目标面'),
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: ContextMenuRegionHostScope(
+        host: host,
+        child: const Scaffold(body: Center(child: region)),
+      ),
+    ));
+    await tester.pump();
+    expect(host.entries, hasLength(1));
+    expect(
+      find.descendant(
+          of: find.byType(ContextMenuRegion),
+          matching: find.byType(GestureDetector)),
+      findsNothing,
+      reason: '有宿主时行内不挂手势,右键由宿主裁决',
+    );
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.byType(PopupMenuItem<String>), findsNothing);
+
+    // 没有宿主(比如对话框里):照旧自己弹。
+    await tester.pumpWidget(_host(const Scaffold(body: Center(child: region))));
+    await tester.pump();
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.text('账户详情'), findsOneWidget);
+  });
+
+  testWidgets('组件:有宿主 — 菜单项从空变成有,登记跟着来;从有变成空,撤销',
+      (tester) async {
+    final host = _FakeHost();
+    List<MenuItemData> items = const <MenuItemData>[];
+    late StateSetter rebuild;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: ContextMenuRegionHostScope(
+        host: host,
+        child: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              rebuild = setState;
+              return Center(
+                child: ContextMenuRegion(items: items, child: const Text('目标面')),
+              );
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(host.entries, isEmpty, reason: '没有菜单项的面不登记');
+
+    items = const <MenuItemData>[
+      MenuItemData(label: '账户详情', icon: LucideIcons.info),
+    ];
+    rebuild(() {});
+    await tester.pump();
+    expect(host.entries, hasLength(1));
+
+    items = const <MenuItemData>[];
+    rebuild(() {});
+    await tester.pump();
+    expect(host.entries, isEmpty);
+  });
+
+  testWidgets('组件:showContextMenuAt 在给定的位置弹出菜单,点项回调生效',
+      (tester) async {
+    var hit = 0;
+    await tester.pumpWidget(_host(Builder(
+      builder: (BuildContext context) => Scaffold(
+        body: TextButton(
+          onPressed: () => showContextMenuAt(
+            context,
+            const Offset(300, 200),
+            <MenuItemData>[
+              MenuItemData(
+                  label: '账户详情', icon: LucideIcons.info, onTap: () => hit++),
+            ],
+          ),
+          child: const Text('打开'),
+        ),
+      ),
+    )));
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('账户详情'), findsOneWidget);
+    // 菜单面的左上角就是给的位置(菜单从那里往右下展开)。
+    final Finder menuSurface = find.ancestor(
+      of: find.text('账户详情'),
+      matching: find.byType(Material),
+    ).first;
+    expect(tester.getTopLeft(menuSurface), const Offset(300, 200));
+
+    await tester.tap(find.text('账户详情').last);
+    await tester.pumpAndSettle();
+    expect(hit, 1);
+    expect(find.text('账户详情'), findsNothing);
   });
 
   testWidgets('交易行面:右键四项;复制备注落剪贴板;编辑跳 edit 路由', (tester) async {
