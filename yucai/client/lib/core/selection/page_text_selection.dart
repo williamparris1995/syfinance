@@ -1,10 +1,10 @@
 /// F82 页面级组件(design.md 的 L1):每个内容页的页身外面套一层。
 ///
-/// 从外到里:记下按下位置的监听(最外层,只记位置)→ 范围(把控制器交给下面的
-/// 登记处、标记和右键挂载区)→ 复制与全选的动作(Ctrl+C、Ctrl+A 走应用自己,
-/// ADR-2)→ 右键识别器(页身里所有的右键都归它,ADR-6)→ 右键菜单宿主(行上的
-/// 挂载区登记到这里,ADR-7)→ 过渡门(选区组件带着控制器的焦点节点、菜单构建器
-/// 和键)→ 全选开关的复位 → 可建完的开关 → 页面根部的登记处 → 页面的内容。
+/// 从外到里:记下按下位置的监听(最外层;鼠标左键一落下先清掉旧选区)→ 范围(把
+/// 控制器交给下面的登记处、标记和右键挂载区)→ 复制与全选的动作(Ctrl+C、Ctrl+A
+/// 走应用自己,ADR-2)→ 右键识别器(页身里所有的右键都归它,ADR-6)→ 右键菜单宿主
+/// (行上的挂载区登记到这里,ADR-7)→ 过渡门(选区组件带着控制器的焦点节点、菜单
+/// 构建器和键)→ 全选开关的复位 → 可建完的开关 → 页面根部的登记处 → 页面的内容。
 /// 控制器由本部件创建和销毁;过渡门把选区组件摘掉又挂回来的时候,选区组件是
 /// 新的,控制器不变。
 ///
@@ -77,10 +77,12 @@ class _PageTextSelectionState extends State<PageTextSelection> {
   @override
   Widget build(BuildContext context) {
     return Listener(
-      // 只记按下的位置,不参与手势竞争:页身里的手势照旧。
+      // 只记按下的位置、按下时清旧选区,不参与手势竞争:页身里的手势照旧。
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (PointerDownEvent event) =>
-          _controller.lastPointerDown = event.position,
+      onPointerDown: (PointerDownEvent event) {
+        _controller.lastPointerDown = event.position;
+        _controller.primaryPointerDown(event);
+      },
       child: PageSelectionScope(
         controller: _controller,
         child: Actions(
@@ -337,6 +339,22 @@ class PageSelectionController extends ChangeNotifier
 
   /// 页面上最近一次按下的位置(窗口坐标):选区收起时触摸工具条退到这里。
   Offset? lastPointerDown;
+
+  /// 鼠标左键按下:先把旧选区清掉。
+  ///
+  /// 桌面平台上框架也是按下就清,但要等手势裁决(指针挪出拖动阈值、或者按住
+  /// 不放满一段时间才认),移动平台上要到松开才清。旧选区留着的时候,框架找
+  /// 新选区的起点、终点是从旧的两个端点接着找,新选区范围里没被问到的那些段
+  /// 还带着旧内容,复制出来就多出几段。这里不参与手势竞争,指针一落下就清。
+  /// 按着 Shift 按下是扩展选区,触摸是长按选字,都不清。
+  void primaryPointerDown(PointerDownEvent event) {
+    if (event.kind != PointerDeviceKind.mouse ||
+        event.buttons != kPrimaryButton ||
+        HardwareKeyboard.instance.isShiftPressed) {
+      return;
+    }
+    selection?.clearSelection();
+  }
 
   /// 触摸长按之后的工具条(design.md 的 L9、ADR-10):框架按平台自适应的工具条,
   /// 两项是应用自己的「复制」与全选那一项,文字不取系统按语言给的默认文字。

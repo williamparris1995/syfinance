@@ -5,7 +5,14 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show Selectable, SelectionRegistrar;
+import 'package:flutter/rendering.dart'
+    show
+        Selectable,
+        SelectionEdgeUpdateEvent,
+        SelectionEvent,
+        SelectionEventType,
+        SelectionRegistrar,
+        SelectionResult;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
@@ -68,6 +75,29 @@ List<(String, int)> selectedPiecesOf(PageSelectionController controller) {
 
 /// 一段替身:登记处只拿它记账和转交,不读它的内容。
 class _FakeSelectable with Selectable {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// 一段替身:在窗口里有一个框(左 10、上 20、宽 30、高 14),记下交给它的事件;
+/// 答案固定是「之后」。
+class _RecordingSelectable with Selectable {
+  final Rect band = const Rect.fromLTWH(10, 20, 30, 14);
+  final SelectionResult result = SelectionResult.next;
+  final List<SelectionEvent> events = <SelectionEvent>[];
+
+  @override
+  List<Rect> get boundingBoxes => <Rect>[band];
+
+  @override
+  Matrix4 getTransformTo(RenderObject? ancestor) => Matrix4.identity();
+
+  @override
+  SelectionResult dispatchSelectionEvent(SelectionEvent event) {
+    events.add(event);
+    return result;
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -652,8 +682,8 @@ void main() {
     test('登记:上面收到这一段,登记表里记下登记处自己的层数;撤销:两边都撤掉', () {
       final _RecordingRegistrar inner = _RecordingRegistrar();
       final SelectionRegistry registry = SelectionRegistry();
-      final SelectionTracker tracker =
-          SelectionTracker(inner: inner, registry: registry, depth: 3);
+      final SelectionTracker tracker = SelectionTracker(
+          inner: inner, registry: registry, depth: 3, owner: inner);
       final _FakeSelectable piece = _FakeSelectable();
 
       tracker.add(piece);
@@ -669,7 +699,7 @@ void main() {
     test('同一段登记两次:上面只收到一次', () {
       final _RecordingRegistrar inner = _RecordingRegistrar();
       final SelectionTracker tracker = SelectionTracker(
-          inner: inner, registry: SelectionRegistry(), depth: 0);
+          inner: inner, registry: SelectionRegistry(), depth: 0, owner: inner);
       final _FakeSelectable piece = _FakeSelectable();
 
       tracker.add(piece);
@@ -683,7 +713,7 @@ void main() {
     test('没登记过的段来撤销:不往上转交', () {
       final _RecordingRegistrar inner = _RecordingRegistrar();
       final SelectionTracker tracker = SelectionTracker(
-          inner: inner, registry: SelectionRegistry(), depth: 0);
+          inner: inner, registry: SelectionRegistry(), depth: 0, owner: inner);
 
       tracker.remove(_FakeSelectable());
 
@@ -693,8 +723,8 @@ void main() {
     test('离开页面:登记表清空、上面收到撤销;之后再登记或撤销都不转交', () {
       final _RecordingRegistrar inner = _RecordingRegistrar();
       final SelectionRegistry registry = SelectionRegistry();
-      final SelectionTracker tracker =
-          SelectionTracker(inner: inner, registry: registry, depth: 0);
+      final SelectionTracker tracker = SelectionTracker(
+          inner: inner, registry: registry, depth: 0, owner: inner);
       final _FakeSelectable piece = _FakeSelectable();
       tracker.add(piece);
 
@@ -710,13 +740,30 @@ void main() {
       expect(registry.pieces, isEmpty);
     });
 
+    test('转交件:落点是无穷大时,交给里面的落点在这一段的右沿外、下沿上(末尾)', () {
+      final _RecordingRegistrar inner = _RecordingRegistrar();
+      final SelectionTracker tracker = SelectionTracker(
+          inner: inner, registry: SelectionRegistry(), depth: 0, owner: inner);
+      final _RecordingSelectable piece = _RecordingSelectable();
+      tracker.add(piece);
+
+      inner.added.single.dispatchSelectionEvent(
+        const SelectionEdgeUpdateEvent.forEnd(globalPosition: Offset.infinite),
+      );
+
+      final SelectionEdgeUpdateEvent event =
+          piece.events.single as SelectionEdgeUpdateEvent;
+      expect(event.type, SelectionEventType.endEdgeUpdate);
+      expect(event.globalPosition, const Offset(41, 34));
+    });
+
     test('套在外面的也是登记处时:里层的层数后记,登记表里是里层的层数', () {
       final _RecordingRegistrar top = _RecordingRegistrar();
       final SelectionRegistry registry = SelectionRegistry();
-      final SelectionTracker outer =
-          SelectionTracker(inner: top, registry: registry, depth: 0);
-      final SelectionTracker inner =
-          SelectionTracker(inner: outer, registry: registry, depth: 1);
+      final SelectionTracker outer = SelectionTracker(
+          inner: top, registry: registry, depth: 0, owner: top);
+      final SelectionTracker inner = SelectionTracker(
+          inner: outer, registry: registry, depth: 1, owner: outer.owner);
       final _FakeSelectable piece = _FakeSelectable();
 
       inner.add(piece);

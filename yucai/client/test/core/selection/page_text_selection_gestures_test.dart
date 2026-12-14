@@ -8,6 +8,7 @@
 import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/core/selection/copy_markers.dart';
@@ -258,6 +259,93 @@ void main() {
     await clickAt(t, charPointAt(t, find.text('午餐'), 0), times: 3);
     expect(selectedTexts(controller), '午餐');
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets(
+    '鼠标左键一落下就清掉旧选区,不等手势裁决;触摸按下、按着 Shift 时不清',
+    (t) async {
+      await pumpStaticPage(t, children: const <Widget>[
+        Text('买书 午餐 打车'),
+        Text('AAPL 2026-12-12'),
+      ]);
+      final PageSelectionController controller = pageControllerOf(t);
+      final Offset at = charPointAt(t, find.text('AAPL 2026-12-12'), 1);
+
+      // 触摸按下:长按才选字,按下不清。
+      await selectAllFromController(t);
+      final TestGesture finger = await t.startGesture(at);
+      await t.pump();
+      expect(controller.hasSelection, isTrue, reason: '触摸按下不清旧选区');
+      await finger.cancel();
+
+      // 按着 Shift 按下鼠标:框架拿它扩展选区,不清。
+      await selectAllFromController(t);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      final TestGesture shifted = await t.startGesture(
+        at,
+        kind: PointerDeviceKind.mouse,
+      );
+      await t.pump();
+      expect(controller.hasSelection, isTrue, reason: '按着 Shift 不清旧选区');
+      await shifted.up();
+      await shifted.removePointer();
+      await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      // 等过连点的时限:再按下不算双击(双击在按下的回调里就选词)。
+      await t.pump(const Duration(milliseconds: 400));
+
+      // 鼠标左键:指针一落下,还没松开、还没拖动,旧选区就没了。
+      await selectAllFromController(t);
+      expect(controller.hasSelection, isTrue);
+      final TestGesture mouse = await t.startGesture(
+        at,
+        kind: PointerDeviceKind.mouse,
+      );
+      await t.pump();
+      expect(controller.hasSelection, isFalse);
+      await mouse.up();
+      await mouse.removePointer();
+      await t.pump();
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets('全选之后立刻拖选:复制的只有新拖的那一段,旧选区不留在新选区里', (
+    t,
+  ) async {
+    // 四段文字的名字顺序就是框架给它们排的顺序,和大看上去的顺序不一样:右栏
+    // 标题排在大号金额前面(上沿高出超过 3 像素),实际在它右边;左上小字、左栏
+    // 格排在它前面(下沿相差不多于 3 像素算同一行,它们在左边)。
+    await pumpStaticPage(t, children: const <Widget>[
+      SizedBox(
+        height: 100,
+        child: Stack(
+          children: <Widget>[
+            Positioned(left: 700, top: 12, child: Text('右栏标题')),
+            Positioned(left: 100, top: 30, child: Text('左上小字')),
+            Positioned(left: 200, top: 40, child: Text('左栏格')),
+            Positioned(
+              left: 400,
+              top: 20,
+              child: Text('大号金额', style: TextStyle(fontSize: 44)),
+            ),
+          ],
+        ),
+      ),
+    ]);
+    final Rect amount = t.getRect(find.text('大号金额'));
+    final Rect right = t.getRect(find.text('右栏标题'));
+    // 夹具前提:按下点(大号金额的中线)在左栏格上沿之下,在右栏标题下沿之下。
+    expect(amount.center.dy, greaterThan(t.getRect(find.text('左栏格')).top));
+    expect(amount.center.dy, greaterThan(right.bottom));
+    expect(right.top, lessThan(amount.top - 3));
+    expect(right.left, greaterThan(amount.right));
+
+    await selectAllFromController(t);
+    await markClipboard();
+    await dragSelectText(t, find.text('大号金额'));
+    await pressCtrlC(t);
+
+    expect(lastCopied, '大号金额');
   });
 
   testWidgets('鼠标单击不选字,按下时会先清掉旧选区(框架行为不变)', (t) async {
