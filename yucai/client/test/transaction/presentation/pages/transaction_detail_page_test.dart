@@ -43,6 +43,7 @@ import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_detail_page.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 class _FakeAcctRepo extends Mock implements AccountRepository {}
@@ -614,5 +615,143 @@ void main() {
       await tester.pump();
       expect(getIt<ShellDetailTitle>().value, isNull);
     });
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+    await expectPageBodySelectable(tester, '待对账');
+  });
+
+  // 概要清单里相邻的几行:每行是「标签(制表符)值」,行与行之间是换行;与标签
+  // 同一视觉行的别的文字(链接、金额、按钮)接在那一行的后面。
+  testWidgets('F82 详情页上拖选跨上下几项:标签(制表符)值(换行)标签(制表符)值(FR-1、FR-5)',
+      (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    final Rect from = tester.getRect(find.text('支付方式'));
+    await dragSelectPoints(
+        tester,
+        Offset(from.left + 1, from.center.dy),
+        bottomRightOf(tester, find.text('待对账')));
+    await markClipboard();
+    await pressCtrlC(tester);
+
+    // 实测(从「支付方式」拖到「对账状态」):中间屏幕上还有借贷合计那一行、分录的
+    // 金额、底部的「删除交易」按钮——看得见的操作件不排除(ADR-15);同一视觉行上
+    // 的文字用制表符接在后面。「借贷平衡」后面的全角空格是页面文字自带的。
+    expect(lastCopied,
+        '支付方式\t招商银行\t查看账单\n'
+        '借方合计\t贷方合计\t招商银行\n'
+        '备注\t—\t¥380.00\t¥380.00\n'
+        '删除交易\n'
+        '标签\t—\t借贷平衡\u3000借贷差额 ¥0.00\t将生成冲销分录\n'
+        '对账状态\t待对账');
+  });
+
+  testWidgets('F82 备注上三击:整句成为选区(FR-2)', (tester) async {
+    const note = '和同事一起吃的晚饭,发票抬头写公司';
+    await pumpPage(tester, const Size(1440, 900),
+        txnOverride: () => Transaction(
+          id: 't1',
+          transactionDate: _date,
+          description: '晚餐 餐厅',
+          entries: const [
+            TransactionEntry(
+                accountId: 'exp-food',
+                debitCents: 38000,
+                creditCents: 0,
+                note: note),
+            TransactionEntry(
+                accountId: 'acc-cmb', debitCents: 0, creditCents: 38000),
+          ],
+        ));
+    expect(find.text(note), findsOneWidget);
+
+    final Rect box = tester.getRect(find.text(note));
+    await clickAt(tester, Offset(box.left + 1, box.center.dy), times: 3);
+
+    expect(selectedTexts(pageControllerOf(tester)), note);
+  });
+  // 宽屏是整页一次性构建:全选取到三栏和底部的同分类近期交易(FR-10)。概要清单
+  // 的每一行是「标签(制表符)值」,同一视觉行上的别的文字接在后面。
+  testWidgets('F82 全选:宽屏的三栏和同分类近期交易都进选区(FR-10)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await selectAllAndCopy(tester);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '交易概要\t分笔明细 · 复式分录\tDOUBLE-ENTRY\t快捷操作',
+      '支付方式\t招商银行\t查看账单',
+      '借方合计\t贷方合计\t招商银行',
+      '标签\t—\t借贷平衡\u3000借贷差额 ¥0.00\t将生成冲销分录',
+      '同分类近期交易\t查看全部 ›',
+      '近期共 2 笔 · 合计 ¥37.00',
+      '早餐 r1\t06/19',
+      '¥15.00',
+      '早餐 r2\t06/19',
+      '¥22.00',
+    ]));
+    // 对账状态与它右边的会计等式说明同一行。
+    expect(copiedLineStartingWith('对账状态\t待对账'),
+        startsWith('对账状态\t待对账\t会计等式'));
+  });
+
+  // 手机宽度是按需构建的列表:按全选之前,下面的「快捷操作」「同分类近期交易」
+  // 还没建出来;全选期间全部建出来、都进选区(FR-10)。
+  testWidgets('F82 全选:手机宽度首屏下面的卡片也进选区(FR-10)', (tester) async {
+    await pumpPage(tester, const Size(390, 844));
+    expect(find.text('快捷操作'), findsNothing, reason: '夹具前提:快捷操作那张卡还没建出来');
+    expect(find.text('早餐 r2'), findsNothing, reason: '夹具前提:同分类近期交易还没建出来');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await selectAllAndCopy(tester);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '快捷操作',
+      '编辑交易',
+      '删除交易',
+      '同分类近期交易\t查看全部 ›',
+      '早餐 r1\t06/19',
+      '早餐 r2\t06/19',
+    ]));
+  });
+  // 平板宽度是两栏:左栏概要在上、分笔明细在下,右栏快捷操作在上、同分类近期交易
+  // 在下。滚动区里套着登记处,栏里的文字各归各的:同一行上拖选标签到值,复制出来
+  // 两格之间是制表符;全选复制出来有行与格(FR-1、FR-5、FR-10)。
+  testWidgets('F82 平板宽度两栏:拖选与全选复制出来有行与格(FR-1、FR-5、FR-10)', (tester) async {
+    await pumpPage(tester, const Size(900, 1200));
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await markClipboard();
+    final Rect label = tester.getRect(find.text('对账状态'));
+    final Rect value = tester.getRect(find.text('待对账'));
+    await dragSelectPoints(
+        tester,
+        Offset(label.left + 1, label.center.dy),
+        Offset(value.right - 1, value.center.dy));
+    await pressCtrlC(tester);
+    expect(lastCopied, '对账状态\t待对账', reason: '同一行上的标签与值之间是制表符');
+
+    await selectAllAndCopy(tester);
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '交易概要\t快捷操作',
+      '支付方式\t招商银行\t查看账单',
+      '标签\t—\t将生成冲销分录',
+      '对账状态\t待对账',
+      '同分类近期交易\t查看全部 ›',
+      '分笔明细 · 复式分录\tDOUBLE-ENTRY',
+      '借方合计\t贷方合计',
+    ]));
   });
 }

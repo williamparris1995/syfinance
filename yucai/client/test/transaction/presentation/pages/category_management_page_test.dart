@@ -15,9 +15,11 @@
 //
 // The bloc is wired via BlocProvider with mocked use-cases; no DI / no gRPC.
 import 'package:dartz/dartz.dart' as dartz;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
@@ -29,6 +31,8 @@ import 'package:yucai_client/account/domain/usecases/update_account_usecase.dart
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/category_bloc.dart';
 import 'package:yucai_client/transaction/presentation/pages/category_management_page.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockList extends Mock implements ListAccountsUseCase {}
 class _MockCreate extends Mock implements CreateAccountUseCase {}
@@ -300,5 +304,165 @@ void main() {
         as UpdateAccountParams;
     expect(captured.id, 'e3');
     expect(captured.parentId, 'e1');
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+    await expectPageBodySelectable(tester, '餐饮');
+  });
+
+  // 守护用例:页身能选字之后,拖动手柄仍然是排序,不产生选区。
+  // 拿「往上挪一位」来验:往下挪的排序另有缺陷(两次换算下标,见台账任务 11 的
+  // 发现),不在这里钉。
+  testWidgets('F82 拖动手柄:仍然是排序,页面上没有选区(FR-13)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+    final Finder handle = find.descendant(
+        of: find.byKey(CategoryManagementPage.rowKey('e2')),
+        matching: find.byIcon(LucideIcons.gripVertical));
+    final Offset from = tester.getCenter(handle);
+    final Rect first =
+        tester.getRect(find.byKey(CategoryManagementPage.rowKey('e1')));
+    // 拖到第一行的上部:拖动的条目要越过第一条的中线,才算挪到它上面。
+    final Offset to = Offset(from.dx, first.top + 6);
+    final TestGesture drag =
+        await tester.startGesture(from, kind: PointerDeviceKind.mouse);
+    await tester.pump(const Duration(milliseconds: 100));
+    for (int i = 1; i <= 10; i++) {
+      await drag.moveTo(Offset.lerp(from, to, i / 10)!);
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    await tester.pump(const Duration(milliseconds: 200));
+    await drag.up();
+    await tester.pumpAndSettle();
+
+    expect(
+        tester.getTopLeft(find.byKey(CategoryManagementPage.rowKey('e1'))).dy,
+        greaterThan(tester
+            .getTopLeft(find.byKey(CategoryManagementPage.rowKey('e2')))
+            .dy),
+        reason: '拖动手柄:第二行挪到了第一行上面');
+    expect(pageControllerOf(tester).hasSelection, isFalse,
+        reason: '拖动手柄不产生选区');
+  });
+
+  testWidgets('F82 全选不选到编辑面板里的输入框和下拉(FR-18)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+    expect(find.textContaining('顶级分类'), findsOneWidget,
+        reason: '夹具前提:父分类下拉显示着当前选项');
+    expect(find.textContaining('输入分类名称'), findsOneWidget,
+        reason: '夹具前提:名称输入框显示着占位提示');
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await selectAllAndCopy(tester);
+
+    expect(lastCopied, isNotNull);
+    expect(lastCopied, isNot(contains('顶级分类')),
+        reason: '下拉里显示的当前选项不进选区');
+    expect(lastCopied, isNot(contains('输入分类名称')),
+        reason: '名称输入框的占位提示不进选区');
+  });
+
+  testWidgets('F82 全选:列表里已经取回的分类都进选区(FR-10)', (tester) async {
+    final many = <Account>[
+      for (var i = 0; i < 30; i++) _cat('c$i', '分类$i', AccountType.expense),
+    ];
+    when(() => listUc.call()).thenAnswer((_) async => dartz.Right(many));
+    await pumpPage(tester, const Size(1440, 900));
+    expect(find.text('分类29'), findsNothing, reason: '夹具前提:最后一行还没建出来');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await selectAllAndCopy(tester);
+
+    final List<String> rows = (lastCopied ?? '')
+        .split('\n')
+        .where((String l) => RegExp(r'^分类\d+ ').hasMatch(l))
+        .toList();
+    expect(rows, hasLength(30));
+    expect(rows.first, startsWith('分类0 '));
+    expect(rows.last, startsWith('分类29 '));
+  });
+
+  testWidgets('F82 手机宽度:分类卡各占一行,全选都选到', (tester) async {
+    final many = <Account>[
+      for (var i = 0; i < 30; i++) _cat('c$i', '分类$i', AccountType.expense),
+    ];
+    when(() => listUc.call()).thenAnswer((_) async => dartz.Right(many));
+    await pumpPage(tester, const Size(390, 844));
+    expect(find.text('分类29'), findsNothing, reason: '夹具前提:最后一张卡还没建出来');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await selectAllAndCopy(tester);
+
+    final List<String> rows = (lastCopied ?? '')
+        .split('\n')
+        .where((String l) => RegExp(r'^分类\d+ ').hasMatch(l))
+        .toList();
+    expect(rows, hasLength(30));
+    expect(rows.last, startsWith('分类29 '));
+  });
+
+  // 列表项上的表情图标是真文字,按装饰排除(FR-6 的第二个场景):拖过它不出选区,
+  // 全选也带不走。夹具给它一个选择器里没有的表情,页面上只此一处。
+  testWidgets('F82 分类项上的表情图标拖不出选区,全选也不进复制(FR-6)', (tester) async {
+    when(() => listUc.call()).thenAnswer((_) async => const dartz.Right(<Account>[
+          ..._expenseAccounts,
+          Account(
+            id: 'e9', name: '面食', accountType: AccountType.expense,
+            icon: '🍏',
+            category: AccountCategory.savings, currencyCode: 'CNY',
+            initialBalanceCents: 0, currentBalanceCents: 0,
+            ownership: Ownership.personal, status: AccountStatus.active,
+          ),
+        ]));
+    await pumpPage(tester, const Size(1440, 900));
+    final Finder emoji = find.text('🍏');
+    expect(emoji, findsOneWidget, reason: '夹具前提:页面上只有列表项上的这一个表情');
+    expect(emoji.hitTestable(), findsOneWidget, reason: '夹具前提:它在屏上、点得中');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await markClipboard();
+    final Rect box = tester.getRect(emoji);
+    await dragSelectPoints(
+        tester,
+        Offset(box.left + 1, box.center.dy),
+        Offset(box.right - 1, box.center.dy));
+    expect(pageControllerOf(tester).hasSelection, isFalse,
+        reason: '拖过表情图标,没有选中任何文字');
+
+    await selectAllAndCopy(tester);
+    expect(lastCopied, isNot(contains('🍏')), reason: '全选不选到表情图标');
+  });
+
+  // 编辑面板顶上的预览是一张分类项的样子:它的大表情同样是装饰,不参与选字。
+  testWidgets('F82 编辑面板预览里的大表情拖不出选区,全选也不进复制(FR-6)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+    // 没点任何一项时,预览显示的是新建分类:默认表情加「未命名」。选择器的网格里
+    // 也有这个表情:取名称所在的那一行里、名称左边的那一个。
+    final Finder preview = find
+        .ancestor(of: find.text('未命名'), matching: find.byType(Row))
+        .first;
+    final Finder emoji =
+        find.descendant(of: preview, matching: find.text('🥢'));
+    expect(emoji, findsOneWidget, reason: '夹具前提:预览名称的左边是默认表情');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await markClipboard();
+    final Rect box = tester.getRect(emoji);
+    await dragSelectPoints(
+        tester,
+        Offset(box.left + 1, box.center.dy),
+        Offset(box.right - 1, box.center.dy));
+    expect(pageControllerOf(tester).hasSelection, isFalse,
+        reason: '拖过预览里的大表情,没有选中任何文字');
+
+    // 全选:预览的名称自己占一行,前面不带表情。
+    await selectAllAndCopy(tester);
+    expect((lastCopied ?? '').split('\n'), contains('未命名'));
   });
 }
