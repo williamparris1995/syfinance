@@ -612,9 +612,10 @@ void main() {
     resumeLifecycle(t);
     await selectAllAndCopy(t);
 
+    // 到期日与下次收款日跟着夹具算:夹具是「今天 + 16 天」,写死日期第二天就红。
     expect(
         copiedLineStartingWith('张三'),
-        '张三\t私人借款\t剩余应收\t收回进度\t40.0%\t年利率\t0.00%\t借出 ¥50,000.00 · 2026-01-01 · 等额本金\t¥30,000.00\t到期日\t2026-12-30\t已收\t¥20,000.00\t下次收款 · 第 5 期 · 2026-12-30 · ¥2,500.00\t详情\t收款');
+        '张三\t私人借款\t剩余应收\t收回进度\t40.0%\t年利率\t0.00%\t借出 ¥50,000.00 · 2026-01-01 · 等额本金\t¥30,000.00\t到期日\t${_ymd(_r1Date)}\t已收\t¥20,000.00\t下次收款 · 第 5 期 · ${_ymd(_r1Date)} · ¥2,500.00\t详情\t收款');
     expect(copiedLineStartingWith('李四'), startsWith('李四\t私人借款\t'));
     expect(lastCopied!.split('\n').where((String l) => l.startsWith('李四')),
         hasLength(1), reason: '两张卡各占一行');
