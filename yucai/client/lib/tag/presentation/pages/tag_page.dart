@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/presentation/bloc/tag_bloc.dart';
@@ -107,30 +109,33 @@ class _TagPageState extends State<TagPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocListener<TagBloc, TagState>(
-        listenWhen: (p, c) => c is TagActionSuccess,
-        listener: (ctx, s) {
-          if (s is TagActionSuccess) {
-            AppToast.show(ctx, s.message, type: ToastType.error);
-          }
-        },
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
-                child: Row(
-                  children: [
-                    // F59 FR-7:返回箭头退役 —— 回退统一走全局顶栏面包屑
-                    // page 级(app_shell location 覆盖「交易 › 标签」)。
-                    Expanded(child: Text('标签管理', style: TextStyle(color: context.yucai.fg, fontSize: 18, fontWeight: FontWeight.w700, fontFamily: AppTypography.displayFamily, fontFamilyFallback: AppTypography.displayFallback))),
-                    FilledButton.icon(onPressed: _showCreateDialog, icon: const Icon(LucideIcons.plus, size: 18), label: const Text('新建标签')),
-                  ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocListener<TagBloc, TagState>(
+          listenWhen: (p, c) => c is TagActionSuccess,
+          listener: (ctx, s) {
+            if (s is TagActionSuccess) {
+              AppToast.show(ctx, s.message, type: ToastType.error);
+            }
+          },
+          child: SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+                  child: Row(
+                    children: [
+                      // F59 FR-7:返回箭头退役 —— 回退统一走全局顶栏面包屑
+                      // page 级(app_shell location 覆盖「交易 › 标签」)。
+                      Expanded(child: Text('标签管理', style: TextStyle(color: context.yucai.fg, fontSize: 18, fontWeight: FontWeight.w700, fontFamily: AppTypography.displayFamily, fontFamilyFallback: AppTypography.displayFallback))),
+                      FilledButton.icon(onPressed: _showCreateDialog, icon: const Icon(LucideIcons.plus, size: 18), label: const Text('新建标签')),
+                    ],
+                  ),
                 ),
-              ),
-              Divider(height: 1, color: context.yucai.border),
-              Expanded(child: _body()),
-            ],
+                Divider(height: 1, color: context.yucai.border),
+                Expanded(child: _body()),
+              ],
+            ),
           ),
         ),
       ),
@@ -162,7 +167,7 @@ class _TagPageState extends State<TagPage> {
           ]));
         }
         return Stack(children: [
-          ListView.separated(
+          TrackedListView.separated(
             padding: const EdgeInsets.all(AppSpacing.md),
             itemCount: list.length,
             separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),

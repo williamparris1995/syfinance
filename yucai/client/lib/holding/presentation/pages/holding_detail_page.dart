@@ -43,6 +43,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/core/di/injection.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -132,43 +135,46 @@ class _HoldingDetailPageState extends State<HoldingDetailPage> {
     // 零功能丢失)。
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: Stack(
-        children: [
-          BlocBuilder<HoldingBloc, HoldingState>(
-            builder: (context, state) {
-              if (state is HoldingLoading) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (state is HoldingDetailLoaded) {
-                // ⏳ isPendingBackend:true 时 holding 仍带(bloc 从 listHoldings
-                // 成功获取),仅交易历史区降级(brief:交易历史区空态,非整页)。
-                return Stack(
-                  children: [
-                    _body(state.holding, state.trades,
-                        tradesPendingBackend: state.isPendingBackend,
-                        detail: state),
-                    // 持仓名经帧回调幂等注入顶栏当前级;放滚动容器外
-                    //(深滚动时 ListView 子项可能离树,不可依赖)。
-                    DetailTitleSync(title: state.holding.securityName),
-                  ],
-                );
-              }
-              if (state is HoldingError) {
-                // 真业务错误(listHoldings fail,无 holding)→ F63 FR-1 可重试。
-                return ErrorRetryView(
-                  message: state.message,
-                  onRetry: () => context
-                      .read<HoldingBloc>()
-                      .add(const LoadHoldingsRequested()),
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-          // F59 FR-1:右下角常驻竖排悬浮簇(28 边距,不随页面滚动移动;
-          // loading/error 恒渲染全禁用 —— 操作锚点恒定)。
-          Positioned(right: 28, bottom: 28, child: _dock()),
-        ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Stack(
+          children: [
+            BlocBuilder<HoldingBloc, HoldingState>(
+              builder: (context, state) {
+                if (state is HoldingLoading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (state is HoldingDetailLoaded) {
+                  // ⏳ isPendingBackend:true 时 holding 仍带(bloc 从 listHoldings
+                  // 成功获取),仅交易历史区降级(brief:交易历史区空态,非整页)。
+                  return Stack(
+                    children: [
+                      _body(state.holding, state.trades,
+                          tradesPendingBackend: state.isPendingBackend,
+                          detail: state),
+                      // 持仓名经帧回调幂等注入顶栏当前级;放滚动容器外
+                      //(深滚动时 ListView 子项可能离树,不可依赖)。
+                      DetailTitleSync(title: state.holding.securityName),
+                    ],
+                  );
+                }
+                if (state is HoldingError) {
+                  // 真业务错误(listHoldings fail,无 holding)→ F63 FR-1 可重试。
+                  return ErrorRetryView(
+                    message: state.message,
+                    onRetry: () => context
+                        .read<HoldingBloc>()
+                        .add(const LoadHoldingsRequested()),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+            // F59 FR-1:右下角常驻竖排悬浮簇(28 边距,不随页面滚动移动;
+            // loading/error 恒渲染全禁用 —— 操作锚点恒定)。
+            Positioned(right: 28, bottom: 28, child: _dock()),
+          ],
+        ),
       ),
     );
   }
@@ -221,7 +227,7 @@ class _HoldingDetailPageState extends State<HoldingDetailPage> {
   }) {
     final isMobile = MediaQuery.of(context).size.width <= 720;
     final currency = h.currency ?? 'CNY';
-    return ListView(
+    return TrackedListView(
       // F59 FR-1:底部留白按钮数算 —— 满配簇高 214(加仓 52 + 间距 10 +
       // 减仓 44 + 间距 10 + 分红 44 + 间距 10 + 拆分 44;无 muted 无分隔线)
       // + 底边距 28 + 净空 54 = 296(末屏关键信息不被簇遮挡);顶部 14/16 =
@@ -983,55 +989,58 @@ class _HoldingDetailPageState extends State<HoldingDetailPage> {
         : amt < 0
             ? context.yucai.negative
             : context.yucai.muted;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      decoration: BoxDecoration(
-        color: context.yucai.surface,
-        border: Border.all(color: context.yucai.border),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 5,
-                      height: 5,
-                      decoration:
-                          BoxDecoration(color: tagColor, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(tag,
-                        style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: tagColor)),
-                    const SizedBox(width: 8),
-                    Text(t.tradeDate,
-                        style: TextStyle(
-                            fontSize: 11.5, color: context.yucai.muted)),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text('${_fmtQty(t.quantity)} 股 · ${t.tradeType == TradeType.split ? "—" : _fmtRaw(t.priceCents, currency)}',
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        color: context.yucai.muted,
-                        fontFeatures: AppTypography.tabularFigures)),
-              ],
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+        decoration: BoxDecoration(
+          color: context.yucai.surface,
+          border: Border.all(color: context.yucai.border),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration:
+                            BoxDecoration(color: tagColor, shape: BoxShape.circle),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(tag,
+                          style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: tagColor)),
+                      const SizedBox(width: 8),
+                      Text(t.tradeDate,
+                          style: TextStyle(
+                              fontSize: 11.5, color: context.yucai.muted)),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text('${_fmtQty(t.quantity)} 股 · ${t.tradeType == TradeType.split ? "—" : _fmtRaw(t.priceCents, currency)}',
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          color: context.yucai.muted,
+                          fontFeatures: AppTypography.tabularFigures)),
+                ],
+              ),
             ),
-          ),
-          Text(amt == 0 ? '—' : _fmtSigned(amt, currency),
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: amtColor,
-                  fontFeatures: AppTypography.tabularFigures)),
-        ],
+            Text(amt == 0 ? '—' : _fmtSigned(amt, currency),
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: amtColor,
+                    fontFeatures: AppTypography.tabularFigures)),
+          ],
+        ),
       ),
     );
   }

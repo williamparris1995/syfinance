@@ -13,6 +13,8 @@ import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
 import 'package:yucai_client/tag/presentation/bloc/tag_bloc.dart';
 import 'package:yucai_client/tag/presentation/pages/tag_page.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements TagRepository {}
 
 const _sample = Tag(id: 't1', name: '日常', color: '#b08d57', version: 1);
@@ -146,5 +148,62 @@ void main() {
 
     expect(find.text('txns'), findsOneWidget, reason: '入口不再隐藏');
     expect((capturedExtra as Map)['tagId'], 't1');
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    final repo = _MockRepo();
+    when(() => repo.list()).thenAnswer((_) async => const Right([_sample]));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '日常');
+  });
+
+  testWidgets('F82 按需构建、内容已经全部取回:全选选到 20 个标签,复制后 20 行是标签(FR-10)',
+      (t) async {
+    final repo = _MockRepo();
+    final tags = List.generate(
+      20,
+      (i) => Tag(id: 't$i', name: '标签${i + 1}', color: '#b08d57', version: 1),
+    );
+    when(() => repo.list()).thenAnswer((_) async => Right(tags));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+    expect(find.text('标签20'), findsNothing, reason: '默认视口里第 20 个标签在折叠线下');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, <String>[
+      '标签管理\t新建标签',
+      ...List.generate(20, (i) => '标签${i + 1}'),
+    ]);
+  });
+
+  testWidgets('F82 拖选跨两个标签:复制出来是两行', (t) async {
+    final repo = _MockRepo();
+    when(() => repo.list()).thenAnswer((_) async => const Right([
+          _sample,
+          Tag(id: 't2', name: '旅行', color: '#4c7a9b', version: 1),
+        ]));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    // 起点:第一张卡名字的左沿;终点:第二张卡名字的最后一个字。
+    await dragSelectPoints(
+      t,
+      Offset(t.getRect(find.text('日常')).left + 1,
+          t.getCenter(find.text('日常')).dy),
+      bottomRightOf(t, find.text('旅行')),
+    );
+    await markClipboard();
+    await pressCtrlC(t);
+
+    expect(lastCopied, '日常\n旅行');
   });
 }

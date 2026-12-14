@@ -30,6 +30,8 @@ import 'package:go_router/go_router.dart';
 import 'package:yucai_client/holding/presentation/pages/performance_page.dart';
 import 'package:yucai_client/holding/presentation/widgets/perf_curve_chart.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 /// 包一层 GoRouter(performance_page 其他部分仍可能用 GoRouterState.of,保留祖先)。
 Widget _routed(Widget child) => MaterialApp.router(
       routerConfig: GoRouter(
@@ -810,4 +812,33 @@ void main() {
       expect(find.text('沪深300'), findsOneWidget);
     },
   );
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await setViewport(t);
+    final repo = _MockHoldingRepo();
+    _stubHoldings(repo, [_holding()]);
+    when(() => repo.getPortfolioPerformance(
+          range: any(named: 'range'),
+          accountId: any(named: 'accountId'),
+          includeBenchmark: any(named: 'includeBenchmark'),
+          baseCurrency: any(named: 'baseCurrency'),
+        )).thenAnswer((_) async => const dartz.Right(PortfolioPerformance(
+          realizedCents: 0,
+          unrealizedCents: 0,
+          totalCents: 0,
+          annualizedPct: 8.5,
+          rangeAnnualizedPct: 12.3,
+        )));
+
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '收益分解');
+    await selectAllAndCopy(t);
+    expect(copiedLineStartingWith('AAPL'), 'AAPL\t+\$2,500.00');
+    final String xirr = copiedLineStartingWith('资金加权');
+    expect(xirr, contains('\t+8.5%\t'));
+    expect(xirr, contains('+12.3%'));
+  });
 }

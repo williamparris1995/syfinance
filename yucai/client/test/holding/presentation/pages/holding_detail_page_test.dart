@@ -33,6 +33,8 @@ import 'package:yucai_client/holding/presentation/bloc/holding_bloc.dart';
 import 'package:yucai_client/holding/presentation/pages/holding_detail_page.dart';
 import 'package:yucai_client/holding/presentation/widgets/perf_curve_chart.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockHoldingRepo extends Mock implements HoldingRepository {}
 
 /// Fake CurrencySettings — returns a fixed base currency code (Task 12
@@ -898,5 +900,103 @@ void main() {
       await t.pump();
       expect(getIt<ShellDetailTitle>().value, isNull);
     });
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await setViewport(t);
+    final repo = _MockHoldingRepo();
+    final holding = _holding();
+    _stubHolding(repo, holding);
+    _stubCurve(repo);
+    when(() => repo.listHoldingTransactions(
+            accountId: any(named: 'accountId'),
+            securityId: any(named: 'securityId')))
+        .thenAnswer((_) async => dartz.Right(_trades));
+
+    await t.pumpWidget(_harness(repo: repo, holding: holding));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, 'AAPL');
+  });
+
+  testWidgets('F82 全选之后向下滚动:后面的行也是选中的(FR-10)', (t) async {
+    t.view.physicalSize = const Size(1200, 700);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final repo = _MockHoldingRepo();
+    final holding = _holding();
+    final trades = List.generate(
+      20,
+      (i) => _tx(
+        id: 't$i',
+        type: TradeType.buy,
+        date: '2026-01-${(i + 1).toString().padLeft(2, '0')}',
+        qty: (10 + i).toDouble(),
+        priceCents: 15000,
+        amountCents: -150000,
+        notes: '第${i + 1}笔建仓',
+      ),
+    );
+    _stubHolding(repo, holding);
+    _stubCurve(repo);
+    when(() => repo.listHoldingTransactions(
+            accountId: any(named: 'accountId'),
+            securityId: any(named: 'securityId')))
+        .thenAnswer((_) async => dartz.Right(trades));
+
+    await t.pumpWidget(_harness(repo: repo, holding: holding));
+    await t.pumpAndSettle();
+    expect(find.text('查看本持仓目标进度'), findsNothing, reason: '最底部的目标卡尚未建出来');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllFromController(t);
+
+    final ScrollPosition pos = pageScrollPosition(t);
+    pos.jumpTo(pos.maxScrollExtent);
+    await t.pump();
+
+    expect(find.text('第20笔建仓'), findsOneWidget);
+    expect(find.text('查看本持仓目标进度'), findsOneWidget);
+    final String selected = selectedTexts(pageControllerOf(t));
+    expect(selected, contains('第20笔建仓'));
+    expect(selected, contains('查看本持仓目标进度'));
+
+    await markClipboard();
+    await pressCtrlC(t);
+    expect(
+      copiedLineStartingWith('2026-01-20'),
+      '2026-01-20\t买入\t29\t\$150.00\t-\$1,500.00\t第20笔建仓',
+    );
+  });
+
+  testWidgets('F82 手机宽度:交易卡片复制成一行', (t) async {
+    t.view.physicalSize = const Size(400, 800);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final repo = _MockHoldingRepo();
+    final holding = _holding();
+    _stubHolding(repo, holding);
+    _stubCurve(repo);
+    when(() => repo.listHoldingTransactions(
+            accountId: any(named: 'accountId'),
+            securityId: any(named: 'securityId')))
+        .thenAnswer((_) async => dartz.Right(_trades));
+
+    await t.pumpWidget(_harness(repo: repo, holding: holding));
+    await t.pumpAndSettle();
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    final String line = copiedLineStartingWith('买入\t2026-01-15');
+    expect(line, contains('100 股 · \$150.00'));
+    expect(line, contains('-\$1,500.00'));
   });
 }

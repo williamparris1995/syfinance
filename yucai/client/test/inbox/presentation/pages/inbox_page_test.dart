@@ -23,6 +23,8 @@ import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/theme/app_theme.dart';
 import 'package:yucai_client/inbox/presentation/pages/inbox_page.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 /// 可变候选源(照 due_candidate_provider_test 同款)。
 class _FakeSource implements DueScheduleSource {
   _FakeSource(this.entries);
@@ -401,5 +403,51 @@ void main() {
     expect(find.text('待处理(0)'), findsNothing);
     expect(find.text('历史(2)'), findsOneWidget);
     expect(find.text('已处理'), findsNWidgets(2));
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await seed('p1',
+        title: '信用卡还款提醒', createdAt: ms(DateTime(2026, 9, 22)));
+    await pumpPage(t);
+    await expectPageBodySelectable(t, '信用卡还款提醒');
+    await selectAllAndCopy(t);
+    expect(
+      copiedLineStartingWith('信用卡还款提醒'),
+      '信用卡还款提醒\t¥1,200.00\t3 天后到期\t待处理',
+    );
+  });
+
+  testWidgets('F82 拖选跨待处理与历史两个区的行:复制出来是两行,各是各的', (t) async {
+    await seed('p1',
+        title: '信用卡还款提醒', createdAt: ms(DateTime(2026, 9, 22)));
+    await seed('h1',
+        title: '房贷到期提醒',
+        state: 1,
+        createdAt: ms(DateTime(2026, 9, 20)),
+        handledAt: ms(DateTime(2026, 9, 21)));
+    await pumpPage(t);
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    // 起点:待处理那一行标题的左沿;终点:历史那一行金额的最后一个字。
+    await dragSelectPoints(
+      t,
+      Offset(t.getRect(find.text('信用卡还款提醒')).left + 1,
+          t.getCenter(find.text('信用卡还款提醒')).dy),
+      bottomRightOf(t, find.text('¥1,200.00').last),
+    );
+    expect(selectedTexts(pageControllerOf(t)), contains('房贷到期提醒'),
+        reason: '拖选要跨到历史区的行');
+    await markClipboard();
+    await pressCtrlC(t);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, <String>[
+      '信用卡还款提醒\t¥1,200.00\t3 天后到期\t待处理',
+      '历史(1)',
+      '房贷到期提醒\t¥1,200.00',
+    ]);
   });
 }

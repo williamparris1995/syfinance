@@ -226,12 +226,17 @@ Offset bottomRightOf(WidgetTester t, Finder text) {
       fx: 0.8, fromTop: t.getRect(text).height - 1);
 }
 
-/// 拖选一段单行文字:从第一个字的前半拖到最后一个字的后半。
+/// 拖选一段单行文字:从第一个字所在位置的最左边拖到最后一个字的后半。
+///
+/// 起点取文字框的左沿往里 1 个逻辑像素,不按「框宽 / 字数」取第一个字的位置:
+/// 文字在撑开的框里时(`Expanded` 的子项、拉伸对齐的子项),框比字宽得多,
+/// 按比例取的「第一个字」会落到后面的字上,拖出来的选区少了开头的字。
 Future<void> dragSelectText(WidgetTester t, Finder text) async {
+  final Rect box = t.getRect(text);
   final Text widget = t.widget<Text>(text);
   final int length = (widget.data ?? widget.textSpan!.toPlainText()).length;
-  await dragSelectPoints(
-      t, charPointAt(t, text, 0, fx: 0.2), charPointAt(t, text, length - 1, fx: 0.8));
+  await dragSelectPoints(t, Offset(box.left + 1, box.center.dy),
+      charPointAt(t, text, length - 1, fx: 0.8));
 }
 
 /// 往剪贴板替身里放一个记号:复制什么都不写的时候,读出来的是它。

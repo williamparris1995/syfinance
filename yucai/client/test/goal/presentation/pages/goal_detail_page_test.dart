@@ -44,6 +44,8 @@ import 'package:yucai_client/goal/presentation/bloc/goal_bloc.dart';
 import 'package:yucai_client/goal/presentation/bloc/goal_event.dart';
 import 'package:yucai_client/goal/presentation/pages/goal_detail_page.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements GoalRepository {}
 class _MockAccountRepo extends Mock implements AccountRepository {}
 class _MockDebtRepo extends Mock implements DebtRepository {}
@@ -836,5 +838,20 @@ void main() {
       expect(find.byKey(const ValueKey('goalContributeBtn')), findsOneWidget);
       expect(find.byKey(const ValueKey('goalCompleteBtn')), findsOneWidget);
     });
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    setDesktop(t);
+    final repo = _MockRepo();
+    registerFallbackValue(const LoadListRequested());
+    _stubDetail(repo, goal);
+
+    await t.pumpWidget(_harness(repo: repo, goal: goal));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '紧急备用金');
+    await selectAllAndCopy(t);
+    expect(copiedLineStartingWith('关联账户'), '关联账户\t账户 #a1');
   });
 }

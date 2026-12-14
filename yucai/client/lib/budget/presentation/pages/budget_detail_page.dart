@@ -31,6 +31,9 @@ import 'package:yucai_client/budget/domain/entities/budget_entity.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_bloc.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_event.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_state.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -76,39 +79,42 @@ class _BudgetDetailPageState extends State<BudgetDetailPage> {
     // 悬浮簇(见 [_dock],零功能丢失)。
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: Stack(
-        children: [
-          BlocBuilder<BudgetBloc, BudgetState>(
-            builder: (context, state) {
-              if (state is BudgetLoading) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (state is BudgetDetailLoaded) {
-                return Stack(
-                  children: [
-                    _body(state.budget),
-                    // 预算名经帧回调幂等注入顶栏当前级;放滚动容器外
-                    //(深滚动时 ListView 子项可能离树,不可依赖)。
-                    DetailTitleSync(title: state.budget.name),
-                  ],
-                );
-              }
-              if (state is BudgetError) {
-                // F63 FR-1:错误态可重试(原纯文案无恢复路径)。
-                return ErrorRetryView(
-                  message: state.message,
-                  onRetry: () => context
-                      .read<BudgetBloc>()
-                      .add(LoadDetailRequested(widget.id)),
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-          // F59 FR-1:右下角常驻竖排悬浮簇(28 边距,不随页面滚动移动;
-          // loading/error 恒渲染全禁用 —— 操作锚点恒定)。
-          Positioned(right: 28, bottom: 28, child: _dock()),
-        ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Stack(
+          children: [
+            BlocBuilder<BudgetBloc, BudgetState>(
+              builder: (context, state) {
+                if (state is BudgetLoading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (state is BudgetDetailLoaded) {
+                  return Stack(
+                    children: [
+                      _body(state.budget),
+                      // 预算名经帧回调幂等注入顶栏当前级;放滚动容器外
+                      //(深滚动时 ListView 子项可能离树,不可依赖)。
+                      DetailTitleSync(title: state.budget.name),
+                    ],
+                  );
+                }
+                if (state is BudgetError) {
+                  // F63 FR-1:错误态可重试(原纯文案无恢复路径)。
+                  return ErrorRetryView(
+                    message: state.message,
+                    onRetry: () => context
+                        .read<BudgetBloc>()
+                        .add(LoadDetailRequested(widget.id)),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+            // F59 FR-1:右下角常驻竖排悬浮簇(28 边距,不随页面滚动移动;
+            // loading/error 恒渲染全禁用 —— 操作锚点恒定)。
+            Positioned(right: 28, bottom: 28, child: _dock()),
+          ],
+        ),
       ),
     );
   }
@@ -145,7 +151,7 @@ class _BudgetDetailPageState extends State<BudgetDetailPage> {
 
   Widget _body(BudgetView b) {
     final isMobile = MediaQuery.of(context).size.width <= 720;
-    return ListView(
+    return TrackedListView(
       // F59 FR-1:底部留白按钮数算 —— 满配簇高 117(编辑 52 + 间距 10 +
       // 分隔线 1 + 间距 10 + 删除 44)+ 底边距 28 + 净空 54 = 199(末屏
       // 关键信息不被簇遮挡);顶部 14/16 = AppBar 64px 让位后的呼吸位(8-16)。
@@ -417,128 +423,131 @@ class _BudgetDetailPageState extends State<BudgetDetailPage> {
     // MVP:accountName null → 占位(真名 lookup defer,见 class doc)。
     final name = item.accountName ?? _kAccountPlaceholder;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 顶部:account 名(左)+ 占比% pill(右)。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        // 账户图标方块(对齐原型 .it-ico)。
-                        Container(
-                          width: 28,
-                          height: 28,
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            color: progressColor.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(7),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 顶部:account 名(左)+ 占比% pill(右)。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          // 账户图标方块(对齐原型 .it-ico)。
+                          Container(
+                            width: 28,
+                            height: 28,
+                            margin: const EdgeInsets.only(right: 8),
+                            decoration: BoxDecoration(
+                              color: progressColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: Icon(LucideIcons.wallet,
+                                size: 15, color: progressColor),
                           ),
-                          child: Icon(LucideIcons.wallet,
-                              size: 15, color: progressColor),
-                        ),
-                        Expanded(
-                          child: Text(name,
-                              key: const ValueKey('budgetDetailItemName'),
-                              style: const TextStyle(
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 14,
-                      runSpacing: 3,
-                      children: [
-                        _MetaKV(
-                          k: '计划',
-                          v: _fmtSymbol(item.plannedAmountCents, currency),
-                        ),
-                        _MetaKV(
-                          k: '实际',
-                          v: _fmtSymbol(item.actualAmountCents, currency),
-                          vColor: over ? context.yucai.negative : context.yucai.fg,
-                        ),
-                        _MetaKV(
-                          k: '占比',
-                          v: '${sharePct.toStringAsFixed(1)}%',
-                        ),
-                        _MetaKV(
-                          k: remaining >= 0 ? '剩余' : '超支',
-                          v: _fmtSymbol(remaining.abs(), currency),
-                          vColor:
-                              over ? context.yucai.negative : context.yucai.positive,
-                        ),
-                      ],
-                    ),
+                          Expanded(
+                            child: Text(name,
+                                key: const ValueKey('budgetDetailItemName'),
+                                style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 14,
+                        runSpacing: 3,
+                        children: [
+                          _MetaKV(
+                            k: '计划',
+                            v: _fmtSymbol(item.plannedAmountCents, currency),
+                          ),
+                          _MetaKV(
+                            k: '实际',
+                            v: _fmtSymbol(item.actualAmountCents, currency),
+                            vColor: over ? context.yucai.negative : context.yucai.fg,
+                          ),
+                          _MetaKV(
+                            k: '占比',
+                            v: '${sharePct.toStringAsFixed(1)}%',
+                          ),
+                          _MetaKV(
+                            k: remaining >= 0 ? '剩余' : '超支',
+                            v: _fmtSymbol(remaining.abs(), currency),
+                            vColor:
+                                over ? context.yucai.negative : context.yucai.positive,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // 占比% pill(超支红 / 正常金)。
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: progressColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9999),
+                  ),
+                  child: Text(pctLabel,
+                      key: const ValueKey('budgetDetailItemPct'),
+                      style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: progressColor,
+                          fontFeatures: AppTypography.tabularFigures)),
+              ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // mini 进度条(actual/planned clamped [0,1],对齐原型 .it-bar)。
+            ClipRRect(
+              borderRadius: BorderRadius.circular(9999),
+              child: LinearProgressIndicator(
+                key: const ValueKey('budgetDetailItemBar'),
+                value: progressValue,
+                minHeight: 7,
+                backgroundColor: context.yucai.border,
+                valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+              ),
+            ),
+            // 超支 tag(对齐原型 .over-tag)。
+            if (over) ...[
+              const SizedBox(height: 6),
+              Container(
+                key: const ValueKey('budgetDetailOverMarker'),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: context.yucai.negative.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(9999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(LucideIcons.alertTriangle,
+                        size: 11, color: context.yucai.negative),
+                    const SizedBox(width: 3),
+                    Text('超 ${_fmtSymbol(remaining.abs(), currency)}',
+                        style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: context.yucai.negative)),
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
-              // 占比% pill(超支红 / 正常金)。
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: progressColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(9999),
-                ),
-                child: Text(pctLabel,
-                    key: const ValueKey('budgetDetailItemPct'),
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: progressColor,
-                        fontFeatures: AppTypography.tabularFigures)),
-            ),
             ],
-          ),
-          const SizedBox(height: 8),
-          // mini 进度条(actual/planned clamped [0,1],对齐原型 .it-bar)。
-          ClipRRect(
-            borderRadius: BorderRadius.circular(9999),
-            child: LinearProgressIndicator(
-              key: const ValueKey('budgetDetailItemBar'),
-              value: progressValue,
-              minHeight: 7,
-              backgroundColor: context.yucai.border,
-              valueColor: AlwaysStoppedAnimation<Color>(progressColor),
-            ),
-          ),
-          // 超支 tag(对齐原型 .over-tag)。
-          if (over) ...[
-            const SizedBox(height: 6),
-            Container(
-              key: const ValueKey('budgetDetailOverMarker'),
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: context.yucai.negative.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(9999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(LucideIcons.alertTriangle,
-                      size: 11, color: context.yucai.negative),
-                  const SizedBox(width: 3),
-                  Text('超 ${_fmtSymbol(remaining.abs(), currency)}',
-                      style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w700,
-                          color: context.yucai.negative)),
-                ],
-              ),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }

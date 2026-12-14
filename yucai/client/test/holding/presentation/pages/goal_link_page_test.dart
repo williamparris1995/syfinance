@@ -25,6 +25,8 @@ import 'package:yucai_client/holding/presentation/bloc/holding_bloc.dart';
 import 'package:yucai_client/holding/presentation/pages/goal_link_page.dart';
 import 'package:yucai_client/holding/presentation/widgets/holding_module_tabs.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockHoldingRepo extends Mock implements HoldingRepository {}
 
 Holding _holding({
@@ -412,5 +414,32 @@ void main() {
     // page-head h1 衬线「投资目标」(对齐 OD .page-title h1 serif 26)。
     expect(find.byKey(const ValueKey('goalHeaderH1')), findsOneWidget);
     expect(find.text('投资目标'), findsWidgets);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await setViewport(t);
+    final repo = _MockHoldingRepo();
+    when(() => repo.listInvestmentGoals()).thenAnswer((_) async => dartz.Right([
+          _goal(
+              id: 'g1',
+              name: '退休金',
+              linkedAccountId: 'a1',
+              targetCents: 20000000,
+              currentCents: 12000000,
+              progressPct: 60.0),
+        ]));
+    _stubHoldings(repo, [_holding()]);
+
+    await t.pumpWidget(_harness(
+      repo: repo,
+      holding: _holding(marketValueCents: 10000000),
+    ));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '退休金');
+    await selectAllAndCopy(t);
+    expect(copiedLineStartingWith('退休金'), contains('\t50.0%'));
+    expect(copiedLineStartingWith('AAPL'), contains('\tApple Inc.\tUSD'));
   });
 }

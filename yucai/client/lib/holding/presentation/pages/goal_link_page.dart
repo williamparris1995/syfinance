@@ -35,6 +35,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
@@ -91,33 +94,36 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: Column(
-        children: [
-          // 模块内 tab(Task 2 HoldingModuleTabs,投资目标 active 金下划线)。
-          // 固定于内容区顶部常驻,不随滚动消失(对齐 Task 3-5 holdings/security/
-          // performance 模式)。
-          const HoldingModuleTabs(),
-          Expanded(
-            child: BlocBuilder<HoldingBloc, HoldingState>(
-              builder: (context, state) {
-                final loaded = _loadedOf(state);
-                // holdings loading 且无背景 → 圆圈加载。
-                if (state is HoldingLoading && loaded == null) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (state is HoldingError) {
-                  // ⏳ 端点 fail(holdings 接口降级)→ holding 选择区降级为空。
-                  if (state.isPendingBackend) {
-                    return _goalsRegion(const <Holding>[]);
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Column(
+          children: [
+            // 模块内 tab(Task 2 HoldingModuleTabs,投资目标 active 金下划线)。
+            // 固定于内容区顶部常驻,不随滚动消失(对齐 Task 3-5 holdings/security/
+            // performance 模式)。
+            const HoldingModuleTabs(),
+            Expanded(
+              child: BlocBuilder<HoldingBloc, HoldingState>(
+                builder: (context, state) {
+                  final loaded = _loadedOf(state);
+                  // holdings loading 且无背景 → 圆圈加载。
+                  if (state is HoldingLoading && loaded == null) {
+                    return const Center(child: CircularProgressIndicator());
                   }
-                  if (loaded == null) return _errorState(state.message);
-                }
-                final holdings = loaded?.holdings ?? const <Holding>[];
-                return _goalsRegion(holdings);
-              },
+                  if (state is HoldingError) {
+                    // ⏳ 端点 fail(holdings 接口降级)→ holding 选择区降级为空。
+                    if (state.isPendingBackend) {
+                      return _goalsRegion(const <Holding>[]);
+                    }
+                    if (loaded == null) return _errorState(state.message);
+                  }
+                  final holdings = loaded?.holdings ?? const <Holding>[];
+                  return _goalsRegion(holdings);
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -143,7 +149,7 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
   // ───────────────────────── 主内容 ─────────────────────────
 
   Widget _goalsRegion(List<Holding> holdings) {
-    return ListView(
+    return TrackedListView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
       children: [
         // ① page-head h1(衬线「投资目标」,对齐 OD .page-title h1 serif 26)。
@@ -543,138 +549,141 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
         ? context.yucai.positive
         : (isBehind ? context.yucai.negative : context.yucai.accent);
 
-    return DataCard(
-      key: ValueKey('goalRow-${g.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 顶部:monogram icon + 名/sub + status badge(对齐 OD .g-top)。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              // monogram icon container(对齐 OD .g-icon[t="safety"] gold-soft +
-              // 御财金 icon;无 goal type 数据 → 通用 target icon)。
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: context.yucai.accentSoft,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(LucideIcons.target,
-                    size: 19, color: context.yucai.accentDeep),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(g.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        key: ValueKey('goalRowName-${g.id}'),
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          fontFamily: AppTypography.displayFamily,
-                          fontFamilyFallback: AppTypography.displayFallback,
-                          color: context.yucai.fg,
-                        )),
-                    const SizedBox(height: 2),
-                    Text(
-                      _goalCardSub(g),
-                      style: TextStyle(
-                          fontSize: 11.5, color: context.yucai.muted),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              _statusBadge(isOver: isOver, isBehind: isBehind),
-            ],
-          ),
-          const SizedBox(height: 16),
-          // 金额行:当前市值 / 目标额 + 大百分比(对齐 OD .g-amts + .g-pct)。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _amtCell(
-                label: '当前市值',
-                value: _fmtRaw(g.currentCents, code),
-                valueKey: ValueKey('goalRowCurrent-${g.id}'),
-                valueColor: context.yucai.fg,
-              ),
-              const SizedBox(width: 24),
-              _amtCell(
-                label: '目标额',
-                value: _fmtRaw(g.targetCents, code),
-                valueKey: ValueKey('goalRowTarget-${g.id}'),
-                valueColor: context.yucai.muted,
-              ),
-              const Spacer(),
-              // 大百分比(对齐 OD .g-pct mono 15 w700,落后红/超目标绿/进行中金)。
-              Text(pctLabel,
-                  key: ValueKey('goalRowPct-${g.id}'),
-                  style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: progressColor,
-                      fontFeatures: AppTypography.tabularFigures)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // 进度条(对齐 OD .g-progress:track 10px 高 + fill gold/red/green)。
-          ClipRRect(
-            borderRadius: BorderRadius.circular(9999),
-            child: LinearProgressIndicator(
-              key: ValueKey('goalRowBar-${g.id}'),
-              value: (pct / 100).clamp(0.0, 1.0),
-              minHeight: 10,
-              backgroundColor: context.yucai.surfaceAlt,
-              valueColor: AlwaysStoppedAnimation<Color>(progressColor),
-            ),
-          ),
-          // 该 holding 贡献占比(仅有效 holding;跨账户总览无单 holding 贡献口径,
-          // 仍保留「已完成」标记)。
-          if (_hasHolding || g.isCompleted) ...[
-            const SizedBox(height: 10),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        key: ValueKey('goalRow-${g.id}'),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 顶部:monogram icon + 名/sub + status badge(对齐 OD .g-top)。
             Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                if (_hasHolding) ...[
-                  Icon(LucideIcons.pieChart,
-                      size: 11, color: context.yucai.muted),
-                  const SizedBox(width: 4),
-                  Text('${widget.holding.securitySymbol} 贡献 ',
-                      style: TextStyle(
-                          fontSize: 10.5, color: context.yucai.muted)),
-                  Text('$contributionPct%',
-                      key: ValueKey('goalRowContribution-${g.id}'),
-                      style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: context.yucai.accent)),
-                  const SizedBox(width: 6),
-                ],
-                if (g.isCompleted)
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: context.yucai.positive.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text('已完成',
-                        style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w600,
-                            color: context.yucai.positive)),
+                // monogram icon container(对齐 OD .g-icon[t="safety"] gold-soft +
+                // 御财金 icon;无 goal type 数据 → 通用 target icon)。
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: context.yucai.accentSoft,
+                    borderRadius: BorderRadius.circular(10),
                   ),
+                  child: Icon(LucideIcons.target,
+                      size: 19, color: context.yucai.accentDeep),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(g.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          key: ValueKey('goalRowName-${g.id}'),
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            fontFamily: AppTypography.displayFamily,
+                            fontFamilyFallback: AppTypography.displayFallback,
+                            color: context.yucai.fg,
+                          )),
+                      const SizedBox(height: 2),
+                      Text(
+                        _goalCardSub(g),
+                        style: TextStyle(
+                            fontSize: 11.5, color: context.yucai.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _statusBadge(isOver: isOver, isBehind: isBehind),
               ],
             ),
+            const SizedBox(height: 16),
+            // 金额行:当前市值 / 目标额 + 大百分比(对齐 OD .g-amts + .g-pct)。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                _amtCell(
+                  label: '当前市值',
+                  value: _fmtRaw(g.currentCents, code),
+                  valueKey: ValueKey('goalRowCurrent-${g.id}'),
+                  valueColor: context.yucai.fg,
+                ),
+                const SizedBox(width: 24),
+                _amtCell(
+                  label: '目标额',
+                  value: _fmtRaw(g.targetCents, code),
+                  valueKey: ValueKey('goalRowTarget-${g.id}'),
+                  valueColor: context.yucai.muted,
+                ),
+                const Spacer(),
+                // 大百分比(对齐 OD .g-pct mono 15 w700,落后红/超目标绿/进行中金)。
+                Text(pctLabel,
+                    key: ValueKey('goalRowPct-${g.id}'),
+                    style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: progressColor,
+                        fontFeatures: AppTypography.tabularFigures)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            // 进度条(对齐 OD .g-progress:track 10px 高 + fill gold/red/green)。
+            ClipRRect(
+              borderRadius: BorderRadius.circular(9999),
+              child: LinearProgressIndicator(
+                key: ValueKey('goalRowBar-${g.id}'),
+                value: (pct / 100).clamp(0.0, 1.0),
+                minHeight: 10,
+                backgroundColor: context.yucai.surfaceAlt,
+                valueColor: AlwaysStoppedAnimation<Color>(progressColor),
+              ),
+            ),
+            // 该 holding 贡献占比(仅有效 holding;跨账户总览无单 holding 贡献口径,
+            // 仍保留「已完成」标记)。
+            if (_hasHolding || g.isCompleted) ...[
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  if (_hasHolding) ...[
+                    Icon(LucideIcons.pieChart,
+                        size: 11, color: context.yucai.muted),
+                    const SizedBox(width: 4),
+                    Text('${widget.holding.securitySymbol} 贡献 ',
+                        style: TextStyle(
+                            fontSize: 10.5, color: context.yucai.muted)),
+                    Text('$contributionPct%',
+                        key: ValueKey('goalRowContribution-${g.id}'),
+                        style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: context.yucai.accent)),
+                    const SizedBox(width: 6),
+                  ],
+                  if (g.isCompleted)
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: context.yucai.positive.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text('已完成',
+                          style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w600,
+                              color: context.yucai.positive)),
+                    ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -844,83 +853,86 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
         ? (kHoldingTypeLabels[h.securityType!] ?? '')
         : '';
     final isCurrent = h.id == widget.holding.id;
-    return Container(
-      key: ValueKey('holdingRow-${h.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: context.yucai.surfaceAlt,
-        border: Border.all(
-            color: isCurrent ? context.yucai.accent : context.yucai.border),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration:
-                          BoxDecoration(color: typeColor, shape: BoxShape.circle),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(h.securitySymbol,
-                        style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: AppTypography.tabularFigures)),
-                    if (typeLabel.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      Text(typeLabel,
-                          style:
-                              TextStyle(fontSize: 10.5, color: typeColor)),
-                    ],
-                    if (isCurrent) ...[
-                      const SizedBox(width: 6),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Container(
+        key: ValueKey('holdingRow-${h.id}'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: context.yucai.surfaceAlt,
+          border: Border.all(
+              color: isCurrent ? context.yucai.accent : context.yucai.border),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: context.yucai.accentSoft,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text('当前',
-                            style: TextStyle(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
-                                color: context.yucai.accentDeep)),
+                        width: 6,
+                        height: 6,
+                        decoration:
+                            BoxDecoration(color: typeColor, shape: BoxShape.circle),
                       ),
+                      const SizedBox(width: 6),
+                      Text(h.securitySymbol,
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: AppTypography.tabularFigures)),
+                      if (typeLabel.isNotEmpty) ...[
+                        const SizedBox(width: 6),
+                        Text(typeLabel,
+                            style:
+                                TextStyle(fontSize: 10.5, color: typeColor)),
+                      ],
+                      if (isCurrent) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 5, vertical: 1),
+                          decoration: BoxDecoration(
+                            color: context.yucai.accentSoft,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text('当前',
+                              style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.yucai.accentDeep)),
+                        ),
+                      ],
                     ],
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(h.securityName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 3),
+                  Text(h.securityName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 11.5, color: context.yucai.muted)),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(_fmtRaw(h.marketValueCents, code),
+                    key: ValueKey('holdingRowMv-${h.id}'),
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: AppTypography.tabularFigures)),
+                Text(code,
                     style: TextStyle(
-                        fontSize: 11.5, color: context.yucai.muted)),
+                        fontSize: 10.5, color: context.yucai.muted)),
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(_fmtRaw(h.marketValueCents, code),
-                  key: ValueKey('holdingRowMv-${h.id}'),
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: AppTypography.tabularFigures)),
-              Text(code,
-                  style: TextStyle(
-                      fontSize: 10.5, color: context.yucai.muted)),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
