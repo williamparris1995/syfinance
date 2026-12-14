@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show
+        BoxHitTestResult,
+        RenderProxyBox,
         Selectable,
         SelectionEdgeUpdateEvent,
         SelectionEvent,
@@ -777,4 +779,72 @@ void main() {
       expect(registry.pieces, isEmpty);
     });
   });
+
+  // ───────────────────── 落点探查的缓存 ─────────────────────
+
+  testWidgets('拖动时框架交替发按下点和当前落点两种事件:同一帧里每个落点只探查一次',
+      (t) async {
+    int hits = 0;
+    await pump(
+      t,
+      _HitCounter(
+        onHit: () => hits++,
+        child: TrackedListView(children: <Widget>[
+          sampleTxnRow(
+              date: '12-12',
+              desc: '午餐',
+              sub: '招行卡',
+              category: '餐饮',
+              account: '招行卡',
+              amount: '¥35.00'),
+          sampleTxnRow(
+              date: '12-13',
+              desc: '打车',
+              sub: '招行卡',
+              category: '交通',
+              account: '招行卡',
+              amount: '¥28.00'),
+        ]),
+      ),
+    );
+    final SelectionRegistry registry = pageControllerOf(t).registry;
+    final Offset pressed = t.getRect(find.text('午餐')).center;
+    final Offset pointer = t.getRect(find.text('打车')).center;
+    expect(registry.textAt(pressed), isNotNull,
+        reason: '夹具前提:按下点上是一段已登记的文字');
+    expect(registry.textAt(pointer), isNotNull,
+        reason: '夹具前提:当前落点上是一段已登记的文字');
+    hits = 0;
+
+    for (int i = 0; i < 3; i++) {
+      registry.textAt(pressed);
+      registry.textAt(pointer);
+    }
+
+    expect(hits, 0,
+        reason: '两个落点这一帧都探查过了,再来时直接给结果,不做命中测试');
+  });
+}
+
+/// 数渲染树上做了几次命中测试:每次探查落点都是从窗口根上做一次。
+class _HitCounter extends SingleChildRenderObjectWidget {
+  const _HitCounter({required this.onHit, required super.child});
+
+  final VoidCallback onHit;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderHitCounter(onHit);
+}
+
+class _RenderHitCounter extends RenderProxyBox {
+  _RenderHitCounter(this.onHit);
+
+  final VoidCallback onHit;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    onHit();
+    return super.hitTest(result, position: position);
+  }
 }

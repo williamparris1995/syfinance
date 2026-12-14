@@ -136,16 +136,6 @@ int _compareHorizontally(Rect a, Rect b) {
   return a.right > b.right ? 1 : -1;
 }
 
-/// 一次落点探查的结果:位置,和它是在哪一帧、登记表的哪一版上查的。
-class _Probe {
-  const _Probe(this.at, this.frame, this.version, this.hit);
-
-  final Offset at;
-  final Duration frame;
-  final int version;
-  final SelectionPiece? hit;
-}
-
 /// 控制器的登记表:按登记的先后排,只读视图。登记与撤销都是常数时间(链式哈希表)。
 class SelectionRegistry {
   final Map<Selectable, SelectionPiece> _pieces = <Selectable, SelectionPiece>{};
@@ -154,14 +144,16 @@ class SelectionRegistry {
   /// 不是段,在上一层里由合并处理器代表。
   final Map<Object, SelectionPiece> _front = <Object, SelectionPiece>{};
 
-  /// 登记表的版次:每登记、撤销一次加一。探查和框的缓存跟着它作废。
-  int _version = 0;
-
   /// 这一帧里各段的框。
   Duration? _bandFrame;
   final Map<SelectionPiece, Rect> _bands = <SelectionPiece, Rect>{};
 
-  _Probe? _probe;
+  /// 这一帧里各个落点的探查结果。
+  ///
+  /// 拖动时框架交替发两种事件:给终点新走过的每一段补发「起点事件」,位置是最初
+  /// 按下的点;终点事件的位置是当前落点。一次指针移动里这两个落点来回问几十次,
+  /// 只记最后一个就次次落空、次次从头做命中测试。
+  final Map<Offset, SelectionPiece?> _probes = <Offset, SelectionPiece?>{};
 
   /// 按住选区起点的那些段(见 [_Forwarded._held])。
   final Set<_Forwarded> _heldPieces = <_Forwarded>{};
@@ -217,10 +209,10 @@ class SelectionRegistry {
     _changed();
   }
 
+  /// 登记表变了:框和探查的结果作废。
   void _changed() {
-    _version++;
-    _probe = null;
     _bands.clear();
+    _probes.clear();
   }
 
   /// 这一段在登记表里的那一条。
@@ -253,7 +245,7 @@ class SelectionRegistry {
     if (_bandFrame != frame) {
       _bandFrame = frame;
       _bands.clear();
-      _probe = null;
+      _probes.clear();
     }
   }
 
@@ -331,9 +323,8 @@ class SelectionRegistry {
   /// 的。不参与选字的文字没有登记,所以找不到。
   SelectionPiece? textAt(Offset globalPosition) {
     _syncFrame();
-    final _Probe? probe = _probe;
-    if (probe != null && probe.at == globalPosition) {
-      return probe.hit;
+    if (_probes.containsKey(globalPosition)) {
+      return _probes[globalPosition];
     }
     SelectionPiece? hit;
     for (final RenderView view in RendererBinding.instance.renderViews) {
@@ -350,7 +341,11 @@ class SelectionRegistry {
         break;
       }
     }
-    _probe = _Probe(globalPosition, _bandFrame ?? Duration.zero, _version, hit);
+    // 两帧之间落点不多;真多了就整张清掉,不让它一直涨。
+    if (_probes.length >= 32) {
+      _probes.clear();
+    }
+    _probes[globalPosition] = hit;
     return hit;
   }
 
