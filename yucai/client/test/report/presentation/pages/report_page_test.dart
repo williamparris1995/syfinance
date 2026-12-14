@@ -11,6 +11,8 @@ import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
+import 'package:yucai_client/core/theme/app_theme.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockTxnRepo extends Mock implements TransactionRepository {}
 class _MockTagRepo extends Mock implements TagRepository {}
@@ -57,6 +59,29 @@ Widget _harness(TransactionRepository repo, {TagRepository? tagRepo}) {
   return const MaterialApp(home: ReportPage());
 }
 
+/// F82 用:带应用主题的报表页(字体、字号与真应用相同,拖选的几何才对得上),
+/// 窗口 [window],等它建完。剪贴板替身、前台生命周期也由这里装:复制走
+/// 剪贴板替身,不装的话平台通道没有应答,用例会一直等下去。
+Future<void> pumpReportPage(
+  WidgetTester t, {
+  Size window = const Size(1440, 1400),
+}) async {
+  t.view.physicalSize = window;
+  t.view.devicePixelRatio = 1.0;
+  addTearDown(t.view.resetPhysicalSize);
+  addTearDown(t.view.resetDevicePixelRatio);
+  installClipboardMock(t);
+  resumeLifecycle(t);
+  final repo = _MockTxnRepo();
+  when(() => repo.summary(any(), any(),
+          scope: any(named: 'scope'), tagId: any(named: 'tagId')))
+      .thenAnswer((_) async => dartz.Right(_summary()));
+  GetIt.instance.registerSingleton<TransactionRepository>(repo);
+  await t.pumpWidget(MaterialApp(
+      theme: AppTheme.light(), home: const ReportPage()));
+  await t.pumpAndSettle();
+}
+
 void main() {
   final getIt = GetIt.instance;
 
@@ -64,6 +89,9 @@ void main() {
     // summary 的 scope: 命名参数用 any(),需 fallback(SummaryScope 枚举)。
     registerFallbackValue(SummaryScope.month);
   });
+
+  // F82:真字体,拖选的几何与真应用相同。
+  setUpAll(loadAppFont);
 
   setUp(() => getIt.reset());
 
@@ -305,4 +333,64 @@ void main() {
     expect(find.text('报表分析'), findsOneWidget,
         reason: '页头标题(24 档)一处,顶栏面包屑由 shell 承载');
   });
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await pumpReportPage(t);
+    await expectPageBodySelectable(t, '收支趋势');
+  });
+
+  // 页头的标题、同一行右边的口径控件、下面的一句说明:从标题的开头拖到说明的
+  // 结尾,起点那一行从起点往右都进选区(spec FR-5「详情页上下两项」同一个
+  // 算法)。复制出来第一行是标题和四个控件(制表符隔开),第二行是说明。
+  // 日期按钮上写的是当月。
+  testWidgets('F82 报表页上下两段:两段之间是一个换行(FR-5)', (t) async {
+    await pumpReportPage(t);
+    const title = '报表分析';
+    const lead = '按月或按年,纵览收支趋势、分类占比与月度对比';
+    final Rect a = t.getRect(find.text(title));
+    final Rect b = t.getRect(find.text(lead));
+    await markClipboard();
+    await dragSelectPoints(
+        t, Offset(a.left + 1, a.center.dy), Offset(b.right - 1, b.center.dy));
+    await pressCtrlC(t);
+    final DateTime now = DateTime.now();
+    final String month = '${now.year} 年 ${now.month} 月';
+    expect(lastCopied, '$title\t$month\t月\t年\t财务报告\n$lead');
+  });
+
+  // 汇总条上「结余」与「日均」左右并排:拖过这两个标签,复制出来是同一行、
+  // 中间一个制表符(FR-5)。
+  testWidgets('F82 汇总条上左右并排的两个标签:之间是一个制表符(FR-5)', (t) async {
+    await pumpReportPage(t);
+    final Rect a = t.getRect(find.text('结余'));
+    final Rect b = t.getRect(find.text('日均'));
+    await markClipboard();
+    await dragSelectPoints(
+        t, Offset(a.left + 1, a.center.dy), Offset(b.right - 1, b.center.dy));
+    await pressCtrlC(t);
+    expect(lastCopied, '结余\t日均');
+  });
+
+  // 全选(FR-10):页头、汇总条、三个图表的标题,和图表上由普通文字搭出来的刻度、
+  // 图例,都进选区,按行、按格拼好。日期按钮上写的是当月。
+  testWidgets('F82 全选:页头、汇总条、图表的标题和图例都进选区(FR-10)', (t) async {
+    final DateTime now = DateTime.now();
+    final String month = '${now.year} 年 ${now.month} 月';
+    await pumpReportPage(t);
+    await selectAllAndCopy(t);
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines.take(2).toList(), <String>[
+      '报表分析\t$month\t月\t年\t财务报告',
+      '按月或按年,纵览收支趋势、分类占比与月度对比',
+    ]);
+    expect(lines, containsAll(<String>[
+      '收入\t支出\t结余\t日均',
+      '¥ 1,000.00\t¥ 600.00\t¥ 400.00\t¥ 13.33',
+      '收支趋势',
+      '支出分类占比',
+      '近 6 月对比',
+    ]));
+  });
+
 }

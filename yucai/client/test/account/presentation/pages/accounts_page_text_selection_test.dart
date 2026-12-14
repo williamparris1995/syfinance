@@ -275,4 +275,10 @@ void main() {
         reason: '夹具前提:搜索框里的字全选了');
     expect(c.hasSelection, isFalse, reason: '页面上没有选区');
   });
+  // 走查(spec FR-1「页身能拖选并复制」):共用助手的量法。
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await _pumpPage(t, <Account>[_savings('a1', '招商银行储蓄')]);
+    await expectPageBodySelectable(t, '招商银行储蓄');
+  });
+
 }

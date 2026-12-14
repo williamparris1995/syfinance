@@ -629,6 +629,33 @@ void main() {
           reason: 'scope 已下沉页面体;shell/路由层 scope = #153004 拖选失效复发点');
     }
   });
+  // ── F82 FR-18:外壳不参与选字 ──────────────────────────────────────────
+  testWidgets('F82 侧栏的账户名上拖选:没有选中任何文字(FR-18)', (tester) async {
+    // 侧栏只在宽窗口里(不小于 1100)。
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpShell(tester);
+    final Finder name = find.text('测试用户');
+    expect(name.hitTestable(), findsOneWidget,
+        reason: '夹具前提:侧栏上显示着账户名,在屏上');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await markClipboard();
+    final Rect box = tester.getRect(name);
+    await dragSelectPoints(
+        tester,
+        Offset(box.left + 1, box.center.dy),
+        Offset(box.right - 1, box.center.dy));
+    await pressCtrlC(tester);
+    expect(lastCopied, '@',
+        reason: '拖选账户名、按 Ctrl+C:剪贴板还是记号,没有选中任何文字');
+    expect(pageControllerOf(tester).hasSelection, isFalse,
+        reason: '页身上也没有选区');
+  });
+
 }
 
 class _SeededAuthedBloc extends AuthBloc {

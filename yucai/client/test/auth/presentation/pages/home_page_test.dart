@@ -1011,4 +1011,19 @@ void main() {
     }
     expect(checked, greaterThan(0), reason: '夹具前提:图里有只属于它的文字');
   });
+  // 走查(spec FR-1「页身能拖选并复制」):共用助手的量法。
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = const Size(1440, 1400);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(
+      netWorthResult: () async => _view(),
+      baseCurrency: 'CNY',
+      theme: AppTheme.light(),
+      txns: [_txn(desc: '星巴克拿铁')],
+    ));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '星巴克拿铁');
+  });
+
 }

@@ -5,200 +5,27 @@
 // 用占位页。字体用应用的真字体(共用助手的 loadAppFont):拖选选到哪些格取决
 // 于按下点的高度,测试字体里量不出这个差别(code-ledger.md 任务 3 的发现)。
 // 所以凡是「从描述格拖出去」的手势,按下点都放在描述文字的下半部分。
+// 夹具(仓库替身、示例数据、挂页面的函数)在同目录的
+// transactions_page_test_support.dart:拖选耗时、深浅色两个测试文件也用它。
 import 'dart:math' as math;
 
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:get_it/get_it.dart';
-import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
-import 'package:yucai_client/account/domain/entities/account_entity.dart';
-import 'package:yucai_client/account/domain/repositories/account_repository.dart';
-import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
-import 'package:yucai_client/core/theme/app_theme.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
-import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
-import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
-import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
-import 'package:yucai_client/transaction/presentation/pages/transactions_page.dart';
 
 import '../../../core/selection/selection_test_support.dart';
-
-class _FakeTxnRepo extends Mock implements TransactionRepository {}
-
-class _FakeAccountRepo extends Mock implements AccountRepository {}
-
-/// 示例数据的合计:两笔支出共 ¥63.00,12-12、12-13 各一笔(日表头上的笔数取它)。
-const TxnTotals _sampleTotals = TxnTotals(
-  expenseCents: 6300,
-  activeDays: 2,
-  dailyAvgCents: -3150,
-  byMonth: {
-    '2026-12': TxnMonthTotals(count: 2, incomeCents: 0, expenseCents: 6300),
-  },
-  countByDay: {'2026-12-12': 1, '2026-12-13': 1},
-);
+import 'transactions_page_test_support.dart';
 
 /// 描述文字的下半部分离上沿这么多逻辑像素。交易行里日期格比描述格矮、垂直
 /// 居中,日期文字的上沿比描述文字低 10 个逻辑像素:按下点落在描述文字的上半
 /// 部分(日期格上沿之上)时,框架把左边的日期格算进选区,落在下半部分才不带它。
 const double _descLowerHalf = 14;
-
-/// 列表接口被调用的参数:数取了几页。
-List<ListTransactionsParams> _listCalls = <ListTransactionsParams>[];
-
-/// 招行卡上的一笔支出,借 [expense]、贷招行卡;[time] 是手机卡片上显示的时分。
-Transaction _expense(
-  String id,
-  String desc,
-  int day,
-  int hour,
-  String expense,
-  int cents, {
-  DateTime? time,
-}) =>
-    Transaction(
-      id: id,
-      transactionDate: DateTime(2026, 12, day, hour),
-      transactionTime: time,
-      description: desc,
-      entries: [
-        TransactionEntry(accountId: expense, debitCents: cents, creditCents: 0),
-        TransactionEntry(accountId: 'a-cmb', debitCents: 0, creditCents: cents),
-      ],
-    );
-
-/// 「午餐」:12-12 12:30,餐饮,¥35.00。
-Transaction _lunch() => _expense('t-lunch', '午餐', 12, 12, 'a-food', 3500,
-    time: DateTime(2026, 12, 12, 12, 30));
-
-/// 「打车」:12-13 08:00,交通,¥28.00。
-Transaction _dache() => _expense('t-dache', '打车', 13, 8, 'a-traffic', 2800);
-
-/// 第 [i] 笔(全选、分页用):12 月 1 + i ~/ 10 日,描述「第 i 笔」。
-Transaction _gen(int i) => Transaction(
-      id: 'g-$i',
-      transactionDate: DateTime(2026, 12, 1 + i ~/ 10, 8 + i % 10),
-      description: '第 $i 笔',
-      entries: const [
-        TransactionEntry(accountId: 'a-food', debitCents: 1000, creditCents: 0),
-        TransactionEntry(accountId: 'a-cmb', debitCents: 0, creditCents: 1000),
-      ],
-    );
-
-/// 日期从早到晚的 [count] 笔(列表按日期倒序显示时交上去的次序无所谓,这里
-/// 每页五十笔、页码小的在前面)。
-List<Transaction> _genRows(int count) =>
-    <Transaction>[for (int i = 1; i <= count; i++) _gen(i)];
-
-/// 挂交易记录页。[rows] 每五十笔一页交给页面;之后从 [rows] 里删掉一行,页面
-/// 重新取列表时就没有那一行了。返回仓库替身(有的用例还要给它桩别的方法)。
-Future<_FakeTxnRepo> _pumpPage(
-  WidgetTester t, {
-  required List<Transaction> rows,
-  Size window = const Size(1440, 1100),
-  TxnTotals? totals,
-}) async {
-  t.view.physicalSize = window;
-  t.view.devicePixelRatio = 1.0;
-  addTearDown(t.view.resetPhysicalSize);
-  addTearDown(t.view.resetDevicePixelRatio);
-  installClipboardMock(t);
-  resumeLifecycle(t);
-
-  final txnRepo = _FakeTxnRepo();
-  final accountRepo = _FakeAccountRepo();
-  const int pageSize = TransactionsPage.listPageSize;
-  _listCalls = <ListTransactionsParams>[];
-  when(() => txnRepo.list(any())).thenAnswer((invocation) async {
-    final p = invocation.positionalArguments.single as ListTransactionsParams;
-    _listCalls.add(p);
-    final String token = p.pageToken ?? '';
-    final int page = token.isEmpty ? 0 : int.parse(token.substring(1));
-    final int start = page * pageSize;
-    return dartz.Right(ListTransactionsResult(
-      transactions:
-          rows.sublist(start, math.min(start + pageSize, rows.length)),
-      nextPageToken: start + pageSize < rows.length ? 'p${page + 1}' : '',
-      totalCount: rows.length,
-      totals: totals,
-    ));
-  });
-  when(() => accountRepo.list()).thenAnswer((_) async => const dartz.Right(
-        <Account>[
-          Account(
-            id: 'a-cmb',
-            name: '招行卡',
-            accountType: AccountType.asset,
-            category: AccountCategory.savings,
-            currencyCode: 'CNY',
-            initialBalanceCents: 0,
-            currentBalanceCents: 0,
-            ownership: Ownership.personal,
-            status: AccountStatus.active,
-          ),
-          Account(
-            id: 'a-food',
-            name: '餐饮',
-            accountType: AccountType.expense,
-            category: AccountCategory.otherAsset,
-            currencyCode: 'CNY',
-            initialBalanceCents: 0,
-            currentBalanceCents: 0,
-            ownership: Ownership.personal,
-            status: AccountStatus.active,
-          ),
-          Account(
-            id: 'a-traffic',
-            name: '交通',
-            accountType: AccountType.expense,
-            category: AccountCategory.otherAsset,
-            currencyCode: 'CNY',
-            initialBalanceCents: 0,
-            currentBalanceCents: 0,
-            ownership: Ownership.personal,
-            status: AccountStatus.active,
-          ),
-        ],
-      ));
-  GetIt.instance.allowReassignment = true;
-  GetIt.instance.registerSingleton<TransactionRepository>(txnRepo);
-  GetIt.instance.registerSingleton<AccountRepository>(accountRepo);
-  addTearDown(GetIt.instance.reset);
-
-  final router = GoRouter(initialLocation: '/transactions', routes: <RouteBase>[
-    GoRoute(
-      path: '/transactions',
-      builder: (_, __) => BlocProvider<TransactionBloc>(
-        create: (_) => TransactionBloc(txnRepo)
-          ..add(const LoadTransactionsRequested(
-              pageSize: TransactionsPage.listPageSize)),
-        child: const TransactionsPage(),
-      ),
-      routes: <RouteBase>[
-        GoRoute(
-          path: ':id',
-          builder: (_, __) =>
-              const Scaffold(body: Center(child: Text('详情占位'))),
-        ),
-        GoRoute(
-          path: ':id/edit',
-          builder: (_, __) =>
-              const Scaffold(body: Center(child: Text('编辑表单占位'))),
-        ),
-      ],
-    ),
-  ]);
-  await t.pumpWidget(MaterialApp.router(routerConfig: router, theme: AppTheme.light()));
-  await t.pumpAndSettle();
-  return txnRepo;
-}
 
 /// 在描述文字第 [char] 个字的下半部分、靠左的一点(拖选的起点)。
 Offset _inDesc(WidgetTester t, Finder desc, int char) =>
@@ -236,7 +63,7 @@ ScrollPosition _listPosition(WidgetTester t) => t
 /// 400 像素才加载下一页),后面还有没取回的页时不会把它们一并取回来。直接
 /// 挪滚动位置,不带指针事件。
 Future<void> _loadPages(WidgetTester t, int pages) async {
-  for (int round = 0; round < 10 && _listCalls.length < pages; round++) {
+  for (int round = 0; round < 10 && txnListCalls.length < pages; round++) {
     _jumpToBottom(t);
     await t.pump();
     for (int i = 0; i < 6; i++) {
@@ -244,7 +71,7 @@ Future<void> _loadPages(WidgetTester t, int pages) async {
     }
     await t.pump();
   }
-  expect(_listCalls.length, pages, reason: '挪到最下面之后应该取回下一页');
+  expect(txnListCalls.length, pages, reason: '挪到最下面之后应该取回下一页');
   await _parkNearBottom(t);
 }
 
@@ -280,7 +107,7 @@ void main() {
   });
 
   testWidgets('已有选区的一页照旧能拖选(FR-1)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
 
@@ -290,7 +117,7 @@ void main() {
   });
 
   testWidgets('整行复制(FR-4)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()], totals: sampleTotals);
     final PageSelectionController c = pageControllerOf(t);
     await _dragWholeRow(t, find.text('12-12'), find.text('¥35.00'));
     await markClipboard();
@@ -304,7 +131,7 @@ void main() {
   });
 
   testWidgets('一行里只选中间几个格(FR-4)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()], totals: sampleTotals);
     final Finder name = find.text('午餐');
     final Finder category = find.text('餐饮');
     await markClipboard();
@@ -317,8 +144,8 @@ void main() {
   });
 
   testWidgets('两行整行复制(FR-5)', (t) async {
-    await _pumpPage(t,
-        rows: <Transaction>[_dache(), _lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t,
+        rows: <Transaction>[taxiTxn(), lunchTxn()], totals: sampleTotals);
     await markClipboard();
 
     await _dragWholeRow(t, find.text('12-13'), find.text('¥35.00'));
@@ -332,8 +159,8 @@ void main() {
   });
 
   testWidgets('两行各只选到一部分(FR-5)', (t) async {
-    await _pumpPage(t,
-        rows: <Transaction>[_dache(), _lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t,
+        rows: <Transaction>[taxiTxn(), lunchTxn()], totals: sampleTotals);
     await markClipboard();
 
     await dragSelectPoints(
@@ -350,7 +177,7 @@ void main() {
   });
 
   testWidgets('描述格里的账户小字(FR-6)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()], totals: sampleTotals);
     await markClipboard();
 
     await dragSelectPoints(
@@ -364,7 +191,7 @@ void main() {
   });
 
   testWidgets('图标、头像字、行尾按钮不算文字(FR-6)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()], totals: sampleTotals);
     final PageSelectionController c = pageControllerOf(t);
 
     // 图标、行尾按钮根本不进选区(界面上不会有高亮):Icon 部件自己建的富文本
@@ -409,8 +236,8 @@ void main() {
   });
 
   testWidgets('月份节头占一行:月份与右侧的小计是两个格,小计里的几段用空格连接(FR-5、FR-6)', (t) async {
-    await _pumpPage(t,
-        rows: <Transaction>[_dache(), _lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t,
+        rows: <Transaction>[taxiTxn(), lunchTxn()], totals: sampleTotals);
     await markClipboard();
 
     await dragSelectPoints(
@@ -424,10 +251,10 @@ void main() {
   });
 
   testWidgets('手机宽度的行也打了标记:整张卡复制成一行', (t) async {
-    await _pumpPage(t,
-        rows: <Transaction>[_lunch()],
+    await pumpTransactionsPage(t,
+        rows: <Transaction>[lunchTxn()],
         window: const Size(375, 900),
-        totals: _sampleTotals);
+        totals: sampleTotals);
     await markClipboard();
 
     await dragSelectPoints(
@@ -454,7 +281,7 @@ void main() {
   });
 
   testWidgets('交易行:右键落在选中的文字上(FR-7)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
@@ -469,10 +296,10 @@ void main() {
   });
 
   testWidgets('跨多行、每行只选一部分,右键点在中间一行(FR-7)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[
-      _dache(),
-      _lunch(),
-      _expense('t-cai', '买菜', 11, 19, 'a-food', 1860),
+    await pumpTransactionsPage(t, rows: <Transaction>[
+      taxiTxn(),
+      lunchTxn(),
+      sampleExpense('t-cai', '买菜', 11, 19, 'a-food', 1860),
     ]);
     final PageSelectionController c = pageControllerOf(t);
     await dragSelectPoints(
@@ -487,9 +314,9 @@ void main() {
 
   testWidgets('跨行选区,右键两行之间的留白:行菜单', (t) async {
     // 同一天的两笔:行与行之间没有日表头。
-    await _pumpPage(t, rows: <Transaction>[
-      _lunch(),
-      _expense('t-morning', '早餐', 12, 8, 'a-food', 1200),
+    await pumpTransactionsPage(t, rows: <Transaction>[
+      lunchTxn(),
+      sampleExpense('t-morning', '早餐', 12, 8, 'a-food', 1200),
     ]);
     final PageSelectionController c = pageControllerOf(t);
     final Finder morning = find.text('早餐');
@@ -506,7 +333,7 @@ void main() {
   });
 
   testWidgets('同一行没被选中的格上右键:行菜单(FR-8)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()], totals: sampleTotals);
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
@@ -519,7 +346,7 @@ void main() {
   });
 
   testWidgets('快速右键只出现选区菜单(FR-9)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
@@ -532,7 +359,7 @@ void main() {
   });
 
   testWidgets('按住右键半秒:只出现选区菜单,过程中没有别的菜单闪现(FR-9)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
@@ -555,7 +382,7 @@ void main() {
   });
 
   testWidgets('滚动之后右键落在选中的文字上:选区菜单', (t) async {
-    await _pumpPage(t, rows: _genRows(30));
+    await pumpTransactionsPage(t, rows: numberedTxns(30));
     final PageSelectionController c = pageControllerOf(t);
     final Finder fifth = find.text('第 5 笔');
     await _dragSelectDesc(t, fifth);
@@ -573,7 +400,7 @@ void main() {
 
   testWidgets('菜单项文字(FR-11)', (t) async {
     // 首屏五十笔,往下滚又取回两批:一共一百五十笔,停在还没取完的位置。
-    await _pumpPage(t, rows: _genRows(150), window: const Size(1440, 900));
+    await pumpTransactionsPage(t, rows: numberedTxns(150), window: const Size(1440, 900));
     await _loadPages(t, 3);
     final PageSelectionController c = pageControllerOf(t);
     final Finder row = find.text('第 136 笔');
@@ -591,7 +418,7 @@ void main() {
   });
 
   testWidgets('往下滚才加载的页面:全选选到 150 笔(FR-10)', (t) async {
-    await _pumpPage(t, rows: _genRows(150), window: const Size(1440, 900));
+    await pumpTransactionsPage(t, rows: numberedTxns(150), window: const Size(1440, 900));
     await _loadPages(t, 3);
     final PageSelectionController c = pageControllerOf(t);
     final Finder row = find.text('第 136 笔');
@@ -612,7 +439,7 @@ void main() {
   });
 
   testWidgets('全选之后又加载的行不在选区里(FR-10)', (t) async {
-    await _pumpPage(t, rows: _genRows(200), window: const Size(1440, 900));
+    await pumpTransactionsPage(t, rows: numberedTxns(200), window: const Size(1440, 900));
     await _loadPages(t, 3);
     final PageSelectionController c = pageControllerOf(t);
     final Finder row = find.text('第 136 笔');
@@ -642,7 +469,7 @@ void main() {
   });
 
   testWidgets('下拉里没打开的选项和搜索框的占位提示不在剪贴板里(FR-18)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()], totals: _sampleTotals);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()], totals: sampleTotals);
     final PageSelectionController c = pageControllerOf(t);
     final Finder name = find.text('午餐');
     await _dragSelectDesc(t, name);
@@ -670,7 +497,7 @@ void main() {
   });
 
   testWidgets('搜索框里选字:只有搜索框里有选区,页身上没有(FR-18)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
     final Finder search = find.byType(TextField).first;
 
@@ -688,7 +515,7 @@ void main() {
   });
 
   testWidgets('输入框里右键:输入框自己的菜单(FR-12)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
     final Finder search = find.byType(TextField).first;
     await t.enterText(search, '午餐');
@@ -702,7 +529,7 @@ void main() {
   });
 
   testWidgets('删除确认对话框开着时,在对话框的文字上拖选:选不中(FR-18)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
 
     await rightClickAt(t, t.getCenter(find.text('午餐')));
@@ -720,8 +547,8 @@ void main() {
   });
 
   testWidgets('删除一笔之后再复制:结果里没有被删的那一行', (t) async {
-    final List<Transaction> rows = <Transaction>[_dache(), _lunch()];
-    final _FakeTxnRepo repo = await _pumpPage(t, rows: rows);
+    final List<Transaction> rows = <Transaction>[taxiTxn(), lunchTxn()];
+    final FakeTxnRepo repo = await pumpTransactionsPage(t, rows: rows);
     when(() => repo.delete(any())).thenAnswer((invocation) async {
       final String id = invocation.positionalArguments.single as String;
       rows.removeWhere((Transaction row) => row.id == id);
@@ -753,7 +580,7 @@ void main() {
   });
 
   testWidgets('触摸屏上长按行里的描述:选中一个字(FR-16)', (t) async {
-    await _pumpPage(t, rows: <Transaction>[_lunch()]);
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
     final PageSelectionController c = pageControllerOf(t);
 
     await longPressAt(t, charPointAt(t, find.text('午餐'), 0));
@@ -761,4 +588,10 @@ void main() {
     expect(selectedTexts(c), '午');
     expect(find.text('复制'), findsOneWidget, reason: '长按之后有工具条');
   });
+  // 走查(spec FR-1「页身能拖选并复制」):共用助手的量法。
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await pumpTransactionsPage(t, rows: <Transaction>[lunchTxn()]);
+    await expectPageBodySelectable(t, '午餐');
+  });
+
 }
