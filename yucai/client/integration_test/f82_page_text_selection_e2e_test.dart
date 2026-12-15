@@ -4,7 +4,7 @@
 ///   ① 交易记录页(行上有行菜单的列表页):拖选行里的描述 → 在选中的字上
 ///      右键 → 只出选区菜单「复制 / 全选」→ 点「复制」→ 粘贴进筛选条的搜索框;
 ///   ② 分类管理页(带拖拽手柄、没有行菜单的页面):拖选分类名 → 右键 → 复制
-///      → 读系统剪贴板核对(这一页平时没有输入框);
+///      → 粘贴进编辑面板里的分类名称框核对;
 ///   ③ 交易详情页(详情页):拖选描述 → 右键 → 复制 → 读系统剪贴板核对;最后
 ///      回到交易记录页,把这一段贴进搜索框再核一次。
 ///
@@ -131,23 +131,32 @@ void main() {
   Finder searchField() => find
       .ancestor(of: find.text('搜索描述…'), matching: find.byType(TextField));
 
-  /// 在搜索框里按 Ctrl+V,交出粘贴之后的文字。
-  Future<String> pasteIntoSearch(WidgetTester t) async {
-    final search = searchField();
-    expect(search, findsOneWidget, reason: 'sanity:筛选条搜索框唯一可寻');
-    await t.tap(search);
-    await t.pump(const Duration(milliseconds: 500));
+  /// 按一次 Ctrl+[key],等界面稳定。
+  Future<void> pressCtrl(WidgetTester t, LogicalKeyboardKey key) async {
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await t.sendKeyDownEvent(LogicalKeyboardKey.keyV);
-    await t.sendKeyUpEvent(LogicalKeyboardKey.keyV);
+    await t.sendKeyDownEvent(key);
+    await t.sendKeyUpEvent(key);
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pump(const Duration(milliseconds: 500));
-    final controller = t
-        .widget<EditableText>(
-            find.descendant(of: search, matching: find.byType(EditableText)))
-        .controller;
-    return controller.text;
   }
+
+  /// 点进一个输入框 [field],先全选再按 Ctrl+V,交出粘贴之后框里的文字。
+  Future<String> pasteInto(WidgetTester t, Finder field) async {
+    expect(field, findsOneWidget, reason: 'sanity:目标输入框唯一可寻');
+    await t.tap(field);
+    await t.pump(const Duration(milliseconds: 500));
+    await pressCtrl(t, LogicalKeyboardKey.keyA);
+    await pressCtrl(t, LogicalKeyboardKey.keyV);
+    return t
+        .widget<EditableText>(
+            find.descendant(of: field, matching: find.byType(EditableText)))
+        .controller
+        .text;
+  }
+
+  /// 在搜索框里按 Ctrl+V,交出粘贴之后的文字。
+  Future<String> pasteIntoSearch(WidgetTester t) =>
+      pasteInto(t, searchField());
 
   /// 交易记录页里描述为 [rowText] 的那一行。只在页面里找:仪表盘的「近期
   /// 交易」面板里也有同样的描述文字,不限定范围会认错页面。
@@ -177,14 +186,20 @@ void main() {
   }
 
   /// 右键之后页面上只有一个菜单:选区菜单的两项,没有行菜单。点在选中的
-  /// 文字上,弹的是「复制 / 全选」;行菜单的几项一项都不在。按文字找——交易记录
-  /// 页的行菜单不是 Material 的菜单项,按类型数不出来。详情页自己就有叫「编辑」
-  /// 「复制交易」的按钮,那一页按菜单项找([pageHasActionLabels])。
+  /// 文字上,弹的是「复制 / 全选」;行菜单的几项一项都不在。按标签找,读起来
+  /// 更明白(行菜单与选区菜单是同一种菜单项)。详情页自己就有叫「编辑」「复制
+  /// 交易」的按钮,那一页只在菜单项里找([pageHasActionLabels])。
   void expectOnlySelectionMenu({bool pageHasActionLabels = false}) {
     expect(find.byType(PopupMenuItem<String>), findsNWidgets(2),
         reason: '页面上只有一个菜单,两项');
     expect(find.widgetWithText(PopupMenuItem<String>, '复制'), findsOneWidget,
         reason: '选区菜单里有「复制」');
+    expect(
+        find.descendant(
+            of: find.byType(PopupMenuItem<String>),
+            matching: find.textContaining(RegExp(r'^全选(已加载的 \d+ [笔条])?$'))),
+        findsOneWidget,
+        reason: '选区菜单的另一项是「全选」(列表页上是「全选已加载的 N 笔」)');
     for (final label in ['编辑', '复制交易', '复制备注', '删除']) {
       final Finder menuItem = find.widgetWithText(PopupMenuItem<String>, label);
       expect(pageHasActionLabels ? menuItem : find.text(label), findsNothing,
@@ -235,7 +250,7 @@ void main() {
     expect(await pasteIntoSearch(t), _lunch, reason: 'Ctrl+V 粘贴的是刚复制的那段');
   });
 
-  testWidgets('② 分类管理页:拖选分类名 → 右键 → 复制 → 读系统剪贴板核对',
+  testWidgets('② 分类管理页:拖选分类名 → 右键 → 复制 → 粘贴进分类名称框核对',
       (t) async {
     await Clipboard.setData(const ClipboardData(text: _marker));
     await pumpAppInTallWindow(t);
@@ -250,6 +265,12 @@ void main() {
     await dragSelectWhole(t, r);
     await rightClickCopyAndExpect(t, r.center, _lunchCategory, 'category');
     expect(searchField(), findsNothing, reason: 'sanity:这一页没有筛选条的搜索框');
+
+    // 粘贴:桌面端常驻的编辑面板里有分类名称框(这一页上唯一的输入框)。
+    final nameField =
+        find.descendant(of: page, matching: find.byType(TextField));
+    expect(await pasteInto(t, nameField), _lunchCategory,
+        reason: 'Ctrl+V 粘贴的是刚复制的那一段');
   });
 
   testWidgets('③ 交易详情页:拖选描述 → 右键 → 复制 → 回交易记录页粘贴核对',
