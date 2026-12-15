@@ -40,7 +40,7 @@ spec 没有明写、但用户会先撞到的输入和情形,每条在归属任�
 
 ## Task 1 — 拼装函数
 
-- [ ] 提交:`feat(selection): F82(1/13) 拼装函数 — 选中的各段文字按行、按格拼成剪贴板里的文字`
+- [x] 提交:`feat(selection): F82(1/13) 拼装函数 — 选中的各段文字按行、按格拼成剪贴板里的文字`
 
 **Files**:Create `lib/core/selection/copy_text_assembler.dart`;Create `lib/core/selection/selection_tracker_scope.dart`(本任务只放 `SelectionPiece`、`SelectedText`、`selectedTextOf`);Create `lib/core/selection/copy_markers.dart`(本任务只放 `CopyMarkerKind`、`CopyMarker`)。Test:`test/core/selection/copy_text_assembler_test.dart`(Create)。
 
@@ -173,7 +173,7 @@ test('一万行、八万段:十秒内拼完,结果是一万行(防逐个比较�
 
 ## Task 2 — 页面级组件的骨架、选区登记处、可建完的列表
 
-- [ ] 提交:`feat(selection): F82(2/13) 页面级组件骨架、选区登记处、可建完的列表`
+- [x] 提交:`feat(selection): F82(2/13) 页面级组件骨架、选区登记处、可建完的列表`
 
 **Files**:Modify `lib/core/selection/selection_tracker_scope.dart`(加 `SelectionRegistry`、`SelectionTracker`、`SelectionTrackerScope`);Create `lib/core/selection/tracked_list_view.dart`;Create `lib/core/selection/page_text_selection.dart`(本任务只有骨架:范围、控制器、部件从外到里的层次;复制、全选、右键在后面三个任务里加);Modify `lib/core/widgets/current_route_selection_area.dart`。Test:`test/core/selection/selection_tracker_scope_test.dart`、`test/core/selection/tracked_list_view_test.dart`、`test/core/selection/current_route_selection_area_test.dart`(都是 Create)。
 
@@ -262,7 +262,7 @@ testWidgets('页面级组件的骨架:范围把控制器交给下面,选区组�
 
 ## Task 3 — 复制标记与复制
 
-- [ ] 提交:`feat(selection): F82(3/13) 复制标记与复制 — Ctrl+C 走应用自己的拼装`
+- [x] 提交:`feat(selection): F82(3/13) 复制标记与复制 — Ctrl+C 走应用自己的拼装`
 
 **Files**:Modify `lib/core/selection/copy_markers.dart`(加 `CopyRow`、`CopyCell`);Modify `lib/core/selection/page_text_selection.dart`(复制动作)。Test:Create `test/core/selection/selection_test_support.dart`(共用助手)、`test/core/selection/page_text_selection_copy_test.dart`。
 
@@ -332,7 +332,7 @@ testWidgets('标记随列表项销毁而撤销;外面没有页面级组件时标
 
 ## Task 4 — 全选
 
-- [ ] 提交:`feat(selection): F82(4/13) 全选 — 管到页面上全部已加载的文字,菜单里写明范围`
+- [x] 提交:`feat(selection): F82(4/13) 全选 — 管到页面上全部已加载的文字,菜单里写明范围`
 
 **Files**:Modify `lib/core/selection/page_text_selection.dart`。Test:Create `test/core/selection/page_text_selection_select_all_test.dart`。
 
@@ -373,7 +373,7 @@ testWidgets('焦点在输入框里按 Ctrl+A,只选输入框里的字')
 
 ## Task 5 — 右键由页面统一裁决;右键菜单宿主接口
 
-- [ ] 提交:`feat(design_kit): F82(5/13) 右键由页面统一裁决 — 右键菜单宿主接口;输入框里的右键不参与`
+- [x] 提交:`feat(design_kit): F82(5/13) 右键由页面统一裁决 — 右键菜单宿主接口;输入框里的右键不参与`
 
 **Files**:Modify `packages/design_kit/lib/src/context_menu_region.dart`;Modify `lib/core/selection/page_text_selection.dart`。Test:Modify `test/core/widgets/context_menu_region_test.dart`;Create `test/core/selection/page_text_selection_right_click_test.dart`。
 
@@ -446,7 +446,7 @@ testWidgets('showContextMenuAt 在给定的位置弹出菜单,点项回调生效
 
 ## Task 6 — 触摸工具条与不改手势
 
-- [ ] 提交:`feat(selection): F82(6/13) 触摸工具条与不改手势 — 长按、双击、三击照旧`
+- [x] 提交:`feat(selection): F82(6/13) 触摸工具条与不改手势 — 长按、双击、三击照旧`
 
 **Files**:Modify `lib/core/selection/page_text_selection.dart`(把 `contextMenuBuilder` 交给过渡门)。Test:Create `test/core/selection/page_text_selection_gestures_test.dart`。
 
@@ -475,7 +475,7 @@ testWidgets('鼠标单击不选字,按下时会先清掉旧选区(框架行为�
 
 ## Task 7 — 交易记录页接线;F81 的行内选区菜单判断退役
 
-- [ ] 提交:`feat(transaction): F82(7/13) 交易记录页接线 — 行标记、装饰件排除、F81 的行内选区菜单判断退役`
+- [x] 提交:`feat(transaction): F82(7/13) 交易记录页接线 — 行标记、装饰件排除、F81 的行内选区菜单判断退役`
 
 **Files**:Modify `lib/transaction/presentation/pages/transactions_page.dart`(L36 的 import、L427-464、`_MonthRow`、`_DayRow`、`_DayHeader`、`_TxTableRow`、`_MobileTxnCard`、`_TxMain`、`_TxIconBox`、`_AccountTag`、`_RowOpMenu`);Modify `lib/transaction/presentation/widgets/filter_bar.dart`(L193、L595);Delete `lib/transaction/presentation/widgets/txn_selection_menu.dart`。Test:Create `test/transaction/presentation/pages/transactions_page_text_selection_test.dart`;Modify `test/transaction/presentation/pages/transactions_page_row_menu_test.dart`、`test/transaction/presentation/pages/transactions_page_test.dart`、`test/transaction/presentation/pages/transactions_page_grouping_test.dart`(三处 `find.byType(ListView)`)、`test/app/widgets/app_shell_test.dart`。
 
@@ -529,7 +529,7 @@ testWidgets('拖选了一段文字之后按 Ctrl+K:命令面板照常打开(FR-1
 
 ## Task 8 — 账户页与首页
 
-- [ ] 提交:`feat(account): F82(8/13) 账户页与首页接线`
+- [x] 提交:`feat(account): F82(8/13) 账户页与首页接线`
 
 **Files**:Modify `lib/account/presentation/pages/accounts_page.dart`(L746、L1385、L1700、`_AccountCard`);Modify `lib/core/widgets/search_field.dart`(L94 的输入框);Modify `lib/auth/presentation/pages/home_page.dart`(L244、L954、L1031、`_SummaryCard`、`_QuickTile`、`_TxnMiniRow`、`_DebtMiniRow`)。Test:Create `test/account/presentation/pages/accounts_page_text_selection_test.dart`;Modify `test/auth/presentation/pages/home_page_test.dart`。
 
@@ -559,7 +559,7 @@ testWidgets('资产分解四卡(嵌在页面里的网格)里的文字鼠标能�
 
 ## Task 9 — 一次性构建的卡片页;图表内部的文字排除
 
-- [ ] 提交:`feat(client): F82(9/13) 一次性构建的卡片页接线 — 负债、债权、预算、目标、持仓、证券、设置、自动备份;图表内部的文字排除`
+- [x] 提交:`feat(client): F82(9/13) 一次性构建的卡片页接线 — 负债、债权、预算、目标、持仓、证券、设置、自动备份;图表内部的文字排除`
 
 **Files**:Modify `lib/debt/presentation/pages/debts_page.dart`、`lib/debt/presentation/pages/receivables_page.dart`、`lib/budget/presentation/pages/budget_list_page.dart`、`lib/goal/presentation/pages/goal_list_page.dart`、`lib/holding/presentation/pages/holdings_page.dart`、`lib/holding/presentation/pages/security_page.dart`、`lib/settings/presentation/settings_page.dart`、`lib/backup/presentation/pages/backup_settings_page.dart`、`lib/core/widgets/debt_list_widgets.dart`、`lib/holding/presentation/widgets/holding_pie_chart.dart`、`lib/holding/presentation/widgets/perf_curve_chart.dart`、`lib/core/widgets/conic_progress_ring.dart`。Test:Modify 各页现有的测试文件(`debts_page_test.dart`、`receivables_page_test.dart`、`budget_list_page_test.dart`、`goal_list_page_test.dart`、`holdings_page_test.dart`、`security_page_test.dart`、`settings_page_test.dart`、`backup_settings_page_test.dart`)。
 
@@ -605,7 +605,7 @@ testWidgets('全选不选到下拉里没打开的选项(FR-18)')
 
 ## Task 10 — 按需构建的列表页(十一个单列表页)
 
-- [ ] 提交:`feat(client): F82(10/13) 按需构建的列表页接线 — 记账模板、订阅中心、备份、标签、收件箱、冲突面板、持仓表现、目标关联、持仓详情、预算详情、目标详情`
+- [x] 提交:`feat(client): F82(10/13) 按需构建的列表页接线 — 记账模板、订阅中心、备份、标签、收件箱、冲突面板、持仓表现、目标关联、持仓详情、预算详情、目标详情`
 
 **Files**:Modify `lib/template/presentation/pages/template_page.dart`、`lib/template/presentation/widgets/template_card.dart`、`lib/template/presentation/pages/subscription_center_page.dart`、`lib/backup/presentation/pages/backup_page.dart`、`lib/backup/presentation/widgets/backup_card.dart`、`lib/tag/presentation/pages/tag_page.dart`、`lib/tag/presentation/widgets/tag_card.dart`、`lib/inbox/presentation/pages/inbox_page.dart`、`lib/binding/presentation/pages/conflict_panel_page.dart`、`lib/holding/presentation/pages/performance_page.dart`、`lib/holding/presentation/pages/goal_link_page.dart`、`lib/holding/presentation/pages/holding_detail_page.dart`、`lib/budget/presentation/pages/budget_detail_page.dart`、`lib/goal/presentation/pages/goal_detail_page.dart`。Test:Modify 各页现有的测试文件(订阅中心没有测试文件,新建 `test/template/presentation/pages/subscription_center_page_test.dart`,夹具照 `template_page_test.dart`)。
 
@@ -642,7 +642,7 @@ testWidgets('全选之后向下滚动:后面的行也是选中的')
 
 ## Task 11 — 分类管理、账户详情、交易详情、债务详情、债权详情
 
-- [ ] 提交:`feat(client): F82(11/13) 分类管理、账户详情、交易详情、债务详情、债权详情接线`
+- [x] 提交:`feat(client): F82(11/13) 分类管理、账户详情、交易详情、债务详情、债权详情接线`
 
 **Files**:Modify `lib/transaction/presentation/pages/category_management_page.dart`、`lib/account/presentation/pages/account_detail_page.dart`、`lib/transaction/presentation/pages/transaction_detail_page.dart`、`lib/debt/presentation/pages/debt_detail_page.dart`、`lib/debt/presentation/pages/receivable_detail_page.dart`、`lib/core/widgets/debt_detail_widgets.dart`。Test:Modify `test/transaction/presentation/pages/category_management_page_test.dart`、`test/account/presentation/pages/account_detail_page_test.dart`、`test/transaction/presentation/pages/transaction_detail_page_test.dart`、`test/debt/presentation/pages/debt_detail_page_test.dart`、`test/debt/presentation/pages/receivable_detail_page_test.dart`;Modify `integration_test/ui_bill_cycle_panel_test.dart`(一处 `find.byType(ListView)`)。
 
@@ -677,7 +677,7 @@ testWidgets('合同链接:点了打开附件(FR-12)')
 
 ## Task 12 — 报表与财务报告换组件;拖选性能、走查清单、深浅色
 
-- [ ] 提交:`feat(report): F82(12/13) 报表与财务报告换组件;拖选性能、走查清单、深浅色`
+- [x] 提交:`feat(report): F82(12/13) 报表与财务报告换组件;拖选性能、走查清单、深浅色`
 
 **Files**:Modify `lib/report/presentation/pages/report_page.dart`(L154、L159)、`lib/report/presentation/pages/financial_report_page.dart`(L351、L376)。Test:Modify `test/report/presentation/pages/report_page_test.dart`、`test/report/presentation/pages/financial_report_page_test.dart`、`test/app/widgets/app_shell_test.dart`、`test/transaction/presentation/pages/transaction_form_page_test.dart`;Create `test/core/selection/selection_update_perf_test.dart`、`test/core/selection/page_wiring_sweep_test.dart`、`test/core/selection/selection_theme_visibility_test.dart`。
 
@@ -718,7 +718,7 @@ testWidgets('深色主题:同上(FR-17)')
 
 ## Task 13 — 质量门与验收核对
 
-- [ ] 提交:`test(e2e): F82(13/13) 质量门与验收核对`(只在端到端需要改动时才有提交)
+- [x] 提交:`test(e2e): F82(13/13) 质量门与验收核对`(只在端到端需要改动时才有提交)
 
 **Files**:Modify `integration_test/text_selection_drag_e2e_test.dart`、`integration_test/ui_txn_row_menu_test.dart`(因本票改动而失真的步骤);Create `integration_test/f82_page_text_selection_e2e_test.dart`。不动生产代码;发现问题回到对应的任务修。
 
