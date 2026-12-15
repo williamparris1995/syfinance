@@ -114,6 +114,17 @@ Account _loanAccount() => _account(
       loanNextPaymentDate: DateTime(2026, 7, 1),
     );
 
+// F82:近期交易的两笔跟着当前月走(本月的交易数才是确定的 2);
+// 全选用例里的期望值也从这里取日期,写死月份的话跨过一个月就红。
+DateTime _recentTxnDate(int day) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, day);
+}
+
+// 与页面同一个写法:交易日期 月-日,各补足两位。
+String _md(DateTime d) =>
+    '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
 Transaction _txn(String id, DateTime date, {int amount = 5000}) {
   return Transaction(
     id: id,
@@ -182,11 +193,10 @@ void main() {
     // Issue ② 后 4th 卡「交易数」按当前 scope(默认 month)过滤 —— 夹具
     // 用当月日期保证 count=2 确定性(固定旧日期会随时间腐烂,正是本测试
     // 此前 drift 的原因)。
-    final now = DateTime.now();
     when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
         ListTransactionsResult(transactions: [
-              _txn('t1', DateTime(now.year, now.month, 19)),
-              _txn('t2', DateTime(now.year, now.month, 18)),
+              _txn('t1', _recentTxnDate(19)),
+              _txn('t2', _recentTxnDate(18)),
             ], nextPageToken: '')));
     // 反馈⑦:记一笔 push 出来的 TransactionFormPage 打开时拉描述建议;
     // 空表 stub(表单照常,无建议下拉)。
@@ -2934,8 +2944,8 @@ void main() {
       '本月收入\t本月支出',
       '¥1,234.56\t¥789.00',
       '近期交易\t本页 2 笔\t查看本账户本月交易',
-      '交易 t1 #a2 · 现金 12-19\t¥50.00',
-      '交易 t2 #a2 · 现金 12-18\t¥50.00',
+      '交易 t1 #a2 · 现金 ${_md(_recentTxnDate(19))}\t¥50.00',
+      '交易 t2 #a2 · 现金 ${_md(_recentTxnDate(18))}\t¥50.00',
       '收支统计\t日\t月\t年',
       '收入类\t¥1,234.56 · 61%',
       '账户信息',
