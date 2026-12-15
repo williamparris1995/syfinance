@@ -1289,33 +1289,37 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
 
   Widget _cardAmtCell(String k, String v,
       {bool total = false, String? sub}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(k, style: TextStyle(fontSize: 11, color: context.yucai.muted)),
-        const SizedBox(height: 2),
-        Text(v,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: 13,
-                fontWeight: total ? FontWeight.w600 : FontWeight.w400,
-                color: context.yucai.fg,
-                fontFeatures: AppTypography.tabularFigures)),
-        // v15b:银行净额口径副行 —— 利息格主=实息(毛−优),副「优惠 ¥x」;
-        // 合计格主=实付(每期还款),副「毛额 ¥y」(本金+毛息)。
-        if (sub != null) ...[
-          const SizedBox(height: 1),
-          Text(sub,
+    // F82:格里的标签与数值(有优惠时还有副行)是上下叠着的小字,打格标记:
+    // 复制出来「应还本金 ¥4,030.00」是一格,与桌面期表的一格对齐(FR-6)。
+    return CopyCell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(k, style: TextStyle(fontSize: 11, color: context.yucai.muted)),
+          const SizedBox(height: 2),
+          Text(v,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 10.5,
-                  color: context.yucai.accentDeep,
+                  fontSize: 13,
+                  fontWeight: total ? FontWeight.w600 : FontWeight.w400,
+                  color: context.yucai.fg,
                   fontFeatures: AppTypography.tabularFigures)),
+          // v15b:银行净额口径副行 —— 利息格主=实息(毛−优),副「优惠 ¥x」;
+          // 合计格主=实付(每期还款),副「毛额 ¥y」(本金+毛息)。
+          if (sub != null) ...[
+            const SizedBox(height: 1),
+            Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 10.5,
+                    color: context.yucai.accentDeep,
+                    fontFeatures: AppTypography.tabularFigures)),
+          ],
         ],
-      ],
+      ),
     );
   }
 
