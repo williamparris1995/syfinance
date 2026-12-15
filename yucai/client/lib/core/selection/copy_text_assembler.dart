@@ -3,7 +3,8 @@
 /// 框架复制时把各段选中的文字直接首尾拼接,相邻两个金额会连成一串数字。
 /// 这里把每段选中的文字按它在窗口里的位置和行、格的标记拼成剪贴板里的
 /// 文字:同一行里格与格之间是制表符,行与行之间是换行,一个格里叠着几行
-/// 小字时它们之间是空格。
+/// 小字时它们之间是空格;并排着读成一格的几段(接排标记,如货币符与金额)
+/// 按屏幕上的样子首尾相接,中间没有分隔。
 library;
 
 import 'dart:math' as math;
@@ -62,8 +63,10 @@ String assembleCopyText(List<SelectionPiece> pieces, List<CopyMarker> markers) =
 /// 第 1 步(清理)之后的一段:没有矩形、或者清理之后没有文字的,丢弃。
 _Seg? _segment(String text, List<Rect> rects, int depth, [SelectionPiece? piece]) {
   if (rects.isEmpty) return null;
-  final String cleaned = _clean(text);
-  return cleaned.isEmpty ? null : _Seg(cleaned, rects, depth, piece);
+  final String raw = _strip(text);
+  final String cleaned = raw.trim();
+  if (cleaned.isEmpty) return null;
+  return _Seg(cleaned, rects, depth, piece: piece, raw: raw);
 }
 
 /// 从登记表里的段读出选中的内容,做完第 1 步。
@@ -85,10 +88,10 @@ String _assemble(List<_Seg> segs, List<CopyMarker> markers) {
   _dropAggregates(segs);
   if (segs.isEmpty) return '';
 
-  // 2. 归属:行标记、格标记各扫一遍,取范围包含第一个矩形的中心、面积最小
-  //    的那个。
+  // 2. 归属:行标记、格与接排标记各扫一遍,取范围包含第一个矩形的中心、面积
+  //    最小的那个。
   final List<_Box> rowBoxes = _boxes(markers, CopyMarkerKind.row);
-  final List<_Box> cellBoxes = _boxes(markers, CopyMarkerKind.cell);
+  final List<_Box> cellBoxes = _cellBoxes(markers);
   final List<_Seg> byY = List<_Seg>.of(segs)..sort(_byCentreY);
   _assign(byY, rowBoxes, (_Seg seg, _Box box) => seg.row = box);
   _assign(byY, cellBoxes, (_Seg seg, _Box box) => seg.cell = box);
@@ -108,7 +111,9 @@ String _assemble(List<_Seg> segs, List<CopyMarker> markers) {
   rowSegs.forEach((CopyMarker marker, List<_Seg> inRow) {
     lines.add(_markedLine(marker.rect(), inRow));
   });
-  for (final List<_Seg> line in _visualLines(loose, (_Seg s) => s.rects.first)) {
+  // 没有行标记的文字:同一个接排标记里的几段先并成一段,再按视觉行分。
+  for (final List<_Seg> line
+      in _visualLines(_mergeRuns(loose), (_Seg s) => s.rects.first)) {
     line.sort(_byLeft);
     lines.add(_Line(
       line.map((_Seg s) => s.text).join('\t'),
@@ -130,13 +135,13 @@ String _assemble(List<_Seg> segs, List<CopyMarker> markers) {
 
 final RegExp _inlineBreaks = RegExp(r'[\r\n\t]+');
 
-String _clean(String text) {
+String _strip(String text) {
   final StringBuffer buffer = StringBuffer();
   for (final int code in text.runes) {
     if ((code >= 0xE000 && code <= 0xF8FF) || code == 0xFFFC) continue;
     buffer.writeCharCode(code);
   }
-  return buffer.toString().replaceAll(_inlineBreaks, ' ').trim();
+  return buffer.toString().replaceAll(_inlineBreaks, ' ');
 }
 
 /// 剔除合并件:一段的某个矩形与层数更深的段的矩形有重叠(相等也算),它就是
@@ -200,6 +205,16 @@ List<_Box> _boxes(List<CopyMarker> markers, CopyMarkerKind kind) {
   return boxes;
 }
 
+/// 格标记与接排标记都当格用:接排标记里的几段算一格。
+List<_Box> _cellBoxes(List<CopyMarker> markers) {
+  final List<_Box> boxes = <_Box>[
+    for (final CopyMarker marker in markers)
+      if (marker.kind != CopyMarkerKind.row) _Box(marker, marker.rect()),
+  ];
+  boxes.sort((_Box a, _Box b) => a.rect.top.compareTo(b.rect.top));
+  return boxes;
+}
+
 /// 按纵坐标扫过去:[segs] 已按第一个矩形的中心从上到下排好,[boxes] 已按
 /// 上沿排好。盖着当前位置的标记留在活动集里(只有几层),取范围包含中心、
 /// 面积最小的那个。
@@ -228,14 +243,18 @@ void _assign(List<_Seg> segs, List<_Box> boxes, void Function(_Seg seg, _Box box
 _Line _markedLine(Rect rowRect, List<_Seg> segs) {
   final Map<CopyMarker, List<_Seg>> byCell = <CopyMarker, List<_Seg>>{};
   final List<List<_Seg>> cells = <List<_Seg>>[];
+  // 各格是不是接排标记:是的话格里的各段原样相接,不用空格。
+  final List<bool> runs = <bool>[];
   for (final _Seg seg in segs) {
     final _Box? cell = seg.cell;
     if (cell == null) {
       cells.add(<_Seg>[seg]);
+      runs.add(false);
     } else {
       byCell.putIfAbsent(cell.marker, () {
         final List<_Seg> created = <_Seg>[];
         cells.add(created);
+        runs.add(cell.marker.kind == CopyMarkerKind.run);
         return created;
       }).add(seg);
     }
@@ -263,16 +282,86 @@ _Line _markedLine(Rect rowRect, List<_Seg> segs) {
       ..addAll(card);
   }
   return _Line(
-    order.map((int i) => _cellText(cells[i])).join('\t'),
+    order.map((int i) => _cellText(cells[i], run: runs[i])).join('\t'),
     rowRect.top,
     rowRect.left,
   );
 }
 
-String _cellText(List<_Seg> cell) {
-  final List<_Seg> sorted = List<_Seg>.of(cell)
-    ..sort((_Seg a, _Seg b) => _above(a, b) ? -1 : (_above(b, a) ? 1 : 0));
+String _cellText(List<_Seg> cell, {bool run = false}) {
+  if (run) {
+    return _runOrder(cell).map((_Seg s) => s.raw).join();
+  }
+  final List<_Seg> sorted = List<_Seg>.of(cell)..sort(_byReadingOrder);
   return sorted.map((_Seg s) => s.text).join(' ');
+}
+
+/// 接排标记里各段先后的读法:先按视觉行分行(行里各段上下有重叠),行与行按
+/// 上下,同一行里从左到右。不按上沿排:并排的货币符比数字矮、底边对齐,上沿在
+/// 数字的上沿之下。
+List<_Seg> _runOrder(List<_Seg> run) {
+  final List<_Seg> out = <_Seg>[];
+  for (final List<_Seg> line in _visualLines(run, (_Seg s) => s.rects.first)) {
+    line.sort(_byLeft);
+    out.addAll(line);
+  }
+  return out;
+}
+
+/// [segs] 里在同一个接排标记里的各段并成一段(先出现的那个位置上),别的段原样
+/// 留着。
+List<_Seg> _mergeRuns(List<_Seg> segs) {
+  // 每一项是一段,或者一个接排标记里的几段(按先后排好之前)。
+  final List<Object> items = <Object>[];
+  final Map<CopyMarker, List<_Seg>> byRun = <CopyMarker, List<_Seg>>{};
+  for (final _Seg seg in segs) {
+    final _Box? box = seg.cell;
+    if (box == null || box.marker.kind != CopyMarkerKind.run) {
+      items.add(seg);
+      continue;
+    }
+    final List<_Seg>? group = byRun[box.marker];
+    if (group == null) {
+      final List<_Seg> created = <_Seg>[seg];
+      byRun[box.marker] = created;
+      items.add(created);
+    } else {
+      group.add(seg);
+    }
+  }
+  return <_Seg>[
+    for (final Object item in items)
+      if (item is List<_Seg>) _joinedRun(item) else item as _Seg,
+  ];
+}
+
+/// 接排标记里的几段并成的一段:各段按先后排好、文字原样相接。矩形:左右取
+/// 各段的并集;上下取各段共有的那一段(货币符矮、底边对齐时就是货币符的那一
+/// 段)——按视觉行分组时它仍落在原先最矮的那一段所在的那一行,不会因为变高了
+/// 把下面的说明文字并进来。各段上下不重叠(折成了几行)时上下也取并集。
+_Seg _joinedRun(List<_Seg> run) {
+  final List<_Seg> sorted = _runOrder(run);
+  double top = -double.infinity;
+  double bottom = double.infinity;
+  double left = double.infinity;
+  double right = -double.infinity;
+  double highest = double.infinity;
+  double lowest = -double.infinity;
+  for (final _Seg seg in sorted) {
+    for (final Rect rect in seg.rects) {
+      top = math.max(top, rect.top);
+      bottom = math.min(bottom, rect.bottom);
+      left = math.min(left, rect.left);
+      right = math.max(right, rect.right);
+      highest = math.min(highest, rect.top);
+      lowest = math.max(lowest, rect.bottom);
+    }
+  }
+  final Rect box = bottom < top
+      ? Rect.fromLTRB(left, highest, right, lowest)
+      : Rect.fromLTRB(left, top, right, bottom);
+  final String raw = sorted.map((_Seg s) => s.raw).join();
+  return _Seg(raw.trim(), <Rect>[box], sorted.first.depth, raw: raw);
 }
 
 /// 按视觉行分:按中心的纵坐标从上到下;一段与当前行里每一段的纵向重叠都
@@ -310,6 +399,15 @@ bool _allOverlapVertically(List<_Seg> segs) {
   return true;
 }
 
+/// 阅读先后:先按上沿、再按左沿;两样都相同算相等(不借 [_above]:它在位置
+/// 完全相同的两段上两个方向都答「是」,比较器就自相矛盾)。
+int _byReadingOrder(_Seg a, _Seg b) {
+  final Rect p = a.rects.first;
+  final Rect q = b.rects.first;
+  final int byTop = p.top.compareTo(q.top);
+  return byTop != 0 ? byTop : p.left.compareTo(q.left);
+}
+
 /// [a] 在 [b] 的上面,或者同高但在它左边。
 bool _above(_Seg a, _Seg b) {
   final Rect p = a.rects.first;
@@ -322,11 +420,13 @@ int _byCentreY(_Seg a, _Seg b) => a.rects.first.center.dy.compareTo(b.rects.firs
 int _byLeft(_Seg a, _Seg b) => a.rects.first.left.compareTo(b.rects.first.left);
 
 /// 一段选中的文字:清理后的文字、每一行选中文字的矩形(窗口坐标)、层数,
-/// 以及它在登记表里的那一段(拼装函数的纯函数入口没有)。
+/// 以及它在登记表里的那一段(拼装函数的纯函数入口没有)。[raw] 是清理之后没裁
+/// 两端的文字:接排的几段相接时用它,字与字之间的空格留着。
 class _Seg {
-  _Seg(this.text, this.rects, this.depth, [this.piece]);
+  _Seg(this.text, this.rects, this.depth, {this.piece, required this.raw});
 
   final String text;
+  final String raw;
   final List<Rect> rects;
   final int depth;
   final SelectionPiece? piece;

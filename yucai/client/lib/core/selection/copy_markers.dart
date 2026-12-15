@@ -9,8 +9,9 @@ import 'package:flutter/widgets.dart';
 
 import 'page_text_selection.dart';
 
-/// 标记的种类:列表里的一项(一行,或者一张卡片),或者一项里的一个格。
-enum CopyMarkerKind { row, cell }
+/// 标记的种类:列表里的一项(一行,或者一张卡片),一项里的一个格,或者并排
+/// 着读成一格的几段文字。
+enum CopyMarkerKind { row, cell, run }
 
 /// 控制器记下的一条标记:种类,和到用到时才计算的范围(窗口坐标)。
 class CopyMarker {
@@ -54,7 +55,26 @@ class _CopyCellState extends _CopyMarkerState<CopyCell> {
   Widget get child => widget.child;
 }
 
-/// 两种标记共用的状态:构建时向控制器登记一个标记,销毁时撤销;控制器换了
+/// 并排着读成一格的几段文字:货币符与金额、括号与百分比、斜杠两边的两个数。
+/// 复制出来各段按屏幕上的样子首尾相接、中间没有分隔,算一格。上下叠着几行
+/// 文字的格用 [CopyCell]。
+class CopyRun extends StatefulWidget {
+  const CopyRun({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<CopyRun> createState() => _CopyRunState();
+}
+
+class _CopyRunState extends _CopyMarkerState<CopyRun> {
+  _CopyRunState() : super(CopyMarkerKind.run);
+
+  @override
+  Widget get child => widget.child;
+}
+
+/// 三种标记共用的状态:构建时向控制器登记一个标记,销毁时撤销;控制器换了
 /// 就从旧的那边撤掉、登记到新的;外面没有页面级组件时不登记。
 abstract class _CopyMarkerState<T extends StatefulWidget> extends State<T> {
   _CopyMarkerState(this.kind);

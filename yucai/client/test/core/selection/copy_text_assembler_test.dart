@@ -15,6 +15,7 @@ SelectedText seg(String text, List<Rect> rects, {int depth = 0}) =>
 CopyMarker rowM(Rect r) => CopyMarker(kind: CopyMarkerKind.row, rect: () => r);
 
 CopyMarker cellM(Rect r) => CopyMarker(kind: CopyMarkerKind.cell, rect: () => r);
+CopyMarker runM(Rect r) => CopyMarker(kind: CopyMarkerKind.run, rect: () => r);
 
 /// spec 示例数据的一行(逻辑像素)。行高 36;日期 x 0;描述格 x 56 宽 140,
 /// 上面一行在 dy + 4、小字在 dy + 20;分类 x 204;账户 x 362;金额 x 520;
@@ -146,6 +147,45 @@ void main() {
             seg('餐饮', <Rect>[rr(120, 32, 28, 16)]),
           ], const <CopyMarker>[]),
           '金额\t¥35.00\n分类\t餐饮');
+    });
+
+    test('货币符与金额接成一格:各段原样相接,中间没有分隔(FR-6)', () {
+      // 「¥」与「380.00」是两段文字(底边对齐),读了接排标记;右边同行、底边也
+      // 对齐的还有一段不在标记里。
+      expect(
+          assembleSelectedText(<SelectedText>[
+            seg('¥', <Rect>[rr(0, 22, 14, 20)]),
+            seg('380.00', <Rect>[rr(18, 0, 150, 42)]),
+            seg('支出', <Rect>[rr(190, 26, 32, 16)]),
+          ], <CopyMarker>[runM(rr(0, 0, 168, 42))]),
+          '¥380.00\t支出');
+    });
+
+    test('接排的几段里字与字之间的空格留着:读出来就是屏幕上的一句话(FR-6)', () {
+      expect(
+          assembleSelectedText(<SelectedText>[
+            seg('总市值 ', <Rect>[rr(0, 0, 56, 16)]),
+            seg('¥12.00', <Rect>[rr(56, 0, 48, 16)]),
+            seg(' (', <Rect>[rr(104, 0, 12, 16)]),
+            seg('+1.00%', <Rect>[rr(116, 0, 48, 16)]),
+            seg(')', <Rect>[rr(164, 0, 6, 16)]),
+          ], <CopyMarker>[runM(rr(0, 0, 170, 16))]),
+          '总市值 ¥12.00 (+1.00%)');
+    });
+
+    test('行里的接排标记算一格,与别的格之间是制表符;只选到一段时也是一格(FR-4、FR-6)', () {
+      expect(
+          assembleSelectedText(<SelectedText>[
+            seg('¥', <Rect>[rr(520, 66, 14, 16)]),
+            seg('35.00', <Rect>[rr(534, 66, 42, 16)]),
+            seg('餐饮', <Rect>[rr(204, 66, 28, 16)]),
+          ], <CopyMarker>[...rowMarkers(56), runM(rr(518, 56, 60, 36))]),
+          '餐饮\t¥35.00');
+      expect(
+          assembleSelectedText(<SelectedText>[
+            seg('35.00', <Rect>[rr(534, 66, 42, 16)]),
+          ], <CopyMarker>[...rowMarkers(56), runM(rr(518, 56, 60, 36))]),
+          '35.00');
     });
 
     test('报表页上下两段是换行;折行的段落文字只出一次(FR-5)', () {
