@@ -227,42 +227,56 @@ class _TransactionsViewState extends State<_TransactionsView> with RouteAware {
       backgroundColor: context.yucai.bg,
       // 创建入口移至全局 _TopBar(app_shell 路由感知创建按钮 /transactions/new);
       // emptyState 仍保留 _openCreateForm 引导。
-      body: BlocConsumer<TransactionBloc, TransactionState>(
-        listener: (context, state) {
-          // 错误态统一在 builder 内的 _ErrorView 展示（含重试按钮），
-          // 不再额外弹 toast，避免「错误文案」在屏幕上重复出现。
-        },
-        builder: (context, state) {
-          if (state is TransactionsInitial || state is TransactionsLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state is TransactionsError) {
-            return _ErrorView(
-              message: state.message,
-              onRetry: () => context
-                  .read<TransactionBloc>()
-                  .add(RetryTransactionsRequested()),
+      // F82:全页面文字选中与复制。页面级组件包住整个页身——加载态、错误态也在里面,出错
+      // 时页面上的错误文案选得中、复制得到(FR-1)。全选的菜单项写明范围:已经取回的笔数
+      // (页脚「已显示 N 笔」的那个数),取值时读 bloc 当前的状态。
+      body: PageTextSelection(
+        selectAllLabel: SelectAllLabel(
+          unit: '笔',
+          loadedCount: () {
+            final TransactionState s = context.read<TransactionBloc>().state;
+            return s is TransactionsLoaded
+                ? s.transactions.length
+                : (s is TransactionsLoadingMore ? s.transactions.length : 0);
+          },
+        ),
+        child: BlocConsumer<TransactionBloc, TransactionState>(
+          listener: (context, state) {
+            // 错误态统一在 builder 内的 _ErrorView 展示（含重试按钮），
+            // 不再额外弹 toast，避免「错误文案」在屏幕上重复出现。
+          },
+          builder: (context, state) {
+            if (state is TransactionsInitial || state is TransactionsLoading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (state is TransactionsError) {
+              return _ErrorView(
+                message: state.message,
+                onRetry: () => context
+                    .read<TransactionBloc>()
+                    .add(RetryTransactionsRequested()),
+                onCreate: _openCreateForm,
+              );
+            }
+            // TransactionsLoaded / TransactionsLoadingMore —— 两者都携带列表。
+            if (state is! TransactionsLoaded && state is! TransactionsLoadingMore) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            // 空列表(如切到无记录月份)保留 _Content 的 header(mobile month-bar/
+            // sum-card/筛选 或 desktop _Header/SummaryCard/TxnFilterBar),列表区
+            // 显示空提示(不再全屏 _EmptyView 覆盖 header)。
+            return _Content(
+              state: state,
+              loadingMore: state is TransactionsLoadingMore,
+              onFilterChanged: _onFilterChanged,
               onCreate: _openCreateForm,
+              onExport: null, // F63 FR-7:导出后端未落地,入口隐藏(死按钮退役)
+              onOpenDetail: _openDetail,
+              // 反馈1b:右键删除后回拉(保留筛选,同 didPopNext 语义)。
+              onRowDeleted: _reloadAfterMutation,
             );
-          }
-          // TransactionsLoaded / TransactionsLoadingMore —— 两者都携带列表。
-          if (state is! TransactionsLoaded && state is! TransactionsLoadingMore) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          // 空列表(如切到无记录月份)保留 _Content 的 header(mobile month-bar/
-          // sum-card/筛选 或 desktop _Header/SummaryCard/TxnFilterBar),列表区
-          // 显示空提示(不再全屏 _EmptyView 覆盖 header)。
-          return _Content(
-            state: state,
-            loadingMore: state is TransactionsLoadingMore,
-            onFilterChanged: _onFilterChanged,
-            onCreate: _openCreateForm,
-            onExport: null, // F63 FR-7:导出后端未落地,入口隐藏(死按钮退役)
-            onOpenDetail: _openDetail,
-            // 反馈1b:右键删除后回拉(保留筛选,同 didPopNext 语义)。
-            onRowDeleted: _reloadAfterMutation,
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -428,53 +442,47 @@ class _ContentState extends State<_Content> {
         // 表单自持选择系统不受影响。
         // 注意:不要上移到 shell/路由层 —— 路由 push 过场中注册会触发
         // SelectionContainer 排序对未布局盒的断言(router_test 回归)。
-        // F82:scope 换成页面级组件,选区、复制标记、全选、右键裁决、触摸工具
-        // 条都在它里面(过渡门也在里面)。这一页往下滚才加载,全选的菜单项写明
-        // 范围:已取回的笔数(页脚「已显示 N 笔」的那个数)。
-        return PageTextSelection(
-          selectAllLabel: SelectAllLabel(
-            unit: '笔',
-            loadedCount: () => _txns.length,
-          ),
-          child: RefreshIndicator(
-            onRefresh: () async => context.read<TransactionBloc>().add(
-                LoadTransactionsRequested(
-                    filter: _filter,
-                    pageSize: TransactionsPage.listPageSize)),
-            // #2-B:单一虚拟化列表承载整页滚动 —— 头块/分组/行/页脚都是
-            // 列表项,超长数据只构建视口内元素。F82:换成可建完的列表
-            // (TrackedListView):行里各自的文字登记得到,全选期间把已加载
-            // 的行全部建出来;平时与 ListView.builder 相同。
-            // NotificationListener 承接滚动加载(见 _onScrollNotification);
-            // AlwaysScrollable:空/短列表也可下拉刷新。
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScrollNotification,
-              child: TrackedListView.builder(
-                controller: _scrollController,
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: isMobile
-                    ? const EdgeInsets.fromLTRB(4, 4, 4, 96)
-                    : const EdgeInsets.fromLTRB(
-                        AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 96),
-                itemCount: items.length,
-                itemBuilder: (context, index) {
-                  final cell = _buildItem(
-                    context,
-                    items[index],
-                    accounts: accounts,
-                    isMobile: isMobile,
-                  );
-                  // 与旧版 Center+ConstrainedBox 同宽约束:桌面/平板内容列
-                  // ≤1120 居中;mobile 全宽。
-                  return Center(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                          maxWidth: isMobile ? double.infinity : 1120),
-                      child: cell,
-                    ),
-                  );
-                },
-              ),
+        // F82:页面级组件在 _TransactionsViewState.build 里包着整个页身(加载态、
+        // 错误态也在选区里),选区、复制标记、全选、右键裁决、触摸工具条都在它
+        // 里面(过渡门也在里面);这里只放下拉的刷新与列表。
+        return RefreshIndicator(
+          onRefresh: () async => context.read<TransactionBloc>().add(
+              LoadTransactionsRequested(
+                  filter: _filter,
+                  pageSize: TransactionsPage.listPageSize)),
+          // #2-B:单一虚拟化列表承载整页滚动 —— 头块/分组/行/页脚都是
+          // 列表项,超长数据只构建视口内元素。F82:换成可建完的列表
+          // (TrackedListView):行里各自的文字登记得到,全选期间把已加载
+          // 的行全部建出来;平时与 ListView.builder 相同。
+          // NotificationListener 承接滚动加载(见 _onScrollNotification);
+          // AlwaysScrollable:空/短列表也可下拉刷新。
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            child: TrackedListView.builder(
+              controller: _scrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: isMobile
+                  ? const EdgeInsets.fromLTRB(4, 4, 4, 96)
+                  : const EdgeInsets.fromLTRB(
+                      AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 96),
+              itemCount: items.length,
+              itemBuilder: (context, index) {
+                final cell = _buildItem(
+                  context,
+                  items[index],
+                  accounts: accounts,
+                  isMobile: isMobile,
+                );
+                // 与旧版 Center+ConstrainedBox 同宽约束:桌面/平板内容列
+                // ≤1120 居中;mobile 全宽。
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxWidth: isMobile ? double.infinity : 1120),
+                    child: cell,
+                  ),
+                );
+              },
             ),
           ),
         );
@@ -1811,86 +1819,91 @@ class _MobileTxnCard extends StatelessWidget {
                   category: cell.categoryAccount,
                   description: txn.description),
               const SizedBox(width: AppSpacing.sm),
+              // F82:描述与它下面的账户、时间、分腿小字是叠在一个格里的几行字,
+              // 打格标记(与桌面行的描述格一致,FR-6):复制出来
+              // 「午餐 招行卡 · 12:30」是一格。
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      txn.description.isEmpty ? '(无描述)' : txn.description,
-                      style: TextStyle(
-                          color: context.yucai.fg,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500),
-                    ),
-                    const SizedBox(height: 4),
-                    if (isTransfer)
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 4,
-                        runSpacing: 2,
-                        children: [
-                          _AccountTag(
-                              label: fromLabel,
-                              account: accountOf(txn.entries
-                                  .firstWhere(
-                                      (e) => e.creditCents > 0,
-                                      orElse: () => txn.entries.first)
-                                  .accountId)),
-                          Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 2),
-                            child: Icon(LucideIcons.arrowRight,
-                                size: 14, color: context.yucai.muted),
-                          ),
-                          _AccountTag(
-                              label: toLabel,
-                              account: accountOf(txn.entries
-                                  .firstWhere(
-                                      (e) => e.debitCents > 0,
-                                      orElse: () => txn.entries.last)
-                                  .accountId)),
-                          if (txn.transactionTime != null)
-                            Text('· $_hhmm',
-                                style: TextStyle(
-                                    color: context.yucai.muted, fontSize: 12)),
-                          if (split != null)
-                            Text('· ${txnSplitLabel(split, '¥')}',
-                                style: TextStyle(
-                                    color: context.yucai.muted,
-                                    fontSize: 11,
-                                    fontFeatures:
-                                        AppTypography.tabularFigures)),
-                        ],
-                      )
-                    else
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 2,
-                        children: [
-                          if (singleLabel.isNotEmpty)
+                child: CopyCell(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        txn.description.isEmpty ? '(无描述)' : txn.description,
+                        style: TextStyle(
+                            color: context.yucai.fg,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500),
+                      ),
+                      const SizedBox(height: 4),
+                      if (isTransfer)
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 4,
+                          runSpacing: 2,
+                          children: [
                             _AccountTag(
-                                label: singleLabel,
+                                label: fromLabel,
                                 account: accountOf(txn.entries
                                     .firstWhere(
-                                        (e) =>
-                                            accountOf(e.accountId)?.accountType ==
-                                                AccountType.asset,
+                                        (e) => e.creditCents > 0,
                                         orElse: () => txn.entries.first)
                                     .accountId)),
-                          if (txn.transactionTime != null)
-                            Text('· $_hhmm',
-                                style: TextStyle(
-                                    color: context.yucai.muted, fontSize: 12)),
-                          if (split != null)
-                            Text('· ${txnSplitLabel(split, '¥')}',
-                                style: TextStyle(
-                                    color: context.yucai.muted,
-                                    fontSize: 11,
-                                    fontFeatures:
-                                        AppTypography.tabularFigures)),
-                        ],
-                      ),
-                  ],
+                            Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 2),
+                              child: Icon(LucideIcons.arrowRight,
+                                  size: 14, color: context.yucai.muted),
+                            ),
+                            _AccountTag(
+                                label: toLabel,
+                                account: accountOf(txn.entries
+                                    .firstWhere(
+                                        (e) => e.debitCents > 0,
+                                        orElse: () => txn.entries.last)
+                                    .accountId)),
+                            if (txn.transactionTime != null)
+                              Text('· $_hhmm',
+                                  style: TextStyle(
+                                      color: context.yucai.muted, fontSize: 12)),
+                            if (split != null)
+                              Text('· ${txnSplitLabel(split, '¥')}',
+                                  style: TextStyle(
+                                      color: context.yucai.muted,
+                                      fontSize: 11,
+                                      fontFeatures:
+                                          AppTypography.tabularFigures)),
+                          ],
+                        )
+                      else
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 2,
+                          children: [
+                            if (singleLabel.isNotEmpty)
+                              _AccountTag(
+                                  label: singleLabel,
+                                  account: accountOf(txn.entries
+                                      .firstWhere(
+                                          (e) =>
+                                              accountOf(e.accountId)?.accountType ==
+                                                  AccountType.asset,
+                                          orElse: () => txn.entries.first)
+                                      .accountId)),
+                            if (txn.transactionTime != null)
+                              Text('· $_hhmm',
+                                  style: TextStyle(
+                                      color: context.yucai.muted, fontSize: 12)),
+                            if (split != null)
+                              Text('· ${txnSplitLabel(split, '¥')}',
+                                  style: TextStyle(
+                                      color: context.yucai.muted,
+                                      fontSize: 11,
+                                      fontFeatures:
+                                          AppTypography.tabularFigures)),
+                          ],
+                        ),
+                    ],
+                  ),
                 ),
               ),
               // 右侧:分类 chip + 金额

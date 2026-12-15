@@ -37,6 +37,8 @@ import 'package:yucai_client/transaction/presentation/pages/transactions_page.da
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_range_button.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 class _FakeAccountRepo extends Mock implements AccountRepository {}
 
@@ -437,6 +439,13 @@ void main() {
 
     expect(find.text('加载失败'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
+  });
+  // F82:出错时页面上的错误文案也是页身上的文字——选得中、复制得到(FR-1)。
+  testWidgets('F82 出错时错误文案能拖选并复制(FR-1)', (tester) async {
+    when(() => txnRepo.list(any())).thenAnswer(
+        (_) async => const dartz.Left(ServerFailure('加载失败')));
+    await pumpPage(tester, const Size(1440, 900));
+    await expectPageBodySelectable(tester, '加载失败');
   });
 
   testWidgets('空状态:范围标签 + 说明;范围已是全部时间时没有「查看全部时间」(F81 FR-13)',

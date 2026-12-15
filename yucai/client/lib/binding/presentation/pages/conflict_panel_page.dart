@@ -57,25 +57,27 @@ class _ConflictPanelPageState extends State<ConflictPanelPage> {
         surfaceTintColor: Colors.transparent,
         title: const Text('同步冲突'),
       ),
-      body: BlocBuilder<ConflictListBloc, ConflictListState>(
-        builder: (context, state) {
-          if (state.status == ConflictListStatus.loading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state.status == ConflictListStatus.error) {
-            return _ErrorView(message: state.errorMessage ?? '加载失败');
-          }
-          if (state.items.isEmpty) {
-            return const _EmptyView();
-          }
-          // F82:全页面文字选中与复制(design L10):页身接在页面级组件上;
-          // 菜单里写明全选的范围(ADR-9):已经取回的条数,不是待处理的总数。
-          return PageTextSelection(
-            selectAllLabel: SelectAllLabel(
-              unit: '条',
-              loadedCount: () => state.items.length,
-            ),
-            child: Column(
+      // F82:全页面文字选中与复制(design L10):页面级组件包住整个页身——空态、错误态里的
+      // 文字也在选区里(FR-1)。菜单里写明全选的范围(ADR-9):已经取回的条数,不是待处理的
+      // 总数;取值时读 bloc 当前的状态。
+      body: PageTextSelection(
+        selectAllLabel: SelectAllLabel(
+          unit: '条',
+          loadedCount: () =>
+              context.read<ConflictListBloc>().state.items.length,
+        ),
+        child: BlocBuilder<ConflictListBloc, ConflictListState>(
+          builder: (context, state) {
+            if (state.status == ConflictListStatus.loading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (state.status == ConflictListStatus.error) {
+              return _ErrorView(message: state.errorMessage ?? '加载失败');
+            }
+            if (state.items.isEmpty) {
+              return const _EmptyView();
+            }
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // 总数行(权威计数;解决后随重拉收敛)。
@@ -110,9 +112,9 @@ class _ConflictPanelPageState extends State<ConflictPanelPage> {
                   ),
                 ),
               ],
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

@@ -265,9 +265,10 @@ void main() {
     await pressCtrlC(t);
     final String copied = lastCopied!;
     expect(copied, isNot(contains('\n')), reason: '整张卡是一行');
+    // 描述与它下面的账户、时间小字叠在一个格里(FR-6):复制出来是一格。
     expect(
         copied.split('\t'),
-        unorderedEquals(<String>['午餐', '招行卡', '· 12:30', '餐饮', '¥35.00']));
+        unorderedEquals(<String>['午餐 招行卡 · 12:30', '餐饮', '¥35.00']));
 
     // 手机宽度的月份节头是一段文字,全选之后占一行。
     final PageSelectionController c = pageControllerOf(t);
