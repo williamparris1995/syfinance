@@ -7,6 +7,7 @@
 // 放在描述文字的下半部分:真应用里日期格的上沿在描述文字的中线附近,按下点在
 // 它之上时同一行左边的日期格会进选区(见 code-ledger.md 任务 3 的发现)。
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/core/selection/copy_markers.dart';
@@ -215,6 +216,40 @@ void main() {
     expect(lastCopied, '午餐');
   });
 
+  testWidgets('并排的两段文字读了接排标记:登记为 run,拖选复制出来接成一格(FR-6)', (t) async {
+    await pumpPage(
+      t,
+      extra: const Padding(
+        padding: EdgeInsets.only(top: 20),
+        child: Row(
+          children: <Widget>[
+            CopyRun(
+              child: Row(children: <Widget>[
+                Text('¥'),
+                SizedBox(width: 4),
+                Text('35.00'),
+              ]),
+            ),
+            SizedBox(width: 10),
+            Text('支出'),
+          ],
+        ),
+      ),
+    );
+    final PageSelectionController controller = pageControllerOf(t);
+    expect(markersOf(controller, CopyMarkerKind.run), 1,
+        reason: '接排标记登记到控制器上');
+
+    // 从「¥」的左边拖到「支出」的右边:三段都进选区。
+    final Rect symbol = t.getRect(find.text('¥'));
+    final Rect chip = t.getRect(find.text('支出'));
+    await dragSelectPoints(
+        t, Offset(symbol.left + 1, symbol.center.dy), Offset(chip.right - 1, chip.center.dy));
+    await pressCtrlC(t);
+    expect(lastCopied, '¥35.00\t支出',
+        reason: '货币符与金额是一格;右边同行的文字另是一格,中间是制表符');
+  });
+
   testWidgets('焦点在输入框里:Ctrl+C 复制的是输入框里选中的字(FR-3)', (t) async {
     final TextEditingController editing = TextEditingController(text: '备注 abc');
     addTearDown(editing.dispose);
@@ -229,6 +264,26 @@ void main() {
     await t.pump();
     await pressCtrlC(t);
     expect(lastCopied, 'abc');
+  });
+
+  testWidgets('页面级组件的焦点节点不在 Tab 键的遍历序列里:按一次 Tab 落到页身的第一个控件上', (t) async {
+    await t.pumpWidget(const MaterialApp(
+      home: Scaffold(
+        body: PageTextSelection(child: TextField()),
+      ),
+    ));
+    await t.pump();
+    final FocusNode page = pageControllerOf(t).focusNode;
+    expect(page.canRequestFocus, isTrue,
+        reason: '夹具前提:拖选、右键、全选之后仍能把焦点要回页身');
+
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pump();
+
+    expect(FocusManager.instance.primaryFocus, isNot(same(page)),
+        reason: '页身的焦点节点没有可见的表现,不该是 Tab 键的一个停靠点');
+    expect(t.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue,
+        reason: '接线之前按一次 Tab 就到页身的第一个控件,接线之后照旧');
   });
 
   testWidgets('没有选区时复制什么都不做', (t) async {

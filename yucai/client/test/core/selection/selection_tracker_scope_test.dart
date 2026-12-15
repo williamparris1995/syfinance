@@ -824,7 +824,72 @@ void main() {
     expect(hits, 0,
         reason: '两个落点这一帧都探查过了,再来时直接给结果,不做命中测试');
   });
+
+  // 评审修复(R-6):缓存什么时候作废,原来没有用例钉住——把作废的那两句拿掉,上面
+  // 那条用例照旧绿。下面两条把两处作废各钉一条。
+
+  testWidgets('缓存换一帧就作废:新一帧里同一个落点重新做命中测试', (t) async {
+    int hits = 0;
+    await pump(t, _countedRows(() => hits++));
+    final SelectionRegistry registry = pageControllerOf(t).registry;
+    final Offset pressed = t.getRect(find.text('午餐')).center;
+    final SelectionPiece? before = registry.textAt(pressed);
+    expect(before, isNotNull, reason: '夹具前提:按下点上是一段已登记的文字');
+    hits = 0;
+    registry.textAt(pressed);
+    expect(hits, 0, reason: '夹具前提:同一帧里第二次不做命中测试');
+
+    // 出一帧。测试时钟不走的话两帧的时间戳相同,不算换帧;没有排着帧时 pump 也不
+    // 出帧,所以先排一帧。
+    t.binding.scheduleFrame();
+    await t.pump(const Duration(milliseconds: 16));
+    registry.textAt(pressed);
+    expect(hits, 1, reason: '换了一帧,各段的位置可能变了:重新做命中测试');
+    expect(registry.textAt(pressed), same(before));
+    expect(hits, 1, reason: '新一帧里探过一次之后,又是直接给结果');
+  });
+
+  testWidgets('登记表变了缓存就作废:同一帧里同一个落点重新做命中测试', (t) async {
+    int hits = 0;
+    await pump(t, _countedRows(() => hits++));
+    final SelectionRegistry registry = pageControllerOf(t).registry;
+    final Offset pressed = t.getRect(find.text('午餐')).center;
+    final SelectionPiece? before = registry.textAt(pressed);
+    expect(before, isNotNull, reason: '夹具前提:按下点上是一段已登记的文字');
+    hits = 0;
+
+    // 这一帧里又登记进来一段(没有出新的一帧):框与探查的结果作废。
+    final _RecordingRegistrar inner = _RecordingRegistrar();
+    final SelectionTracker extra = SelectionTracker(
+        inner: inner, registry: registry, depth: 5, owner: inner);
+    extra.add(_FakeSelectable());
+    registry.textAt(pressed);
+    expect(hits, 1, reason: '登记表变了:重新做命中测试,不用这一帧早先探到的结果');
+    expect(registry.textAt(pressed), same(before));
+    extra.release();
+  });
 }
+
+/// 两行示例数据,外面套一层命中计数器:数渲染树上做了几次命中测试。
+Widget _countedRows(VoidCallback onHit) => _HitCounter(
+      onHit: onHit,
+      child: TrackedListView(children: <Widget>[
+        sampleTxnRow(
+            date: '12-12',
+            desc: '午餐',
+            sub: '招行卡',
+            category: '餐饮',
+            account: '招行卡',
+            amount: '¥35.00'),
+        sampleTxnRow(
+            date: '12-13',
+            desc: '打车',
+            sub: '招行卡',
+            category: '交通',
+            account: '招行卡',
+            amount: '¥28.00'),
+      ]),
+    );
 
 /// 数渲染树上做了几次命中测试:每次探查落点都是从窗口根上做一次。
 class _HitCounter extends SingleChildRenderObjectWidget {

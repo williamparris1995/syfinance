@@ -179,8 +179,11 @@ class PageSelectionController extends ChangeNotifier
     return '全选已加载的 ${label.loadedCount()} ${label.unit}';
   }
 
-  /// 选区组件的焦点节点;与选区组件自己建的节点设置相同。
-  final FocusNode _focusNode = FocusNode(debugLabel: 'PageSelection');
+  /// 选区组件的焦点节点:拖选、右键、全选之后把焦点要回页身,Ctrl+C、Ctrl+A 从
+  /// 这里往上找动作。它没有可见的表现,所以不进 Tab 键的遍历序列——否则每个内容
+  /// 页的页身开头多一个看不见的停靠点,键盘走焦点的人要多按一次 Tab。
+  final FocusNode _focusNode =
+      FocusNode(debugLabel: 'PageSelection', skipTraversal: true);
 
   FocusNode get focusNode => _focusNode;
 
