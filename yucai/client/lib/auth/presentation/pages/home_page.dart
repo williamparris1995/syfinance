@@ -419,28 +419,31 @@ class _NetWorthCard extends StatelessWidget {
     // 币符在渐变 mask 之外恒 muted(review P1:整块 RichText 进 ShaderMask 会
     // 把币符也染成渐变金,违背 prototype .cur=muted);Row 基线对齐替代
     // RichText 天然基线。
-    final Widget number = Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Text('$symbol ',
-            style: TextStyle(
-                fontSize: 21,
-                color: context.yucai.muted,
-                fontFamily: AppTypography.displayFamily,
-                fontFamilyFallback: AppTypography.displayFallback)),
-        HeroGradientText(
-          child: Text(valueText,
+    // F82:货币符与金额是同一个数,复制时接成一格(CopyRun)。
+    final Widget number = CopyRun(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text('$symbol ',
               style: TextStyle(
-                fontSize: 42,
-                fontWeight: FontWeight.w600,
-                color: context.yucai.fg,
-                letterSpacing: -0.6,
-                fontFamily: AppTypography.displayFamily,
-                fontFamilyFallback: AppTypography.displayFallback,
-              )),
-        ),
-      ],
+                  fontSize: 21,
+                  color: context.yucai.muted,
+                  fontFamily: AppTypography.displayFamily,
+                  fontFamilyFallback: AppTypography.displayFallback)),
+          HeroGradientText(
+            child: Text(valueText,
+                style: TextStyle(
+                  fontSize: 42,
+                  fontWeight: FontWeight.w600,
+                  color: context.yucai.fg,
+                  letterSpacing: -0.6,
+                  fontFamily: AppTypography.displayFamily,
+                  fontFamilyFallback: AppTypography.displayFallback,
+                )),
+          ),
+        ],
+      ),
     );
     // 数字排版(21 cur + 42 value/600/-0.6)不变,仅色随主题:暗 = 渐变金
     // (ADR-2 ShaderMask),亮 = fg 直出。
@@ -873,9 +876,10 @@ class _ProgAmt extends StatelessWidget {
         ? ' / ${format(plannedCents, currency)} · ${trailingPct!.round()}%'
         : ' / ${format(plannedCents, currency)}';
 
-    return RichText(
-      maxLines: 1,
-      text: TextSpan(
+    // F82:用 Text.rich,不用裸 RichText——只有 Text 会把自己登记进选区,
+    // 这一行金额才选得中、复制得到(FR-1)。
+    return Text.rich(
+      TextSpan(
         style: DefaultTextStyle.of(context).style,
         children: [
           TextSpan(
@@ -906,6 +910,7 @@ class _ProgAmt extends StatelessWidget {
           ),
         ],
       ),
+      maxLines: 1,
     );
   }
 

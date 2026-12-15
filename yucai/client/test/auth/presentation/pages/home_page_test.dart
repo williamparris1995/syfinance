@@ -974,10 +974,13 @@ void main() {
         c.registry.pieces.where((SelectionPiece piece) => piece
             .selectable
             .boundingBoxes
-            // 外层滚动区合并出来的那一份范围是整页,会盖到图上:只看整段落
-            // 在图的范围里的。
-            .any((Rect r) =>
-                chart.contains(r.topLeft) && chart.contains(r.bottomRight))),
+            // 各段的矩形是它自己的局部坐标,先换到窗口坐标再比。外层滚动区合并
+            // 出来的那一份范围是整页,会盖到图上:只看整段落在图的范围里的。
+            .any((Rect r) {
+              final Rect g = MatrixUtils.transformRect(
+                  piece.selectable.getTransformTo(null), r);
+              return chart.contains(g.topLeft) && chart.contains(g.bottomRight);
+            })),
         isEmpty,
         reason: '饼图里的文字不参与选字');
     // 在图里从环中间往右拖一道:图里没有登记的文字,选不到东西。
@@ -995,6 +998,9 @@ void main() {
     await selectAllFromController(t);
     await pressCtrlC(t);
     expect(lastCopied, contains('流动资产'), reason: '夹具前提:页身上的文字复制得出来');
+    // 净资产的大数:货币符与数字是两段文字,复制出来是一格(FR-6)。
+    expect(RegExp(r'^¥ [0-9][0-9,]*$', multiLine: true).hasMatch(lastCopied ?? ''), isTrue,
+        reason: '货币符与数字之间没有分隔:$lastCopied');
     final Set<String> cells = lastCopied!.split(RegExp(r'[\t\n]')).toSet();
     int checked = 0;
     for (final String chartText in chartTexts.toSet()) {
@@ -1024,6 +1030,30 @@ void main() {
     ));
     await t.pumpAndSettle();
     await expectPageBodySelectable(t, '星巴克拿铁');
+  });
+  // 预算条上的金额是富文本(¥ 前缀小、整数大、小数小)。裸 RichText 不会把自己登记进
+  // 选区,这一行就选不中;用 Text.rich 之后全选、复制都带上它(FR-1)。
+  testWidgets('F82 预算条上的金额能选、能复制(FR-1)', (t) async {
+    t.view.physicalSize = const Size(1440, 1400);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(
+      netWorthResult: () async => _view(),
+      baseCurrency: 'CNY',
+      theme: AppTheme.light(),
+      budget: _budget(),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('本月预算'), findsOneWidget, reason: '夹具前提:预算卡在页面上');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    // 预算条的金额:已用 5,200 / 预算 8,000(与「预算卡」那几条用例同一个夹具)。
+    expect(RegExp(r'5,200[.0-9]* / .*8,000[.0-9]*').hasMatch(lastCopied ?? ''),
+        isTrue, reason: '预算条上的金额进复制结果:$lastCopied');
   });
 
 }

@@ -1895,8 +1895,9 @@ class _SysNote extends StatelessWidget {
           Icon(LucideIcons.lock, size: 14, color: context.yucai.accent),
           const SizedBox(width: 8),
           Expanded(
-            child: RichText(
-              text: TextSpan(
+            // F82:用 Text.rich,不用裸 RichText——只有 Text 会把自己登记进选区。
+            child: Text.rich(
+              TextSpan(
                 style: TextStyle(fontSize: 11.5, color: context.yucai.muted),
                 children: [
                   TextSpan(

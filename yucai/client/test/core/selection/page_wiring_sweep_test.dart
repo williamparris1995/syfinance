@@ -122,10 +122,13 @@ void main() {
 
   // TrackedListView 是 ListView 的子类,find.byType(ListView) 找不到它:这样的断言
   // 要么恒真、要么找的是别的列表。替换成 TrackedListView 的页面,测试里不再写它。
+  // 三种写法都算:TrackedListView(、TrackedListView.builder(、TrackedListView.separated(。
   test('替换成 TrackedListView 的页面测试里不再有 find.byType(ListView)', () {
+    final RegExp usesTracked =
+        RegExp(r'TrackedListView(\.builder|\.separated)?\(');
     final List<String> tracked = <String>[
       for (final MapEntry<String, String> page in kPages.entries)
-        if (code(page.key).contains('TrackedListView(')) page.key,
+        if (usesTracked.hasMatch(code(page.key))) page.key,
     ];
     expect(tracked, isNotEmpty, reason: '夹具前提:清单里有换成 TrackedListView 的页面');
     for (final String page in tracked) {
@@ -133,5 +136,20 @@ void main() {
       expect(code(testFile), isNot(contains('find.byType(ListView)')),
           reason: '$testFile 里还有 find.byType(ListView):它找不到 TrackedListView');
     }
+  });
+  // 裸 RichText 不会把自己登记进选区(只有 Text 会):页身上用了它,那段文字就选不中、
+  // 复制不到(FR-1)。要富文本就用 Text.rich。lib 里一处都不许有。
+  test('lib 里没有裸 RichText(', () {
+    final List<String> bare = <String>[];
+    for (final File file
+        in Directory('$root/lib').listSync(recursive: true).whereType<File>()) {
+      final String rel = file.path.replaceAll('\\', '/').split('/lib/').last;
+      if (!rel.endsWith('.dart')) continue;
+      if (code('lib/$rel').contains('RichText(')) {
+        bare.add(rel);
+      }
+    }
+    expect(bare, isEmpty,
+        reason: '这几处用了裸 RichText,文字选不中:改成 Text.rich');
   });
 }

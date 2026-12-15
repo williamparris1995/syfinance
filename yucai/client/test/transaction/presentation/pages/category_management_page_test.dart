@@ -312,6 +312,40 @@ void main() {
     await pumpPage(tester, const Size(1440, 900));
     await expectPageBodySelectable(tester, '餐饮');
   });
+  // 系统预置提示是富文本(前半句加粗)。裸 RichText 不会把自己登记进选区,这一段就
+  // 选不中;用 Text.rich 之后拖得出选区、复制得到(FR-1)。
+  testWidgets('F82 编辑面板里的系统预置提示能拖选并复制(FR-1)', (tester) async {
+    // 页面按名字判「系统预置」:共用夹具里的「餐饮」(e1)就是。编辑面板在窗口右边,
+    // 缺省的测试窗口(800 宽)够不着:把真实窗口也放大到页面布局的尺寸。
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpPage(tester, const Size(1440, 900));
+    // 点它的行,编辑面板里出现系统预置提示。
+    await tester.tap(find.byKey(CategoryManagementPage.rowKey('e1')));
+    await tester.pumpAndSettle();
+    const String note = '系统预置分类 · 可修改图标与颜色，但不可删除。删除按钮已禁用。';
+    // 提示排在编辑面板滚动区的最底下、首屏之外:先找到它(连不在台上的一起找),再滚进屏里。
+    // 改之前它是一个 RichText,改之后是 Text(里面包着一个 RichText):取树上的第一个。
+    final Finder noteOffstage =
+        find.text(note, findRichText: true, skipOffstage: false).first;
+    expect(noteOffstage, findsOneWidget, reason: '夹具前提:编辑面板里有系统预置提示');
+    await tester.ensureVisible(noteOffstage);
+    await tester.pumpAndSettle();
+    final Finder noteText = find.text(note, findRichText: true).first;
+    expect(noteText, findsOneWidget, reason: '夹具前提:系统预置提示滚进了屏里');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await markClipboard();
+    final Rect box = tester.getRect(noteText);
+    await dragSelectPoints(tester, Offset(box.left + 1, box.top + 2),
+        Offset(box.right - 1, box.bottom - 2));
+    await pressCtrlC(tester);
+    expect(lastCopied, note,
+        reason: '系统预置提示是页身上的文字:拖得出选区、复制得到');
+  });
 
   // 守护用例:页身能选字之后,拖动手柄仍然是排序,不产生选区。
   // 拿「往上挪一位」来验:往下挪的排序另有缺陷(两次换算下标,见台账任务 11 的
