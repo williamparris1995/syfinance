@@ -367,7 +367,7 @@ void main() {
 
     expect(
         copiedLineStartingWith('应急基金'),
-        '应急基金\t储蓄目标\t¥15,000.00\t目标 ¥60,000.00\t剩 45 天');
+        '应急基金\t储蓄目标\t¥15,000.00 目标 ¥60,000.00\t剩 45 天');
     expect(lastCopied!.split('\n').where((String l) => l.startsWith('还清信用卡')),
         hasLength(1), reason: '两张卡各占一行');
   });

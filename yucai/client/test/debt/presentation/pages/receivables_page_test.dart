@@ -615,9 +615,12 @@ void main() {
     // 到期日与下次收款日跟着夹具算:夹具是「今天 + 16 天」,写死日期第二天就红。
     expect(
         copiedLineStartingWith('张三'),
-        '张三\t私人借款\t剩余应收\t收回进度\t40.0%\t年利率\t0.00%\t借出 ¥50,000.00 · 2026-01-01 · 等额本金\t¥30,000.00\t到期日\t${_ymd(_r1Date)}\t已收\t¥20,000.00\t下次收款 · 第 5 期 · ${_ymd(_r1Date)} · ¥2,500.00\t详情\t收款');
-    expect(copiedLineStartingWith('李四'), startsWith('李四\t私人借款\t'));
+        '张三 私人借款 借出 ¥50,000.00 · 2026-01-01 · 等额本金\t剩余应收 ¥30,000.00\t收回进度 40.0%\t年利率 0.00%\t到期日 ${_ymd(_r1Date)}\t已收 ¥20,000.00\t下次收款 · 第 5 期 · ${_ymd(_r1Date)} · ¥2,500.00\t详情\t收款');
+    expect(copiedLineStartingWith('李四'), startsWith('李四 私人借款 借出 '));
     expect(lastCopied!.split('\n').where((String l) => l.startsWith('李四')),
         hasLength(1), reason: '两张卡各占一行');
+    // 总览卡的大金额:货币符与数字是两段文字,复制出来各是一格(FR-6)。
+    expect(copiedLineStartingWith('¥150,000.00'), '¥150,000.00\t¥105,742.00',
+        reason: '总借出本金、剩余应收各是一格,货币符不单独占一格');
   });
 }

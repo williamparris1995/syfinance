@@ -236,39 +236,42 @@ class _PerformancePageState extends State<PerformancePage> {
         DefaultTextStyle(
           style: TextStyle(
               fontSize: 13, color: context.yucai.muted, height: 1.6),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            runSpacing: 4,
-            children: [
-              const Text('总市值 '),
-              Text(
-                _fmtRaw(totalMkt, currency),
-                key: const ValueKey('perfHeaderMv'),
-                style: TextStyle(
-                    color: context.yucai.fg,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-              const Text('   ·   总盈亏 '),
-              Text(
-                _fmtSigned(unrealized, currency),
-                key: const ValueKey('perfTotalPnl'),
-                style: TextStyle(
-                    color: pnlColor,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-              const Text(' ('),
-              Text(
-                '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
-                key: const ValueKey('perfPnlPct'),
-                style: TextStyle(
-                    color: pnlColor,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-              const Text(')   ·   基准 沪深300'),
-            ],
+          // F82:这一行是一句话,复制时各段接成一格(CopyRun)。
+          child: CopyRun(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
+              children: [
+                const Text('总市值 '),
+                Text(
+                  _fmtRaw(totalMkt, currency),
+                  key: const ValueKey('perfHeaderMv'),
+                  style: TextStyle(
+                      color: context.yucai.fg,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+                const Text('   ·   总盈亏 '),
+                Text(
+                  _fmtSigned(unrealized, currency),
+                  key: const ValueKey('perfTotalPnl'),
+                  style: TextStyle(
+                      color: pnlColor,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+                const Text(' ('),
+                Text(
+                  '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
+                  key: const ValueKey('perfPnlPct'),
+                  style: TextStyle(
+                      color: pnlColor,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+                const Text(')   ·   基准 沪深300'),
+              ],
+            ),
           ),
         ),
       ],
@@ -825,25 +828,28 @@ class _PerformancePageState extends State<PerformancePage> {
             Text(label,
                 style: TextStyle(fontSize: 13, color: context.yucai.fg)),
             const Spacer(),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(value,
-                    key: key,
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w600,
-                        color: valueColor,
-                        fontFeatures: AppTypography.tabularFigures)),
-                if (sub != null)
-                  Text(sub,
-                      key: subKey ?? const ValueKey('annualRangeSub'),
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(value,
+                      key: key,
                       style: TextStyle(
-                          fontSize: 11,
-                          color: context.yucai.muted,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: valueColor,
                           fontFeatures: AppTypography.tabularFigures)),
-              ],
+                  if (sub != null)
+                    Text(sub,
+                        key: subKey ?? const ValueKey('annualRangeSub'),
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: context.yucai.muted,
+                            fontFeatures: AppTypography.tabularFigures)),
+                ],
+              ),
             ),
           ],
         ),

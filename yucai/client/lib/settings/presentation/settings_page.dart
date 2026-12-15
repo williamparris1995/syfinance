@@ -1147,20 +1147,23 @@ class _PreferenceRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label,
-                    style: TextStyle(
-                        color: context.yucai.fg,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600)),
-                const SizedBox(height: 2),
-                Text(description,
-                    style: TextStyle(
-                        color: context.yucai.muted, fontSize: 12)),
-              ],
+          // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+          CopyCell(
+            child: Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: TextStyle(
+                          color: context.yucai.fg,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text(description,
+                      style: TextStyle(
+                          color: context.yucai.muted, fontSize: 12)),
+                ],
+              ),
             ),
           ),
           const SizedBox(width: AppSpacing.md),
@@ -1345,24 +1348,27 @@ class _NavRow extends StatelessWidget {
           children: [
             Icon(icon, color: tone, size: 20),
             const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      color: danger ? context.yucai.negative : context.yucai.fg,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        color: danger ? context.yucai.negative : context.yucai.fg,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    description,
-                    style: TextStyle(color: context.yucai.muted, fontSize: 12),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: TextStyle(color: context.yucai.muted, fontSize: 12),
+                    ),
+                  ],
+                ),
               ),
             ),
             Icon(LucideIcons.chevronRight,
@@ -1557,42 +1563,48 @@ class _LocalSnapshotCardState extends State<_LocalSnapshotCard> {
           else
             for (final item in items) ...[
               Divider(height: 1, color: context.yucai.border),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(item.fileName,
-                              style: TextStyle(
-                                  color: context.yucai.fg, fontSize: 13),
-                              overflow: TextOverflow.ellipsis),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${_fmtSize(item.sizeBytes)} · '
-                            '${_fmtTime(item.modified)}',
-                            style: TextStyle(
-                                color: context.yucai.muted, fontSize: 12),
+              // F82:一个快照行是列表里的一项:复制出来占一行。
+              CopyRow(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                  child: Row(
+                    children: [
+                      // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                      CopyCell(
+                        child: Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(item.fileName,
+                                  style: TextStyle(
+                                      color: context.yucai.fg, fontSize: 13),
+                                  overflow: TextOverflow.ellipsis),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_fmtSize(item.sizeBytes)} · '
+                                '${_fmtTime(item.modified)}',
+                                style: TextStyle(
+                                    color: context.yucai.muted, fontSize: 12),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    TextButton(
-                      onPressed:
-                          _busy ? null : () => _restore(item.fileName),
-                      child: const Text('恢复'),
-                    ),
-                    IconButton(
-                      tooltip: '删除',
-                      onPressed:
-                          _busy ? null : () => _delete(item.fileName),
-                      icon: Icon(LucideIcons.trash2,
-                          size: 18, color: context.yucai.negative),
-                    ),
-                  ],
+                      const SizedBox(width: AppSpacing.sm),
+                      TextButton(
+                        onPressed:
+                            _busy ? null : () => _restore(item.fileName),
+                        child: const Text('恢复'),
+                      ),
+                      IconButton(
+                        tooltip: '删除',
+                        onPressed:
+                            _busy ? null : () => _delete(item.fileName),
+                        icon: Icon(LucideIcons.trash2,
+                            size: 18, color: context.yucai.negative),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],

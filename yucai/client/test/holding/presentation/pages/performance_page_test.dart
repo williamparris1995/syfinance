@@ -838,7 +838,13 @@ void main() {
     await selectAllAndCopy(t);
     expect(copiedLineStartingWith('AAPL'), 'AAPL\t+\$2,500.00');
     final String xirr = copiedLineStartingWith('资金加权');
-    expect(xirr, contains('\t+8.5%\t'));
+    expect(xirr, contains('\t+8.5% 区间 +12.3%'));
     expect(xirr, contains('+12.3%'));
+    // 页头是一句话:总市值、总盈亏、括号里的百分比、基准,复制出来接成一格(FR-6)。
+    expect(
+        RegExp(r'总市值 .*   ·   总盈亏 .* \(.*\)   ·   基准 沪深300')
+            .hasMatch(lastCopied ?? ''),
+        isTrue,
+        reason: '页头的几段文字接成一格:$lastCopied');
   });
 }

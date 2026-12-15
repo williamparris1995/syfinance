@@ -130,11 +130,12 @@ class _GoalDetailPageState extends State<GoalDetailPage> {
     // 导航语义移交全局 _TopBar 三段面包屑(page 级可点回退);原 actions
     // 加完成动作全量迁入右下悬浮簇(见 [_dock],零功能丢失)。底部 actionRow
     //(记一笔贡献 + 标记完成)不在 AppBar 处置范围,原样保留。
-    return Scaffold(
-      backgroundColor: context.yucai.bg,
-      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
-      body: PageTextSelection(
-        child: Stack(
+    // F82:全页面文字选中与复制(design L10):页面级组件包住整个 Scaffold——页身与底部操作栏
+    // 都在里面(底部操作栏是页面自己的槽位,不是外壳;漏包的话那两个按钮上的字选不中)。
+    return PageTextSelection(
+      child: Scaffold(
+        backgroundColor: context.yucai.bg,
+        body: Stack(
           children: [
             BlocBuilder<GoalBloc, GoalState>(
               builder: (context, state) {
@@ -169,7 +170,6 @@ class _GoalDetailPageState extends State<GoalDetailPage> {
             Positioned(right: 28, bottom: 28, child: _dock()),
           ],
         ),
-      ),
       // 底部操作栏(对齐 OD 原型 actionRow):完成 + 手动记贡献。
       // 完成按钮仅在未完成时显示;完成后禁用。
       bottomNavigationBar: BlocBuilder<GoalBloc, GoalState>(
@@ -224,6 +224,7 @@ class _GoalDetailPageState extends State<GoalDetailPage> {
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -926,17 +927,20 @@ class _LinkedRow extends StatelessWidget {
               child: Icon(icon, size: 15, color: iconColor),
             ),
             const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(label,
-                      style: TextStyle(
-                          fontSize: 11, color: context.yucai.muted)),
-                  Text(name,
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w600)),
-                ],
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label,
+                        style: TextStyle(
+                            fontSize: 11, color: context.yucai.muted)),
+                    Text(name,
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  ],
+                ),
               ),
             ),
           ],

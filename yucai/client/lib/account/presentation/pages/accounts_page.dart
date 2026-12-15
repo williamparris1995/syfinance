@@ -27,6 +27,7 @@ import 'package:yucai_client/core/notifications/due_target.dart';
 import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/debt/domain/debt_query.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
@@ -637,7 +638,8 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
     return RefreshIndicator(
       onRefresh: () async =>
           context.read<AccountBloc>().add(LoadAccountsRequested()),
-      child: ListView(
+      // F82:空状态是滚动区,里面套登记处,上下两行各是一段(design L10「账户」一行)。
+      child: TrackedListView(
         children: [
           const SizedBox(height: 120),
           Center(

@@ -339,8 +339,8 @@ void main() {
 
     expect(
         copiedLineStartingWith('日常开销'),
-        '日常开销\t25%\t2026-12\t¥2,500.00\t预算 ¥10,000.00\t剩余 ¥7,500.00');
-    expect(copiedLineStartingWith('娱乐消费'), startsWith('娱乐消费\t120%\t'));
+        '日常开销 2026-12\t25%\t¥2,500.00 预算 ¥10,000.00\t剩余 ¥7,500.00');
+    expect(copiedLineStartingWith('娱乐消费'), startsWith('娱乐消费 2026-12\t120%\t'));
     expect(lastCopied!.split('\n').where((String l) => l.startsWith('娱乐消费')),
         hasLength(1), reason: '两张卡各占一行');
   });

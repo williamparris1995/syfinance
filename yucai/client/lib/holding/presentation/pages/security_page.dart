@@ -720,29 +720,32 @@ class _SecurityCard extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '现价',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      letterSpacing: 0.5,
-                      color: context.yucai.muted,
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '现价',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 0.5,
+                        color: context.yucai.muted,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _fmtPrice(security.currentPriceCents, security.currency),
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.15,
-                      fontFeatures: AppTypography.tabularFigures,
+                    const SizedBox(height: 4),
+                    Text(
+                      _fmtPrice(security.currentPriceCents, security.currency),
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.15,
+                        fontFeatures: AppTypography.tabularFigures,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -761,65 +764,71 @@ class _SecurityCard extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        security.symbol,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: AppTypography.tabularFigures,
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          security.symbol,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: AppTypography.tabularFigures,
+                          ),
                         ),
-                      ),
-                      _TypeTag(label: typeLabel),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    security.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: context.yucai.muted,
+                        _TypeTag(label: typeLabel),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
+                    const SizedBox(height: 3),
+                    Text(
+                      security.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.yucai.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${security.exchange?.isNotEmpty == true ? security.exchange! : '—'} · ${security.currency}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: context.yucai.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
                   Text(
-                    '${security.exchange?.isNotEmpty == true ? security.exchange! : '—'} · ${security.currency}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: context.yucai.muted,
+                    '现价',
+                    style: TextStyle(fontSize: 10, color: context.yucai.muted),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _fmtPrice(security.currentPriceCents, security.currency),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures,
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '现价',
-                  style: TextStyle(fontSize: 10, color: context.yucai.muted),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _fmtPrice(security.currentPriceCents, security.currency),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures,
-                  ),
-                ),
-              ],
             ),
           ],
         ),

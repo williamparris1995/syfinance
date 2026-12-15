@@ -558,28 +558,31 @@ class _GoalCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(goal.name,
-                                  style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      fontFamily: AppTypography.displayFamily,
-                                      fontFamilyFallback:
-                                          AppTypography.displayFallback)),
-                              if (goal.notes != null &&
-                                  goal.notes!.isNotEmpty) ...[
-                                const SizedBox(height: 3),
-                                Text(goal.notes!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                        fontSize: 11.5,
-                                        color: context.yucai.muted)),
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(goal.name,
+                                    style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        fontFamily: AppTypography.displayFamily,
+                                        fontFamilyFallback:
+                                            AppTypography.displayFallback)),
+                                if (goal.notes != null &&
+                                    goal.notes!.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(goal.notes!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: context.yucai.muted)),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -599,27 +602,30 @@ class _GoalCard extends StatelessWidget {
                           size: ConicRingSize.md,
                         ),
                         const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _fmtSymbol(
-                                    goal.currentAmountCents, goal.currencyCode),
-                                style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                    fontFeatures: AppTypography.tabularFigures),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '目标 ${_fmtSymbol(goal.targetAmountCents, goal.currencyCode)}',
-                                style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: context.yucai.muted,
-                                    fontFeatures: AppTypography.tabularFigures),
-                              ),
-                            ],
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _fmtSymbol(
+                                      goal.currentAmountCents, goal.currencyCode),
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: AppTypography.tabularFigures),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '目标 ${_fmtSymbol(goal.targetAmountCents, goal.currencyCode)}',
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: context.yucai.muted,
+                                      fontFeatures: AppTypography.tabularFigures),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],

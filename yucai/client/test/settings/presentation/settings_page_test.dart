@@ -940,13 +940,13 @@ group('F41 意见反馈行', () {
     resumeLifecycle(t);
     await selectAllAndCopy(t);
 
-    expect(copiedLineStartingWith('登录账号'), '登录账号\t绑定后可同步数据到服务器');
+    expect(copiedLineStartingWith('登录账号'), '登录账号 绑定后可同步数据到服务器');
     final String theme = copiedLineStartingWith('主题模式');
-    expect(theme, startsWith('主题模式\t'));
+    expect(theme, startsWith('主题模式 '));
     expect(theme, isNot(contains('导出存档')), reason: '下一项另起一行');
     // 「本地备份」这一行是名字与说明上下叠着的导航行:叠着的两行算一行。
     expect(copiedLineStartingWith('本地备份'),
-        '本地备份\t导出 / 恢复数据备份文件');
+        '本地备份 导出 / 恢复数据备份文件');
   });
 
   testWidgets('F82 全选不选到下拉里没打开的选项(FR-18)', (t) async {
@@ -978,10 +978,36 @@ group('F41 意见反馈行', () {
     await pressCtrlC(t);
 
     final Set<String> cells = lastCopied!.split(RegExp(r'[\t\n]')).toSet();
-    expect(cells, contains('登录账号'), reason: '夹具前提:页身上的文字复制得出来');
+    expect(cells.where((String c) => c.startsWith('登录账号 ')), isNotEmpty,
+        reason: '夹具前提:页身上的文字复制得出来');
     for (final String option in hidden) {
       expect(cells, isNot(contains(option)), reason: '「$option」是没打开的选项');
     }
+  });
+
+  // AI 分析师卡的三个输入框不参与页身选字(FR-18):输入框为空时占位提示(「glm-4.6」)
+  // 是普通文字,不排除的话全选会把它复制走。
+  testWidgets('F82 全选不选到 AI 分析师卡输入框的占位提示(FR-18)', (t) async {
+    const state = CurrencyState(
+      currencies: _currencies,
+      preferred: 'CNY',
+      intervalHours: 24,
+      status: CurrencyStatus.loaded,
+    );
+
+    await t.pumpWidget(_harness(state, authRemote, currencySettings,
+        authState: Guest(),
+        llmSettings: _FakeLlmSettingsForPage(const LlmConfig())));
+    await t.pump();
+    expect(find.text('glm-4.6'), findsOneWidget,
+        reason: '夹具前提:模型名框是空的,占位提示在页面上');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(lastCopied, contains('AI 分析师'), reason: '夹具前提:卡上的文字复制得出来');
+    expect(lastCopied, isNot(contains('glm-4.6')), reason: '占位提示不是页身上的文字');
   });
 } // main
 

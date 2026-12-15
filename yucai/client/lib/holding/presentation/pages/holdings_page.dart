@@ -934,61 +934,67 @@ class _HoldingCard extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          Text(holding.securitySymbol,
-                              style: const TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  fontFamily: AppTypography.displayFamily,
-                                  fontFamilyFallback:
-                                      AppTypography.displayFallback)),
-                          if (typeLabel.isNotEmpty)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: context.yucai.accentSoft,
-                                borderRadius: BorderRadius.circular(9999),
+                // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                CopyCell(
+                  child: Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Text(holding.securitySymbol,
+                                style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    fontFamily: AppTypography.displayFamily,
+                                    fontFamilyFallback:
+                                        AppTypography.displayFallback)),
+                            if (typeLabel.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: context.yucai.accentSoft,
+                                  borderRadius: BorderRadius.circular(9999),
+                                ),
+                                child: Text(typeLabel,
+                                    style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: context.yucai.accentDeep,
+                                        fontWeight: FontWeight.w500)),
                               ),
-                              child: Text(typeLabel,
-                                  style: TextStyle(
-                                      fontSize: 10.5,
-                                      color: context.yucai.accentDeep,
-                                      fontWeight: FontWeight.w500)),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: 3),
-                      Text(holding.securityName,
-                          style: TextStyle(
-                              fontSize: 11.5, color: context.yucai.muted)),
-                    ],
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(holding.securityName,
+                            style: TextStyle(
+                                fontSize: 11.5, color: context.yucai.muted)),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(_fmtSymbol(mvP, preferred),
-                        style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: AppTypography.tabularFigures)),
-                    if (holding.currentPriceCents != null)
-                      Text(
-                        '现价 ${_fmtRaw(holding.currentPriceCents!, code)}',
-                        style: TextStyle(
-                            fontSize: 11, color: context.yucai.muted),
-                      ),
-                  ],
+                // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                CopyCell(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(_fmtSymbol(mvP, preferred),
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: AppTypography.tabularFigures)),
+                      if (holding.currentPriceCents != null)
+                        Text(
+                          '现价 ${_fmtRaw(holding.currentPriceCents!, code)}',
+                          style: TextStyle(
+                              fontSize: 11, color: context.yucai.muted),
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -1165,20 +1171,23 @@ class _CurrencyItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('$code ',
-            style: TextStyle(
-                fontSize: 11.5,
-                color: context.yucai.muted,
-                fontFeatures: AppTypography.tabularFigures)),
-        Text(_fmtSymbol(cents, preferred),
-            style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                fontFeatures: AppTypography.tabularFigures)),
-      ],
+    // F82:币种与金额是一句话:复制时接成一格。
+    return CopyRun(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('$code ',
+              style: TextStyle(
+                  fontSize: 11.5,
+                  color: context.yucai.muted,
+                  fontFeatures: AppTypography.tabularFigures)),
+          Text(_fmtSymbol(cents, preferred),
+              style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: AppTypography.tabularFigures)),
+        ],
+      ),
     );
   }
 }

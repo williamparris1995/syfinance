@@ -703,6 +703,26 @@ void main() {
         startsWith('对账状态\t待对账\t会计等式'));
   });
 
+  // 页头的大金额是两段文字:货币符(20 号)与数字(42 号)。读了接排标记,拖选与
+  // 全选复制出来货币符与数字是一格——与交易行里的「¥35.00」同一种写法(FR-4、FR-6)。
+  testWidgets('F82 页头的大金额:货币符与数字是一格(FR-4、FR-6)', (tester) async {
+    await pumpPage(tester, const Size(1440, 900));
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+
+    await markClipboard();
+    final Rect symbol = tester.getRect(find.text('¥'));
+    final Rect amount = tester.getRect(find.text('380.00'));
+    await dragSelectPoints(
+        tester, symbol.center, Offset(amount.right - 1, amount.center.dy));
+    await pressCtrlC(tester);
+    expect(lastCopied, '¥380.00', reason: '拖选大金额:一个数是一格');
+
+    await selectAllAndCopy(tester);
+    expect(copiedLineStartingWith('¥380.00'), startsWith('¥380.00'),
+        reason: '全选:大金额那一行以「¥380.00」一格开头,货币符后面没有制表符');
+  });
+
   // 手机宽度是按需构建的列表:按全选之前,下面的「快捷操作」「同分类近期交易」
   // 还没建出来;全选期间全部建出来、都进选区(FR-10)。
   testWidgets('F82 全选:手机宽度首屏下面的卡片也进选区(FR-10)', (tester) async {

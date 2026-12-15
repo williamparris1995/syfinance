@@ -14,6 +14,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'package:yucai_client/core/llm/llm_settings.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/settings/widgets/llm_disclaimer_dialog.dart';
 
@@ -300,19 +301,22 @@ class _LlmSettingsCardState extends State<LlmSettingsCard> {
   }) =>
       SizedBox(
         width: 200,
-        child: TextField(
-          key: key,
-          controller: controller,
-          focusNode: focusNode,
-          enabled: enabled,
-          obscureText: obscure,
-          style: const TextStyle(fontSize: 12.5),
-          decoration: InputDecoration(
-            hintText: hint,
-            isDense: true,
+        // F82:输入框不参与页身选字(spec FR-18、ADR-15):输入框为空时占位提示是普通文字,不排除的话全选会把它复制走。
+        child: SelectionContainer.disabled(
+          child: TextField(
+            key: key,
+            controller: controller,
+            focusNode: focusNode,
+            enabled: enabled,
+            obscureText: obscure,
+            style: const TextStyle(fontSize: 12.5),
+            decoration: InputDecoration(
+              hintText: hint,
+              isDense: true,
+            ),
+            // 回车提交(失焦提交见 FocusNode 监听;评审 R1 双通道)。
+            onSubmitted: (_) => _save(),
           ),
-          // 回车提交(失焦提交见 FocusNode 监听;评审 R1 双通道)。
-          onSubmitted: (_) => _save(),
         ),
       );
 }
@@ -328,30 +332,36 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label,
-                  style: TextStyle(
-                      color: context.yucai.fg,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600)),
-              if (description != null) ...[
-                const SizedBox(height: 2),
-                Text(description!,
-                    style:
-                        TextStyle(color: context.yucai.muted, fontSize: 12)),
-              ],
-            ],
+    // F82:一行是一项:复制出来占一行。
+    return CopyRow(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+          CopyCell(
+            child: Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: TextStyle(
+                          color: context.yucai.fg,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
+                  if (description != null) ...[
+                    const SizedBox(height: 2),
+                    Text(description!,
+                        style:
+                            TextStyle(color: context.yucai.muted, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        control,
-      ],
+          const SizedBox(width: AppSpacing.md),
+          control,
+        ],
+      ),
     );
   }
 }

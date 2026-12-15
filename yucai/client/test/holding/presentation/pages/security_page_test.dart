@@ -432,7 +432,7 @@ void main() {
 
     expect(
         copiedLineStartingWith('AAPL'),
-        'AAPL\t股票\tApple Inc.\tNASDAQ\tUSD\t现价\t\$185.00\t改价');
+        'AAPL\t股票\tApple Inc.\tNASDAQ\tUSD\t现价 \$185.00\t改价');
     expect(lastCopied!.split('\n').where((String l) => l.startsWith('510300')),
         hasLength(1), reason: '三张卡各占一行');
     expect(lastCopied, isNot(contains('搜索 symbol / 名称')),

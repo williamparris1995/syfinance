@@ -527,5 +527,8 @@ void main() {
     await pressCtrlC(t);
     final String lastLine = copiedLineStartingWith('预算项20');
     expect(lastLine, contains('\t计划 ¥2,000.00\t'));
+    // 概览卡的「实际 / 总额」是三段文字:复制出来连同斜杠接成一格(FR-6)。
+    expect(RegExp(r'¥38,100\.00/¥40,000\.00').hasMatch(lastCopied ?? ''), isTrue,
+        reason: '实际与总额连同斜杠是一格:$lastCopied');
   });
 }

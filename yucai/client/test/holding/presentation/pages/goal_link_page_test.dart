@@ -439,7 +439,7 @@ void main() {
     await t.pumpAndSettle();
     await expectPageBodySelectable(t, '退休金');
     await selectAllAndCopy(t);
-    expect(copiedLineStartingWith('退休金'), contains('\t50.0%'));
-    expect(copiedLineStartingWith('AAPL'), contains('\tApple Inc.\tUSD'));
+    expect(copiedLineStartingWith('退休金'), contains('AAPL 贡献 50.0%'));
+    expect(copiedLineStartingWith('AAPL'), 'AAPL 股票 当前 Apple Inc.\t\$17,500.00 USD');
   });
 }

@@ -576,7 +576,7 @@ void main() {
         reason: '类型筛选条上的文字各是一格');
     expect(
         copiedLineStartingWith('600519'),
-        '600519\t股票\t¥200,000.00\t贵州茅台\t现价 ¥20000.00\t+1.76%\t持有量 100\t成本价 ¥17000.00\t盈亏 +¥30,000.00');
+        '600519 股票 贵州茅台\t¥200,000.00 现价 ¥20000.00\t+1.76%\t持有量 100\t成本价 ¥17000.00\t盈亏 +¥30,000.00');
   });
 
 
@@ -610,14 +610,45 @@ void main() {
             of: find.byType(HoldingPieChart), matching: find.byType(Text)),
         findsWidgets,
         reason: '夹具前提:图里有文字');
+    // 登记表里各段的矩形是它自己的局部坐标:先换到窗口坐标,再与图的框比。
     expect(
         c.registry.pieces.where((SelectionPiece piece) => piece.selectable
             .boundingBoxes
-            .any((Rect r) =>
-                chart.contains(r.topLeft) && chart.contains(r.bottomRight))),
+            .any((Rect r) {
+              final Rect g = MatrixUtils.transformRect(
+                  piece.selectable.getTransformTo(null), r);
+              return chart.contains(g.topLeft) && chart.contains(g.bottomRight);
+            })),
         isEmpty,
         reason: '图里的文字不参与选字');
 
     await expectPageBodySelectable(t, '贵州茅台');
+
+    // 行为上也核:在图里拖一道拖不出选区;全选复制出来的格里没有只属于图的文字。
+    await dragSelectPoints(
+        t, chart.center, Offset(chart.right - 30, chart.center.dy));
+    expect(c.hasSelection, isFalse, reason: '图里的数字选不中');
+    final List<String> chartTexts = t
+        .widgetList<Text>(find.descendant(
+            of: find.byType(HoldingPieChart), matching: find.byType(Text)))
+        .map((Text w) => w.data ?? w.textSpan!.toPlainText())
+        .toList();
+    await markClipboard();
+    await selectAllFromController(t);
+    await pressCtrlC(t);
+    expect(lastCopied, contains('贵州茅台'), reason: '夹具前提:页身上的文字复制得出来');
+    final Set<String> cells = lastCopied!.split(RegExp(r'[\t\n]')).toSet();
+    int checked = 0;
+    for (final String chartText in chartTexts.toSet()) {
+      // 这段文字在整页上只出现在图里时才拿来核(持仓的名称列表里也有)。
+      if (find.text(chartText).evaluate().length !=
+          chartTexts.where((String s) => s == chartText).length) {
+        continue;
+      }
+      expect(cells, isNot(contains(chartText)),
+          reason: '饼图里的「$chartText」不该被复制走');
+      checked++;
+    }
+    expect(checked, greaterThan(0), reason: '夹具前提:图里有只属于它的文字');
   });
 }

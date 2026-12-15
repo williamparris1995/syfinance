@@ -281,4 +281,20 @@ void main() {
     await expectPageBodySelectable(t, '招商银行储蓄');
   });
 
+  // 空状态的列表也套着登记处(design L10「账户」一行):上下两行各是一行,拖选跨过
+  // 两行时复制出来中间是换行,不是连成一串(FR-5)。
+  testWidgets('空状态:从第一行拖到第二行,复制出来是两行(FR-5)', (t) async {
+    await _pumpPage(t, <Account>[]);
+    expect(find.text('还没有账户'), findsOneWidget, reason: '夹具前提:空状态');
+    final Rect first = t.getRect(find.text('还没有账户'));
+    final Rect second = t.getRect(find.text('点击右上角「新建账户」开始记录'));
+
+    await markClipboard();
+    await dragSelectPoints(
+        t, Offset(first.left + 1, first.center.dy), Offset(second.right - 1, second.center.dy));
+    await pressCtrlC(t);
+    expect(lastCopied, '还没有账户\n点击右上角「新建账户」开始记录',
+        reason: '上下相接的两行,行间是换行');
+  });
+
 }

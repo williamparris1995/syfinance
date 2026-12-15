@@ -760,4 +760,22 @@ void main() {
     expect(copiedLineStartingWith('债务笔数'), startsWith('债务笔数\t'),
         reason: '统计条里的文字各是一段');
   });
+
+  testWidgets('F82 全选复制:总览卡的两个大金额各是一格,货币符不单独占一格(FR-6)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(debts));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    // 总借款本金、剩余待还同一行:「¥」紧挨着数字,两格之间是制表符。
+    expect(
+        RegExp(r'^¥[\d,]+\.\d{2}\t¥[\d,]+\.\d{2}$', multiLine: true)
+            .hasMatch(lastCopied ?? ''),
+        isTrue,
+        reason: '两个大金额各是一格:$lastCopied');
+  });
 }

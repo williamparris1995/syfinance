@@ -256,42 +256,45 @@ class _BudgetDetailPageState extends State<BudgetDetailPage> {
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         // 实际 / 总额(大数字 + 灰总额)。
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.baseline,
-                          textBaseline: TextBaseline.alphabetic,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                _fmtSymbol(b.totalActualCents, currency),
-                                style: TextStyle(
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.w700,
-                                    color: over
-                                        ? context.yucai.negative
-                                        : context.yucai.fg,
-                                    fontFeatures:
-                                        AppTypography.tabularFigures),
+                        // F82:实际、斜杠、总额是一格,复制时各段接上(CopyRun)。
+                        CopyRun(
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  _fmtSymbol(b.totalActualCents, currency),
+                                  style: TextStyle(
+                                      fontSize: 28,
+                                      fontWeight: FontWeight.w700,
+                                      color: over
+                                          ? context.yucai.negative
+                                          : context.yucai.fg,
+                                      fontFeatures:
+                                          AppTypography.tabularFigures),
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text('/',
-                                style: TextStyle(
-                                    fontSize: 16,
-                                    color: context.yucai.border,
-                                    fontFeatures:
-                                        AppTypography.tabularFigures)),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                _fmtSymbol(b.totalAmountCents, currency),
-                                style: TextStyle(
-                                    fontSize: 16,
-                                    color: context.yucai.muted,
-                                    fontFeatures:
-                                        AppTypography.tabularFigures),
+                              const SizedBox(width: 8),
+                              Text('/',
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      color: context.yucai.border,
+                                      fontFeatures:
+                                          AppTypography.tabularFigures)),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  _fmtSymbol(b.totalAmountCents, currency),
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      color: context.yucai.muted,
+                                      fontFeatures:
+                                          AppTypography.tabularFigures),
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 6),
                         // 剩余/超支 pill + 总使用率。

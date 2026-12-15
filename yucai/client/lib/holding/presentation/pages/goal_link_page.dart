@@ -278,22 +278,25 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
     return DefaultTextStyle(
       key: const ValueKey('goalHeaderSub'),
       style: TextStyle(fontSize: 13, color: context.yucai.muted, height: 1.6),
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        runSpacing: 4,
-        children: [
-          Text('${goals.length} 个目标'),
-          const Text('   ·   '),
-          const Text('跨账户总览'),
-          const Text('   ·   合计 '),
-          Text(
-            _fmtRaw(total, code),
-            style: TextStyle(
-              color: context.yucai.fg,
-              fontWeight: FontWeight.w600,
-              fontFeatures: AppTypography.tabularFigures),
-          ),
-        ],
+      // F82:并排着读成一句话的几段文字:复制时接成一格。
+      child: CopyRun(
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 4,
+          children: [
+            Text('${goals.length} 个目标'),
+            const Text('   ·   '),
+            const Text('跨账户总览'),
+            const Text('   ·   合计 '),
+            Text(
+              _fmtRaw(total, code),
+              style: TextStyle(
+                color: context.yucai.fg,
+                fontWeight: FontWeight.w600,
+                fontFeatures: AppTypography.tabularFigures),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -574,29 +577,32 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
                       size: 19, color: context.yucai.accentDeep),
                 ),
                 const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(g.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          key: ValueKey('goalRowName-${g.id}'),
+                // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                CopyCell(
+                  child: Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(g.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            key: ValueKey('goalRowName-${g.id}'),
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                              fontFamily: AppTypography.displayFamily,
+                              fontFamilyFallback: AppTypography.displayFallback,
+                              color: context.yucai.fg,
+                            )),
+                        const SizedBox(height: 2),
+                        Text(
+                          _goalCardSub(g),
                           style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            fontFamily: AppTypography.displayFamily,
-                            fontFamilyFallback: AppTypography.displayFallback,
-                            color: context.yucai.fg,
-                          )),
-                      const SizedBox(height: 2),
-                      Text(
-                        _goalCardSub(g),
-                        style: TextStyle(
-                            fontSize: 11.5, color: context.yucai.muted),
-                      ),
-                    ],
+                              fontSize: 11.5, color: context.yucai.muted),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -648,38 +654,41 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
             // 仍保留「已完成」标记)。
             if (_hasHolding || g.isCompleted) ...[
               const SizedBox(height: 10),
-              Row(
-                children: [
-                  if (_hasHolding) ...[
-                    Icon(LucideIcons.pieChart,
-                        size: 11, color: context.yucai.muted),
-                    const SizedBox(width: 4),
-                    Text('${widget.holding.securitySymbol} 贡献 ',
-                        style: TextStyle(
-                            fontSize: 10.5, color: context.yucai.muted)),
-                    Text('$contributionPct%',
-                        key: ValueKey('goalRowContribution-${g.id}'),
-                        style: TextStyle(
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w600,
-                            color: context.yucai.accent)),
-                    const SizedBox(width: 6),
-                  ],
-                  if (g.isCompleted)
-                    Container(
-                      padding:
-                          const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: context.yucai.positive.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text('已完成',
+              // F82:并排着读成一句话的几段文字:复制时接成一格。
+              CopyRun(
+                child: Row(
+                  children: [
+                    if (_hasHolding) ...[
+                      Icon(LucideIcons.pieChart,
+                          size: 11, color: context.yucai.muted),
+                      const SizedBox(width: 4),
+                      Text('${widget.holding.securitySymbol} 贡献 ',
                           style: TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 10.5, color: context.yucai.muted)),
+                      Text('$contributionPct%',
+                          key: ValueKey('goalRowContribution-${g.id}'),
+                          style: TextStyle(
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w600,
-                              color: context.yucai.positive)),
-                    ),
-                ],
+                              color: context.yucai.accent)),
+                      const SizedBox(width: 6),
+                    ],
+                    if (g.isCompleted)
+                      Container(
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: context.yucai.positive.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text('已完成',
+                            style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w600,
+                                color: context.yucai.positive)),
+                      ),
+                  ],
+                ),
               ),
             ],
           ],
@@ -728,22 +737,25 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
     required Key valueKey,
     required Color valueColor,
   }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label,
-            style: TextStyle(fontSize: 11, color: context.yucai.muted)),
-        const SizedBox(height: 3),
-        Text(value,
-            key: valueKey,
-            style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w600,
-                letterSpacing: -0.2,
-                color: valueColor,
-                fontFeatures: AppTypography.tabularFigures)),
-      ],
+    // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+    return CopyCell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(label,
+              style: TextStyle(fontSize: 11, color: context.yucai.muted)),
+          const SizedBox(height: 3),
+          Text(value,
+              key: valueKey,
+              style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: valueColor,
+                  fontFeatures: AppTypography.tabularFigures)),
+        ],
+      ),
     );
   }
 
@@ -866,70 +878,76 @@ class _GoalLinkPageState extends State<GoalLinkPage> {
         ),
         child: Row(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration:
-                            BoxDecoration(color: typeColor, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(h.securitySymbol,
-                          style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: AppTypography.tabularFigures)),
-                      if (typeLabel.isNotEmpty) ...[
-                        const SizedBox(width: 6),
-                        Text(typeLabel,
-                            style:
-                                TextStyle(fontSize: 10.5, color: typeColor)),
-                      ],
-                      if (isCurrent) ...[
-                        const SizedBox(width: 6),
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
                         Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                            color: context.yucai.accentSoft,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text('当前',
-                              style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: context.yucai.accentDeep)),
+                          width: 6,
+                          height: 6,
+                          decoration:
+                              BoxDecoration(color: typeColor, shape: BoxShape.circle),
                         ),
+                        const SizedBox(width: 6),
+                        Text(h.securitySymbol,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: AppTypography.tabularFigures)),
+                        if (typeLabel.isNotEmpty) ...[
+                          const SizedBox(width: 6),
+                          Text(typeLabel,
+                              style:
+                                  TextStyle(fontSize: 10.5, color: typeColor)),
+                        ],
+                        if (isCurrent) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: context.yucai.accentSoft,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text('当前',
+                                style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.yucai.accentDeep)),
+                          ),
+                        ],
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(h.securityName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 11.5, color: context.yucai.muted)),
-                ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(h.securityName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            fontSize: 11.5, color: context.yucai.muted)),
+                  ],
+                ),
               ),
             ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(_fmtRaw(h.marketValueCents, code),
-                    key: ValueKey('holdingRowMv-${h.id}'),
-                    style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: AppTypography.tabularFigures)),
-                Text(code,
-                    style: TextStyle(
-                        fontSize: 10.5, color: context.yucai.muted)),
-              ],
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(_fmtRaw(h.marketValueCents, code),
+                      key: ValueKey('holdingRowMv-${h.id}'),
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: AppTypography.tabularFigures)),
+                  Text(code,
+                      style: TextStyle(
+                          fontSize: 10.5, color: context.yucai.muted)),
+                ],
+              ),
             ),
           ],
         ),

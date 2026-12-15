@@ -660,32 +660,35 @@ class _BudgetCard extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(budget.name,
-                                  style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w600,
-                                      fontFamily: AppTypography.displayFamily,
-                                      fontFamilyFallback:
-                                          AppTypography.displayFallback)),
-                              const SizedBox(height: 3),
-                              Row(
-                                children: [
-                                  Icon(LucideIcons.calendar,
-                                      size: 12, color: context.yucai.muted),
-                                  const SizedBox(width: 4),
-                                  Text(budget.month,
-                                      style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: context.yucai.muted,
-                                          fontFeatures:
-                                              AppTypography.tabularFigures)),
-                                ],
-                              ),
-                            ],
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(budget.name,
+                                    style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        fontFamily: AppTypography.displayFamily,
+                                        fontFamilyFallback:
+                                            AppTypography.displayFallback)),
+                                const SizedBox(height: 3),
+                                Row(
+                                  children: [
+                                    Icon(LucideIcons.calendar,
+                                        size: 12, color: context.yucai.muted),
+                                    const SizedBox(width: 4),
+                                    Text(budget.month,
+                                        style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: context.yucai.muted,
+                                            fontFeatures:
+                                                AppTypography.tabularFigures)),
+                                  ],
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -722,30 +725,33 @@ class _BudgetCard extends StatelessWidget {
                           size: ConicRingSize.md,
                         ),
                         const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _fmtSymbol(budget.totalActualCents,
-                                    budget.currencyCode),
-                                style: TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                    color: over ? context.yucai.negative : context.yucai.fg,
-                                    fontFeatures:
-                                        AppTypography.tabularFigures),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                '预算 ${_fmtSymbol(budget.totalAmountCents, budget.currencyCode)}',
-                                style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: context.yucai.muted,
-                                    fontFeatures:
-                                        AppTypography.tabularFigures),
-                              ),
-                            ],
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _fmtSymbol(budget.totalActualCents,
+                                      budget.currencyCode),
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: over ? context.yucai.negative : context.yucai.fg,
+                                      fontFeatures:
+                                          AppTypography.tabularFigures),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '预算 ${_fmtSymbol(budget.totalAmountCents, budget.currencyCode)}',
+                                  style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: context.yucai.muted,
+                                      fontFeatures:
+                                          AppTypography.tabularFigures),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],

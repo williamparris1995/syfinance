@@ -9,6 +9,7 @@ import 'package:yucai_client/account/domain/repositories/account_repository.dart
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/core/data_refresh.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/selection/tracked_list_view.dart';
@@ -466,29 +467,43 @@ class _DetailContent extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           // 大金额 + chip。用 Wrap 而非 Row —— 窄列（tablet/压缩桌面）下 chip
           // 可自动换到下一行，避免 42px 数字 + chip 溢出。
+          // F82:货币符与金额是同一个数,复制时接成一格(CopyRun)。两段并成一个 Row
+          // 之后间距照旧:Wrap 的 spacing 加在每一对相邻子项之间,原来货币符到金额
+          // 是 4 + 4 + 4,Row 里直接留 12;金额到 chip 不变,还是 4 + 10 + 4。窄列下
+          // 货币符与金额也不会被拆到两行。
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.end,
             spacing: 4,
             runSpacing: 6,
             children: [
-              Text('¥',
-                  style: TextStyle(
-                    fontSize: 20,
-                    color: context.yucai.muted,
-                    fontFamily: AppTypography.displayFamily,
-                    fontFamilyFallback: AppTypography.displayFallback,
-                  )),
-              const SizedBox(width: 4),
-              Text(
-                _formatAmountBody(txn.totalDebitCents),
-                style: TextStyle(
-                  fontSize: 42,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.5,
-                  color: amountColor,
-                  fontFeatures: AppTypography.tabularFigures,
-                  fontFamily: AppTypography.displayFamily,
-                  fontFamilyFallback: AppTypography.displayFallback,
+              CopyRun(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('¥',
+                        style: TextStyle(
+                          fontSize: 20,
+                          color: context.yucai.muted,
+                          fontFamily: AppTypography.displayFamily,
+                          fontFamilyFallback: AppTypography.displayFallback,
+                        )),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        _formatAmountBody(txn.totalDebitCents),
+                        style: TextStyle(
+                          fontSize: 42,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.5,
+                          color: amountColor,
+                          fontFeatures: AppTypography.tabularFigures,
+                          fontFamily: AppTypography.displayFamily,
+                          fontFamilyFallback: AppTypography.displayFallback,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 10),

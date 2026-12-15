@@ -852,6 +852,8 @@ void main() {
     await t.pumpAndSettle();
     await expectPageBodySelectable(t, '紧急备用金');
     await selectAllAndCopy(t);
-    expect(copiedLineStartingWith('关联账户'), '关联账户\t账户 #a1');
+    expect(copiedLineStartingWith('关联账户'), '关联账户 账户 #a1');
+    // 底部操作栏是页身的一部分:两个按钮上的字也在选区里(FR-1)。
+    expect(copiedLineStartingWith('记一笔贡献'), startsWith('记一笔贡献'));
   });
 }

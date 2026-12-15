@@ -1000,37 +1000,40 @@ class _HoldingDetailPageState extends State<HoldingDetailPage> {
         ),
         child: Row(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 5,
-                        height: 5,
-                        decoration:
-                            BoxDecoration(color: tagColor, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(tag,
-                          style: TextStyle(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                              color: tagColor)),
-                      const SizedBox(width: 8),
-                      Text(t.tradeDate,
-                          style: TextStyle(
-                              fontSize: 11.5, color: context.yucai.muted)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text('${_fmtQty(t.quantity)} 股 · ${t.tradeType == TradeType.split ? "—" : _fmtRaw(t.priceCents, currency)}',
-                      style: TextStyle(
-                          fontSize: 11.5,
-                          color: context.yucai.muted,
-                          fontFeatures: AppTypography.tabularFigures)),
-                ],
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 5,
+                          height: 5,
+                          decoration:
+                              BoxDecoration(color: tagColor, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(tag,
+                            style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: tagColor)),
+                        const SizedBox(width: 8),
+                        Text(t.tradeDate,
+                            style: TextStyle(
+                                fontSize: 11.5, color: context.yucai.muted)),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text('${_fmtQty(t.quantity)} 股 · ${t.tradeType == TradeType.split ? "—" : _fmtRaw(t.priceCents, currency)}',
+                        style: TextStyle(
+                            fontSize: 11.5,
+                            color: context.yucai.muted,
+                            fontFeatures: AppTypography.tabularFigures)),
+                  ],
+                ),
               ),
             ),
             Text(amt == 0 ? '—' : _fmtSigned(amt, currency),

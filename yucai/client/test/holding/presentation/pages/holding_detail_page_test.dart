@@ -995,7 +995,7 @@ void main() {
     resumeLifecycle(t);
     await selectAllAndCopy(t);
 
-    final String line = copiedLineStartingWith('买入\t2026-01-15');
+    final String line = copiedLineStartingWith('买入 2026-01-15');
     expect(line, contains('100 股 · \$150.00'));
     expect(line, contains('-\$1,500.00'));
   });
