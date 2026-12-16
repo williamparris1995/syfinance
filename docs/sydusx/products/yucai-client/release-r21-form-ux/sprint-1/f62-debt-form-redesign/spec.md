@@ -6,7 +6,7 @@ status: confirmed
 # F62 债务表单重做 — spec
 
 > 依据:R21 Decisions + OD 对比页 debt-form-ux(用户 2026-10-15 拍板);About Face Ch.15/NN/g/Zuko 调研。
-> 2026-10-15 用户扩展裁定:F62 的表单容器形态(整页/弹窗/sheet)以 [ux-interaction.md](../../../../ux-interaction.md) 规范裁定为准,先规范后实现。
+> 2026-10-15 用户扩展裁定:F62 的表单容器形态(整页/弹窗/sheet)以 [ux-interaction.md](../../../ux-interaction.md) 规范裁定为准,先规范后实现。
 
 ## ADDED Requirements
 

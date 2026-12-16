@@ -8,6 +8,7 @@ keywords: [到期提醒条, 常显, 收件箱, 通知中心, 提醒中心, 托�
 > 2026-09-23。既有:v1.0.10「到期催办提醒」主动瞬态层(系统通知 6h 催办+挂失)已上线;
 > 用户问「重要到期事项能否常显避免忘记 + 行业最佳实践」,brainstorm 收敛三层模型,
 > grill 六决策拍板见 spec.md Grill record。直落 feature(无 release,`direct/` 归置首立)。
+> 2026-12-16 文档布局迁移:本功能由 `products/yucai-client/direct/` 迁入 R16 sprint-3(见 [sprint.md](../sprint.md)),目录里的文件不变;同目录的任务简报与交接档已按新规范移出文档树。
 
 ## Description
 

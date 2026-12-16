@@ -9,7 +9,7 @@ yucai/
   server/           # Go 后端(internal/ DDD 四层 + ent + wire)
   client/           # Flutter 客户端(lib/ DDD 四层 + flutter_bloc + getIt)
 proto/              # proto3 定义(gen Go + Dart stub)
-docs/superpowers/   # brainstorm / specs / plans(SDD 工作流)
+docs/sydusx/        # 项目文档树:portfolio/(全域基线)+ products/<产品>/release-*/sprint-*/<功能>/(规格·设计·计划·台账)
 design-output/      # OD 原型(holding + accounts-responsive)
 ```
 
@@ -72,9 +72,9 @@ design-output/      # OD 原型(holding + accounts-responsive)
 - client 基线:**全绿**(2026-10-08 起,2500+;此前 3-4 fail 的 test drift 已随菜单自适应修复清零,含 receivables_page 2026-08-21 漂移)
 
 ## 工作流(SDD)
-- 创造性工作(新功能/模块)走 brainstorming → spec(`docs/superpowers/specs/`)→ plan(`docs/superpowers/plans/`)→ subagent-driven 实现
+- 创造性工作(新功能/模块)走 sydusx 流程:从 /sydusx-brainstorming 进入;规格、设计、任务计划与台账写在功能目录 `docs/sydusx/products/<产品>/release-<版本>/sprint-<迭代>/<功能>/`;任务简报、评审包放 `.sydusx/<功能>/`(不提交)
 - UI 原型用 **Open Design**(MCP `open-design`),不手写 HTML 中间步骤(详见 memory `od-prototype-to-flutter`)
-- progress ledger:`.superpowers/sdd/progress.md`(gitignored,本地)
+- progress ledger:`docs/sydusx/portfolio/progress.md`(当前产品 / release / sprint / 功能)
 
 ## 相关 memory
 `yucai-dev-env`(dev 环境)/ `yucai-wire-handmaintained`(wire 手改)/ `od-prototype-to-flutter`(OD→Flutter 工作流)/ `holding-asset-management-todo`(holding 系统状态)
@@ -101,4 +101,4 @@ Five default triage labels (needs-triage / needs-info / ready-for-agent / ready-
 
 ### Domain docs
 
-Single-context — `CONTEXT.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+Domain docs live under `docs/sydusx/portfolio/`: `CONTEXT.md` (business term glossary) + `adr/` (one file per ADR). See `docs/agents/domain.md`.

@@ -1,10 +1,9 @@
----
-feature: 2026-08-23-f1-ent-schema-integrity
-current_stage: finish
-status: done
----
+# Code ledger — 2026-08-23-f1-ent-schema-integrity
 
-# State — F1(ent) ent schema 完整性
+> 2026-12-16 文档布局迁移:sydusx 规范已废除 `state.md`(功能进度以产物和 sprint 勾选为准),原 `state.md` 的记录并入本文件;除一级标题降为二级外,内容逐字保留。
+> 原 frontmatter:feature: 2026-08-23-f1-ent-schema-integrity / current_stage: finish / status: done
+
+## State — F1(ent) ent schema 完整性
 
 ## stages
 - analysis: done(2026-08-23;output: spec.md;5 FR 确认)

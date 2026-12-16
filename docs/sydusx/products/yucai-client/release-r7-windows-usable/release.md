@@ -20,7 +20,7 @@
 ### OUT(留后续 release)
 - **Android/移动端**打包与通知 → R8(用户裁定 Windows 优先)。
 - 绑定后离线续写 / 多设备同步 → ticket 16。
-- i18n 阶段二([ADR-006](../adr/index.md#adr-006) 不变)。
+- i18n 阶段二([ADR-006](../../../portfolio/adr/006-ui-chinese-direct.md) 不变)。
 - AI 语音助手 → 后续 feature 待 ticket 化(pivot 记录)。
 - server 改动 → 零(R5 sprint-3[08/09]挂起中)。
 

@@ -129,7 +129,7 @@ status: confirmed
 ### Requirement: FR-5 按日期排序时按月分组,按金额排序时平铺
 - [x] 按日期排序(升序或降序)时,列表 SHALL 按月分段,每段内按日分隔;每一节 SHALL 不滚动就能看到本月的月份、当月笔数和当月的收入、支出小计(月小计)。
 
-> 修改的是 [2026-09-30 交易列表无限滚动改版](../../../../../backlog-infinite-scroll-transactions.md) 的分组显示:月表头只是一条很淡的细带,看不出来是分组。
+> 修改的是 [2026-09-30 交易列表无限滚动改版](../../../release-r16-financial-report/sprint-3/2026-09-29-txn-infinite-scroll/backlog-infinite-scroll-transactions.md) 的分组显示:月表头只是一条很淡的细带,看不出来是分组。
 
 #### Scenario: 桌面窗口里不滚动就能看到本月的分组
 - GIVEN 窗口是 1440×900,筛选是默认的

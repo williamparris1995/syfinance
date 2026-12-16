@@ -30,7 +30,7 @@
 | 2 | wire 手改 | advisory | [CLAUDE.md #2](../../../CLAUDE.md);机器难挡(检测"跑了 CLI"不可行) |
 | 3 | proto regen 双端 | advisory | [CLAUDE.md #5](../../../CLAUDE.md);diff 时间戳检测 ROI 低 |
 | 4 | interface 全量 suite | advisory | [CLAUDE.md #6](../../../CLAUDE.md);测试 gate 已挡回归,全量纪律仍需 |
-| 8 | 中文直写 | advisory | [ADR-006](../products/yucai-client/adr/index.md#adr-006);阶段二要改 i18n,现在 enforce 会绊脚 |
+| 8 | 中文直写 | advisory | [ADR-006](adr/006-ui-chinese-direct.md);阶段二要改 i18n,现在 enforce 会绊脚 |
 | 9 | 测试基线 | advisory | [conventions.md](conventions.md);hook 已做基线容忍(2 文件 drift 放行) |
 
 > ✅ = wall 已落地并触发;⏳ = enforced 已规划,wall 未落地(以 advisory 纪律执行至 audit 09/01 落地)。

@@ -5,7 +5,7 @@
 
 ## 输入来源(step 2 对账)
 
-- **项目文档**:[design-v2.md](../../../../design-v2.md)(视觉 SSOT)· `design-output-v2/ab/assets/theme.css`(令牌+组件类)· [spec.md](../../../products/yucai-client/release-r8-design-v2/sprint-7/2026-09-15-app-menu/spec.md)(FR-1~3)
+- **项目文档**:[design-v2.md](../../design-v2.md)(视觉 SSOT)· `design-output-v2/ab/assets/theme.css`(令牌+组件类)· [spec.md](../../release-r8-design-v2/sprint-7/2026-09-15-app-menu/spec.md)(FR-1~3)
 - **参考产品**:Microsoft Win32 通知区指南(close-to-tray 设置化+首提示);KeePass/Obsidian 关闭确认模式;Windows 11 系统对话框(标题/正文/主次按钮)
 - **用户输入**:grill 四决策(即时退出/首关对话框双按钮+Esc 取消/设置页承载/撤立即检查)
 

@@ -46,7 +46,7 @@
 
 > 2026-08-05 拆分前的耦合里程碑(server+client 共同)。非 canonical release,仅追溯。
 
-- **R1 架构重建** ✅ — Tauri+Rust+React → Go+Flutter 重写([ADR-001](adr/index.md#adr-001),2026-06-09)。
+- **R1 架构重建** ✅ — Tauri+Rust+React → Go+Flutter 重写([ADR-001](adr/001-rewrite-to-go-flutter.md),2026-06-09)。
 - **R2 holding 系统** ✅ — 资产管理 + 收益引擎(XIRR/TWR/Yahoo)+ 双写 + tag/template。
 - **R3 备份/预算/目标/dashboard** ✅ — 本地备份 + budget + goal + dashboard。
 - **R4 auth OIDC** ✅ — 自建密码→OIDC(Google,server+client;Task 13 联调 blocked-on-user)。
@@ -56,8 +56,8 @@
 ## baselines(repo-global,2026-08-01 建立 / 2026-08-05 迁 portfolio/)
 
 `docs/sydusx/portfolio/` 下:
-- [conventions](conventions.md) · [infrastructure](infrastructure.md) · [ci-cd](ci-cd.md) · [ai-harness](ai-harness.md) · [adr cross-cutting](adr/index.md)
-- 产品层:yucai-server / yucai-client 各 [architecture](../products/yucai-server/architecture.md) + [tech-stack](../products/yucai-server/tech-stack.md) + [adr](../products/yucai-server/adr/index.md)。
+- [conventions](conventions.md) · [infrastructure](infrastructure.md) · [ci-cd](ci-cd.md) · [ai-harness](ai-harness.md) · [adr 索引](adr/index.md)
+- 产品层:yucai-server / yucai-client 各 [architecture](../products/yucai-server/architecture.md) + [tech-stack](../products/yucai-server/tech-stack.md);ADR(含产品特定的)统一放在 [portfolio/adr](adr/index.md),一个决策一个文件。
 - 契约:[contracts/yucai-api](contracts/yucai-api/README.md)(server produces / client consumes)。
 
 **harness enforcement wall**(scaffold + e2e 验证 exit 0,2026-08-01):
@@ -77,6 +77,7 @@
 ## R16 发版(2026-09-30,v1.1.0)
 
 **R16 财务报告 release + 四轮 dev 实测热修全部落 main 后发版**。发版内容:F43 七章节财务报告(回放/严格现金流/勾稽/TWR)/F44 规则诊断 MD&A(8 规则+摘要卡)/F45 PDF+Markdown 导出(Noto 全量字体)/F46 LLM 分析师(BYOK/脱敏/免责);热修:余额重推导(历史裸 SQL 漂移)/分类两连坑/无限滚动+月小计/拖选修复(Flutter #153004 规避)+右键菜单/表单历史建议(两列全显)/报表两页挂回 shell+视觉对齐批次(hero 基线/锚点标签)/⑨ 导航 A+B(侧栏折叠+Ctrl+K 命令面板,原型 v10)。发版时门:2473 测全绿+e2e 15/15+analyze 零新增。
+- 热修三件(到期事项常显提醒、导航 A+B、交易列表无限滚动)原先没有 release 归属,文档分别放在 `products/yucai-client/direct/` 和 `docs/sydusx/` 根目录;2026-12-16 文档布局迁移按用户裁定归入 [R16 sprint-3](../products/yucai-client/release-r16-financial-report/sprint-3/sprint.md)。
 
 ## R22 发版(2026-10-29,v1.2.0)
 
@@ -92,11 +93,12 @@
 
 ## 备注
 
+- 2026-12-16 文档布局迁移到 sydusx 最新规范(用户四项裁定):ADR 拆成 `portfolio/adr/` 下一决策一文件,server「多租户」因与 client「组件命名」撞号由 007 改为 008;4 份 `state.md` 并入 `code-ledger.md`;任务简报移出文档树;热修三件归入 R16 sprint-3;`docs/superpowers/` 移除。已知偏差(本轮不动):26 个 `fNN-` 功能目录未加日期前缀;根目录 `design-output*/` 未并入 `prototype/`。
 - 本地 main 与 origin 已同步(2026-08-01 push `ec7dcb2` 后;此前 memory 说"346+ 未 push"已过时)。
 - 基线:go test 全绿 + flutter 3 fail/2 文件 drift(CLAUDE.md 记录值,2026-08-01 验证)。
 - pre-commit 测试 gate hook 已生效 + 实测通过。
 
 ## 历史背景
 
-- 现有 SDD 产物:`docs/superpowers/`(233 specs+plans,2026-05~07-26)。
+- 旧流程的规格与计划 `docs/superpowers/`(specs+plans,2026-05~09)已在 2026-12-16 从仓库移除;要追溯时查 git 历史。
 - 御财审计:`.scratch/yucai-audit/`(16 ticket,9 已决策;01/02/07 已实施,03 事务架构 2026-07-26 落地 11 commits)。

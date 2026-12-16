@@ -1,11 +1,9 @@
----
-feature: 2026-08-01-d5-backup-snapshot
-current_stage: review
-status: done
-grade: L
----
+# Code ledger — 2026-08-01-d5-backup-snapshot
 
-# State — D5 backup 快照隔离
+> 2026-12-16 文档布局迁移:sydusx 规范已废除 `state.md`(功能进度以产物和 sprint 勾选为准),原 `state.md` 的记录并入本文件;除一级标题降为二级外,内容逐字保留。
+> 原 frontmatter:feature: 2026-08-01-d5-backup-snapshot / current_stage: review / status: done / grade: L
+
+## State — D5 backup 快照隔离
 
 ## grade(2026-08-01 用户 confirm)
 - **(A) complexity**: L — cross-module 各 Export port 接受 TxContext(新接口跨模块),但建立在 03 TxContext 模式上(已知)
