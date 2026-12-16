@@ -16,6 +16,8 @@ import 'package:yucai_client/holding/presentation/widgets/perf_curve_chart.dart'
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 PerfPoint _p(DateTime t, double v) => PerfPoint(time: t, value: v);
 
 Widget _routed(Widget child) => MaterialApp(home: Scaffold(body: child));
@@ -179,7 +181,11 @@ void main() {
     expect(chart.data.lineBarsData[0].barWidth, 1.8);
     expect(chart.data.lineBarsData[0].dashArray, isNull); // 实线
   });
-  testWidgets('F82 曲线图里的文字不参与页身的选字(FR-18)', (t) async {
+  // 用户 2026-12-16 裁定:只排除图本身(spec 的 FR-18「图表内部的文字」)。上面那行
+  // (标题、日 / 月 / 年)、图例、图下那排金额是普通的文字,照常可选——「总收益」
+  // 在全应用里只在这里出现。
+  testWidgets('F82 曲线图只排除图本身:图里的文字不参与选字,图外的那几行参与(FR-18)',
+      (t) async {
     await t.pumpWidget(MaterialApp(
         home: Scaffold(
             body: PageTextSelection(
@@ -194,12 +200,14 @@ void main() {
         _p(DateTime(2026, 6, 30), 1050),
       ],
       benchmarkName: '沪深300',
+      foot: const PerfCurveFoot(
+          unrealizedCents: 120000, realizedCents: 30000, totalCents: 150000),
     )))));
     await t.pumpAndSettle();
 
     final PageSelectionController controller =
         PageSelectionScope.of(t.element(find.byType(PerfCurveChart)));
-    final Rect chart = t.getRect(find.byType(PerfCurveChart));
+    final Rect plot = t.getRect(find.byType(LineChart));
     expect(find.descendant(of: find.byType(PerfCurveChart), matching: find.byType(Text)),
         findsWidgets, reason: '夹具前提:图里有文字');
     expect(
@@ -207,9 +215,13 @@ void main() {
             piece.selectable.boundingBoxes.any((Rect r) {
               final Rect g =
                   MatrixUtils.transformRect(piece.selectable.getTransformTo(null), r);
-              return chart.contains(g.topLeft) && chart.contains(g.bottomRight);
+              return plot.contains(g.topLeft) && plot.contains(g.bottomRight);
             })),
         isEmpty,
         reason: '图里的文字不参与选字');
+
+    // 图外的那几行是普通的文字:拖选得到、复制得到。
+    await expectPageBodySelectable(t, '收益曲线');
+    await expectPageBodySelectable(t, '总收益');
   });
 }

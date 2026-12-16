@@ -124,27 +124,29 @@ class PerfCurveChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // F82:不参与页身的选字(spec 的 FR-18)。
-    return SelectionContainer.disabled(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _head(context),
-          if (_hasBenchmark) ...[
-            const SizedBox(height: 8),
-            _legend(context),
-          ],
-          const SizedBox(height: 12),
-          SizedBox(
-            height: height,
-            child: points.length < 2 ? _empty(context) : _chart(context),
-          ),
-          if (foot != null) ...[
-            const SizedBox(height: 12),
-            _foot(context),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _head(context),
+        if (_hasBenchmark) ...[
+          const SizedBox(height: 8),
+          _legend(context),
         ],
-      ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: height,
+          // F82:只有图本身不参与页身的选字(spec 的 FR-18「图表内部的文字」;
+          // 用户 2026-12-16 裁定)。上面那行、图例、图下那排金额是普通的文字,
+          // 照常可选。
+          child: points.length < 2
+              ? _empty(context)
+              : SelectionContainer.disabled(child: _chart(context)),
+        ),
+        if (foot != null) ...[
+          const SizedBox(height: 12),
+          _foot(context),
+        ],
+      ],
     );
   }
 
