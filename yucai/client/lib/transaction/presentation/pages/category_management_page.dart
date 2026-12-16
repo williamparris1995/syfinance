@@ -1789,33 +1789,38 @@ class _IconGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 6,
-      runSpacing: 6,
-      children: [
-        for (final e in _presetIcons)
-          MouseRegion(
-            cursor: SystemMouseCursors.click,
-            child: GestureDetector(
-              key: ValueKey('icon_pick_$e'),
-              onTap: () => onChanged(e),
-              child: Container(
-                width: 38,
-                height: 38,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: e == value ? context.yucai.accentSoft : context.yucai.surface,
-                  border: Border.all(
-                    color: e == value ? context.yucai.accent : context.yucai.border,
-                    width: e == value ? 2 : 1,
+    // F82:选图标的调色板不是内容,不参与选字(FR-6「图标不算文字」;与列表项、
+    // 预览里的表情一致)。
+    return SelectionContainer.disabled(
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final e in _presetIcons)
+            MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                key: ValueKey('icon_pick_$e'),
+                onTap: () => onChanged(e),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color:
+                        e == value ? context.yucai.accentSoft : context.yucai.surface,
+                    border: Border.all(
+                      color: e == value ? context.yucai.accent : context.yucai.border,
+                      width: e == value ? 2 : 1,
+                    ),
+                    borderRadius: BorderRadius.circular(9),
                   ),
-                  borderRadius: BorderRadius.circular(9),
+                  child: Text(e, style: const TextStyle(fontSize: 18)),
                 ),
-                child: Text(e, style: const TextStyle(fontSize: 18)),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

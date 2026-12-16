@@ -499,4 +499,43 @@ void main() {
     await selectAllAndCopy(tester);
     expect((lastCopied ?? '').split('\n'), contains('未命名'));
   });
+
+  // 编辑面板的图标选择器是选图标的调色板,不是内容:网格里的表情同样不参与
+  // 选字(用户 2026-12-16 裁定)。夹具与新建预览都不用这个表情,页面上只此一处。
+  // 这一条把画布真的放大(不用 pumpPage:它只改 MediaQuery 的尺寸,画布还是
+  // 800×600,右栏的图标网格落在画布之外,点不中)。
+  testWidgets('F82 图标选择器网格里的表情拖不出选区,全选也不进复制(FR-6)', (tester) async {
+    tester.view.physicalSize = const Size(2880, 2800);
+    tester.view.devicePixelRatio = 2.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: BlocProvider<CategoryBloc>(
+          create: (_) => CategoryBloc(listUc, createUc, deleteUc, updateUc),
+          child: const CategoryManagementPage(),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final Finder cell = find.byKey(const ValueKey('icon_pick_☕'));
+    expect(cell, findsOneWidget, reason: '夹具前提:选择器里有这个表情');
+    expect(cell.hitTestable(), findsOneWidget, reason: '夹具前提:它在屏上、点得中');
+    final Finder emoji =
+        find.descendant(of: cell, matching: find.byType(Text));
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await markClipboard();
+    final Rect box = tester.getRect(emoji);
+    await dragSelectPoints(
+        tester,
+        Offset(box.left + 1, box.center.dy),
+        Offset(box.right - 1, box.center.dy));
+    expect(pageControllerOf(tester).hasSelection, isFalse,
+        reason: '拖过选择器网格里的表情,没有选中任何文字');
+
+    await selectAllAndCopy(tester);
+    expect(lastCopied, isNot(contains('☕')),
+        reason: '全选不选到选择器网格里的表情');
+  });
 }
