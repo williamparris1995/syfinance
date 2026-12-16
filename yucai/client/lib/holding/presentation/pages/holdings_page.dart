@@ -21,6 +21,7 @@ import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/core/widgets/page_cursor_stack.dart';
@@ -777,7 +778,9 @@ class _ChipsRow extends StatelessWidget {
 
     return SizedBox(
       height: 36,
-      child: ListView.separated(
+      // 横向的按需构建列表:换成 TrackedListView,全选期间把滚出屏幕的片也建出来
+      // (FR-10;用户 2026-12-16 裁定)。
+      child: TrackedListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: entries.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),

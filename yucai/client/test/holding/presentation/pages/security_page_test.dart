@@ -445,6 +445,38 @@ void main() {
     expect(copiedLineStartingWith('证券列表'), '证券列表\t共 3 个');
   });
 
+  // 类型筛选条是横向的按需构建列表:窄窗口下滚出屏幕(连预建区)的片,全选时也要
+  // 建出来选上——FR-10 写的是「全部已加载的文字」(用户 2026-12-16 裁定)。
+  testWidgets('F82 窄窗口:类型筛选条滚出屏幕的片,全选也选得到(FR-10)', (t) async {
+    // 240 宽(预建区在屏外还有 250):八片排不下,最后几片滚出预建区。
+    t.view.physicalSize = const Size(240, 1600);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final List<Security> everyType = <Security>[
+      for (final SecurityType type in SecurityType.values)
+        _sec(
+            id: 's-${type.name}',
+            symbol: 'S-${type.name}',
+            name: 'N-${type.name}',
+            type: type),
+    ];
+    _stubRepo(repo, securities: everyType);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    expect(find.text('其他 1', skipOffstage: false), findsNothing,
+        reason: '夹具前提:筛选条的最后一片在屏外,平时没有建出来');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(
+        copiedLineStartingWith('全部 7'),
+        '全部 7\t股票 1\t基金 1\tETF 1\t债券 1\t黄金 1\t期权 1\t其他 1',
+        reason: '全选把滚出屏幕的片也建出来选上');
+  });
+
   testWidgets('F82 双击「AAPL」:四个字母成为选区(FR-2)', (t) async {
     await setViewport(t);
     _stubRepo(repo, securities: sample);

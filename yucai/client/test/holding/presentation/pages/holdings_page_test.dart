@@ -580,6 +580,45 @@ void main() {
   });
 
 
+  // 类型筛选条是横向的按需构建列表:窄窗口下滚出屏幕(连预建区)的片,全选时也要
+  // 建出来选上——FR-10 写的是「全部已加载的文字」(用户 2026-12-16 裁定)。
+  testWidgets('F82 窄窗口:类型筛选条滚出屏幕的片,全选也选得到(FR-10)', (t) async {
+    // 240 宽(预建区在屏外还有 250):八片排不下,最后几片滚出预建区。
+    t.view.physicalSize = const Size(240, 1600);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final List<Holding> everyType = <Holding>[
+      for (final SecurityType type in SecurityType.values)
+        _holding(
+          id: 'h-${type.name}',
+          symbol: 'S-${type.name}',
+          name: 'N-${type.name}',
+          type: type,
+          quantity: 1,
+          avgCostCents: 100,
+          marketValueCents: 100,
+          unrealizedPnlCents: 0,
+        ),
+    ];
+    await t.pumpWidget(_harness(everyType));
+    await t.pumpAndSettle();
+    expect(find.text('其他 1', skipOffstage: false), findsNothing,
+        reason: '夹具前提:筛选条的最后一片在屏外,平时没有建出来');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+    // 这么窄的窗口里,页面上的统计卡会溢出(与这条用例无关的版面问题,改动前就有):
+    // 把溢出异常取走,不让它判这条用例失败。
+    while (t.takeException() != null) {}
+
+    expect(
+        copiedLineStartingWith('全部 7'),
+        '全部 7\t股票 1\t基金 1\tETF 1\t债券 1\t黄金 1\t期权 1\t其他 1',
+        reason: '全选把滚出屏幕的片也建出来选上');
+  });
+
   testWidgets('F82 手机宽度:统计四格各是一格,全选复制时格间是制表符', (t) async {
     t.view.physicalSize = mobile;
     t.view.devicePixelRatio = 1.0;
