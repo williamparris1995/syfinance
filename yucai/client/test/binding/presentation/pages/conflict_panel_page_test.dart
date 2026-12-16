@@ -22,6 +22,8 @@ import 'package:yucai_client/binding/presentation/pages/conflict_panel_page.dart
 import 'package:yucai_client/core/localdb/sync_state.dart' show SyncModule;
 import 'package:yucai_client/core/theme/app_theme.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 /// 面板专用 fake port:listConflicts 按页队列弹出(耗尽回空页);
 /// resolveConflict 记录调用,可挂闸门控在途时长。
 class _FakePort implements OfflineSyncPort {
@@ -275,6 +277,125 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(cardOf('c1'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    final port = _FakePort(pages: [
+      ConflictPage(items: [_conflict('c1'), _conflict('c2')], totalCount: 2),
+    ]);
+    await pumpPanel(t, port);
+    await t.pump();
+    await t.pump();
+    await expectPageBodySelectable(t, '待处理 2 条');
+  });
+  // F82:出错时面板上的错误文案也是页身上的文字——选得中、复制得到(FR-1)。
+  testWidgets('F82 出错时错误文案能拖选并复制(FR-1)', (tester) async {
+    final port = _FakePort(pages: [
+      ConflictPage(items: [_conflict('c1')], totalCount: 1),
+    ]);
+    final failingPort =
+        _DelegatingPort(port, () => throw Exception('grpc down'));
+    await pumpPanel(tester, failingPort);
+    await tester.pump();
+    await tester.pump();
+    final Finder message = find.textContaining('加载冲突列表失败');
+    expect(message, findsOneWidget, reason: '夹具前提:面板上是错误态');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    pageControllerOf(tester); // 页身接在页面级组件上(没有就在这里失败)
+    await markClipboard();
+    await dragSelectText(tester, message);
+    await pressCtrlC(tester);
+    expect(lastCopied, startsWith('加载冲突列表失败'),
+        reason: '错误文案是页身上的文字:拖得出选区、复制得到');
+  });
+
+  testWidgets('F82 点了才加载的页面:菜单里写「全选已加载的 10 条」(FR-11)', (t) async {
+    final port = _FakePort(pages: [
+      ConflictPage(
+        items: List.generate(
+          10,
+          (i) => _conflict('c$i', serverName: '服务端$i', clientName: '我的$i'),
+        ),
+        totalCount: 25,
+        nextPageToken: 'tok-2',
+      ),
+    ]);
+    await pumpPanel(t, port);
+    await t.pump();
+    await t.pump();
+
+    expect(find.text('待处理 25 条'), findsOneWidget, reason: '页头显示待处理总数 25');
+    expect(find.text('名称:服务端9'), findsNothing, reason: '第 10 张卡在折叠线下');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await dragSelectText(t, find.text('待处理 25 条'));
+    await rightClickAt(t, pointOnSelected(pageControllerOf(t), '待处理 25 条'));
+
+    expect(find.text('全选已加载的 10 条'), findsOneWidget);
+    expect(find.text('全选'), findsNothing);
+
+    await t.tap(find.text('全选已加载的 10 条'));
+    await t.pump();
+    await t.pump();
+    await t.pump();
+    await markClipboard();
+    await pressCtrlC(t);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    final String tenth = lines.firstWhere(
+      (String l) => l.contains('名称:服务端9'),
+      orElse: () => fail('全选后未复制第 10 张卡:$lastCopied'),
+    );
+    expect(tenth, contains('服务端版本\t我的版本'));
+    expect(tenth, contains('\t保留我的'));
+  });
+
+  // 「加载更多」之后已加载的条数变了:菜单里的数跟着变。
+  testWidgets('F82 加载更多之后:菜单里写「全选已加载的 20 条」(FR-11)', (t) async {
+    final port = _FakePort(pages: [
+      ConflictPage(
+        items: List.generate(
+          10,
+          (i) => _conflict('c$i', serverName: '服务端$i', clientName: '我的$i'),
+        ),
+        totalCount: 25,
+        nextPageToken: 'tok-2',
+      ),
+      ConflictPage(
+        items: List.generate(
+          10,
+          (i) => _conflict('d$i', serverName: '服务端1$i', clientName: '我的1$i'),
+        ),
+        totalCount: 25,
+        nextPageToken: 'tok-3',
+      ),
+    ]);
+    // 「加载更多」在列表末尾:缺省的 600 高的面上它还没建出来,窗口放大到放得下 20 张卡。
+    t.view.physicalSize = const Size(1400, 3000);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await pumpPanel(t, port);
+    await t.pump();
+    await t.pump();
+    expect(find.text('加载更多'), findsOneWidget, reason: '夹具前提:还有下一页');
+
+    await t.tap(find.text('加载更多'));
+    await t.pump();
+    await t.pump();
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await dragSelectText(t, find.text('待处理 25 条'));
+    await rightClickAt(t, pointOnSelected(pageControllerOf(t), '待处理 25 条'));
+
+    expect(find.text('全选已加载的 20 条'), findsOneWidget);
+    expect(find.text('全选已加载的 10 条'), findsNothing);
   });
 }
 

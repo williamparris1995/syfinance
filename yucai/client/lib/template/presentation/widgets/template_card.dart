@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/core/recurrence/recurrence_rule_text.dart';
@@ -30,131 +31,134 @@ class TemplateCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = template;
     final (dirLabel, dirColor) = _directionStyle(context, t.direction);
-    return DataCard(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 名称行 + 方向 tag
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        t.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.yucai.fg,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (dirLabel.isNotEmpty) ...[
-                      const SizedBox(width: AppSpacing.xs),
-                      _TagPill(label: dirLabel, color: dirColor),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 4),
-                // 金额 + 周期
-                Row(
-                  children: [
-                    Text(
-                      templateAmountDisplay(t.amountCents),
-                      style: TextStyle(
-                        color: dirColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: AppTypography.tabularFigures,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Flexible(
-                      child: Text(
-                        templateCycleDisplay(t),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: context.yucai.muted,
-                          fontSize: 12.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                // 下次日期
-                if ((t.nextDate ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 2),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 名称行 + 方向 tag
                   Row(
                     children: [
-                      Icon(LucideIcons.calendarClock,
-                          size: 12, color: context.yucai.muted),
-                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          t.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.yucai.fg,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (dirLabel.isNotEmpty) ...[
+                        const SizedBox(width: AppSpacing.xs),
+                        _TagPill(label: dirLabel, color: dirColor),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  // 金额 + 周期
+                  Row(
+                    children: [
                       Text(
-                        '下次 ${t.nextDate}',
+                        templateAmountDisplay(t.amountCents),
                         style: TextStyle(
-                          color: context.yucai.muted,
-                          fontSize: 12,
+                          color: dirColor,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: AppTypography.tabularFigures,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Flexible(
+                        child: Text(
+                          templateCycleDisplay(t),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: context.yucai.muted,
+                            fontSize: 12.5,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ],
-                // 状态 chips
-                if (t.autoRecord || t.paused) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      if (t.autoRecord)
-                        _StatusChip(
-                          icon: LucideIcons.zap,
-                          label: '自动',
-                          color: context.yucai.accent,
+                  // 下次日期
+                  if ((t.nextDate ?? '').isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Icon(LucideIcons.calendarClock,
+                            size: 12, color: context.yucai.muted),
+                        const SizedBox(width: 4),
+                        Text(
+                          '下次 ${t.nextDate}',
+                          style: TextStyle(
+                            color: context.yucai.muted,
+                            fontSize: 12,
+                          ),
                         ),
-                      if (t.paused)
-                        _StatusChip(
-                          icon: LucideIcons.pause,
-                          label: '已暂停',
-                          color: context.yucai.muted,
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
+                  // 状态 chips
+                  if (t.autoRecord || t.paused) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        if (t.autoRecord)
+                          _StatusChip(
+                            icon: LucideIcons.zap,
+                            label: '自动',
+                            color: context.yucai.accent,
+                          ),
+                        if (t.paused)
+                          _StatusChip(
+                            icon: LucideIcons.pause,
+                            label: '已暂停',
+                            color: context.yucai.muted,
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          // trailing actions
-          _IconAction(
-            tooltip: '立即记账',
-            icon: LucideIcons.circlePlay,
-            color: context.yucai.positive,
-            onTap: t.paused ? null : onRecord,
-          ),
-          _IconAction(
-            tooltip: t.paused ? '恢复' : '暂停',
-            icon: t.paused ? LucideIcons.play : LucideIcons.pause,
-            color: context.yucai.muted,
-            onTap: onTogglePause,
-          ),
-          _IconAction(
-            tooltip: '编辑',
-            icon: LucideIcons.pencil,
-            color: context.yucai.muted,
-            onTap: onEdit,
-          ),
-          _IconAction(
-            tooltip: '删除',
-            icon: LucideIcons.trash2,
-            color: context.yucai.negative,
-            onTap: onDelete,
-          ),
-        ],
+            // trailing actions
+            _IconAction(
+              tooltip: '立即记账',
+              icon: LucideIcons.circlePlay,
+              color: context.yucai.positive,
+              onTap: t.paused ? null : onRecord,
+            ),
+            _IconAction(
+              tooltip: t.paused ? '恢复' : '暂停',
+              icon: t.paused ? LucideIcons.play : LucideIcons.pause,
+              color: context.yucai.muted,
+              onTap: onTogglePause,
+            ),
+            _IconAction(
+              tooltip: '编辑',
+              icon: LucideIcons.pencil,
+              color: context.yucai.muted,
+              onTap: onEdit,
+            ),
+            _IconAction(
+              tooltip: '删除',
+              icon: LucideIcons.trash2,
+              color: context.yucai.negative,
+              onTap: onDelete,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -26,6 +26,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:yucai_client/binding/domain/offline_sync_port.dart';
 import 'package:yucai_client/binding/presentation/bloc/conflict_list_bloc.dart';
 import 'package:yucai_client/binding/presentation/widgets/conflict_field_formatter.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 
 class ConflictPanelPage extends StatefulWidget {
@@ -54,54 +57,64 @@ class _ConflictPanelPageState extends State<ConflictPanelPage> {
         surfaceTintColor: Colors.transparent,
         title: const Text('同步冲突'),
       ),
-      body: BlocBuilder<ConflictListBloc, ConflictListState>(
-        builder: (context, state) {
-          if (state.status == ConflictListStatus.loading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state.status == ConflictListStatus.error) {
-            return _ErrorView(message: state.errorMessage ?? '加载失败');
-          }
-          if (state.items.isEmpty) {
-            return const _EmptyView();
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 总数行(权威计数;解决后随重拉收敛)。
-              Padding(
-                padding:
-                    const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md,
-                        AppSpacing.lg, AppSpacing.sm),
-                child: Text(
-                  '待处理 ${state.totalCount} 条',
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: t.warn,
-                      fontWeight: FontWeight.w600),
+      // F82:全页面文字选中与复制(design L10):页面级组件包住整个页身——空态、错误态里的
+      // 文字也在选区里(FR-1)。菜单里写明全选的范围(ADR-9):已经取回的条数,不是待处理的
+      // 总数;取值时读 bloc 当前的状态。
+      body: PageTextSelection(
+        selectAllLabel: SelectAllLabel(
+          unit: '条',
+          loadedCount: () =>
+              context.read<ConflictListBloc>().state.items.length,
+        ),
+        child: BlocBuilder<ConflictListBloc, ConflictListState>(
+          builder: (context, state) {
+            if (state.status == ConflictListStatus.loading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (state.status == ConflictListStatus.error) {
+              return _ErrorView(message: state.errorMessage ?? '加载失败');
+            }
+            if (state.items.isEmpty) {
+              return const _EmptyView();
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 总数行(权威计数;解决后随重拉收敛)。
+                Padding(
+                  padding:
+                      const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.md,
+                          AppSpacing.lg, AppSpacing.sm),
+                  child: Text(
+                    '待处理 ${state.totalCount} 条',
+                    style: TextStyle(
+                        fontSize: 13,
+                        color: t.warn,
+                        fontWeight: FontWeight.w600),
+                  ),
                 ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  padding: const EdgeInsets.only(
-                      left: AppSpacing.lg,
-                      right: AppSpacing.lg,
-                      bottom: AppSpacing.lg),
-                  itemCount:
-                      state.items.length + (state.hasMore ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    // 末位 = 加载更多(hasMore 时);条目卡在前。
-                    if (index == state.items.length) {
-                      return _LoadMoreButton(
-                          token: state.nextPageToken!);
-                    }
-                    return _ConflictCard(item: state.items[index]);
-                  },
+                Expanded(
+                  child: TrackedListView.builder(
+                    padding: const EdgeInsets.only(
+                        left: AppSpacing.lg,
+                        right: AppSpacing.lg,
+                        bottom: AppSpacing.lg),
+                    itemCount:
+                        state.items.length + (state.hasMore ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      // 末位 = 加载更多(hasMore 时);条目卡在前。
+                      if (index == state.items.length) {
+                        return _LoadMoreButton(
+                            token: state.nextPageToken!);
+                      }
+                      return _ConflictCard(item: state.items[index]);
+                    },
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -195,94 +208,97 @@ class _ConflictCard extends StatelessWidget {
     final resolving = context.select<ConflictListBloc, bool>(
         (bloc) => bloc.state.resolvingConflictId == item.conflictId);
     final relTime = ConflictFieldFormatter.relativeTime(item.createdAt);
-    return Container(
-      key: ValueKey('conflict-card-${item.conflictId}'),
-      margin: const EdgeInsets.only(bottom: AppSpacing.md),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: t.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 头行:模块徽章(中文模块名)+ 相对时间。
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
-                decoration: BoxDecoration(
-                  color: t.warn.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Container(
+        key: ValueKey('conflict-card-${item.conflictId}'),
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: t.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 头行:模块徽章(中文模块名)+ 相对时间。
+            Row(
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: t.warn.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    ConflictFieldFormatter.moduleLabel(item.module),
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: t.warn),
+                  ),
                 ),
-                child: Text(
-                  ConflictFieldFormatter.moduleLabel(item.module),
-                  style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.warn),
+                const Spacer(),
+                if (relTime.isNotEmpty)
+                  Text(relTime,
+                      style: TextStyle(fontSize: 11, color: t.muted)),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            // 双栏对照:服务端版本 vs 我的版本(各 formatter 摘要)。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _PayloadColumn(
+                    title: '服务端版本',
+                    lines: ConflictFieldFormatter.summarize(
+                        item.module, item.serverPayload),
+                    emphasize: false,
+                  ),
                 ),
-              ),
-              const Spacer(),
-              if (relTime.isNotEmpty)
-                Text(relTime,
-                    style: TextStyle(fontSize: 11, color: t.muted)),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          // 双栏对照:服务端版本 vs 我的版本(各 formatter 摘要)。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _PayloadColumn(
-                  title: '服务端版本',
-                  lines: ConflictFieldFormatter.summarize(
-                      item.module, item.serverPayload),
-                  emphasize: false,
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: _PayloadColumn(
+                    title: '我的版本',
+                    lines: ConflictFieldFormatter.summarize(
+                        item.module, item.clientPayload),
+                    emphasize: true,
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: _PayloadColumn(
-                  title: '我的版本',
-                  lines: ConflictFieldFormatter.summarize(
-                      item.module, item.clientPayload),
-                  emphasize: true,
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            // 二选一操作(v1 无 merged 编辑器;resolving 中禁用)。
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: resolving
+                        ? null
+                        : () => context.read<ConflictListBloc>().add(
+                            ConflictResolveRequested(
+                                item.conflictId!, 'server')),
+                    child: const Text('保留服务端'),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          // 二选一操作(v1 无 merged 编辑器;resolving 中禁用)。
-          Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: resolving
-                      ? null
-                      : () => context.read<ConflictListBloc>().add(
-                          ConflictResolveRequested(
-                              item.conflictId!, 'server')),
-                  child: const Text('保留服务端'),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: resolving
+                        ? null
+                        : () => context.read<ConflictListBloc>().add(
+                            ConflictResolveRequested(
+                                item.conflictId!, 'client')),
+                    child: const Text('保留我的'),
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: FilledButton(
-                  onPressed: resolving
-                      ? null
-                      : () => context.read<ConflictListBloc>().add(
-                          ConflictResolveRequested(
-                              item.conflictId!, 'client')),
-                  child: const Text('保留我的'),
-                ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

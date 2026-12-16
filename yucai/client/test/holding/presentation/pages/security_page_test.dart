@@ -17,6 +17,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
 import 'package:yucai_client/holding/domain/repositories/holding_repository.dart';
 import 'package:yucai_client/holding/domain/value_objects.dart';
@@ -24,6 +25,8 @@ import 'package:yucai_client/holding/presentation/bloc/holding_bloc.dart';
 import 'package:yucai_client/holding/presentation/widgets/holding_module_tabs.dart';
 import 'package:go_router/go_router.dart';
 import 'package:yucai_client/holding/presentation/pages/security_page.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 /// 包一层 GoRouter(security_page 其他部分仍可能用 GoRouterState.of,保留祖先)。
 Widget _routed(Widget child) => MaterialApp.router(
@@ -406,5 +409,53 @@ void main() {
     expect(find.text('AAPL'), findsOneWidget);
     expect(find.text('510300'), findsOneWidget);
     expect(find.text('GFUND'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await setViewport(t);
+    _stubRepo(repo, securities: sample);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, 'Apple Inc.');
+  });
+
+  testWidgets('F82 全选复制:每张证券卡占一行;搜索框的占位提示不在里面(FR-18)', (t) async {
+    await setViewport(t);
+    _stubRepo(repo, securities: sample);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(
+        copiedLineStartingWith('AAPL'),
+        'AAPL\t股票\tApple Inc.\tNASDAQ\tUSD\t现价 \$185.00\t改价');
+    expect(lastCopied!.split('\n').where((String l) => l.startsWith('510300')),
+        hasLength(1), reason: '三张卡各占一行');
+    expect(lastCopied, isNot(contains('搜索 symbol / 名称')),
+        reason: '输入框的占位提示不参与选字');
+    expect(copiedLineStartingWith('全部 3'),
+        '全部 3\t股票 1\t基金 1\tETF 1',
+        reason: '类型筛选条上的文字各是一格');
+    expect(copiedLineStartingWith('共 3 个证券'),
+        '共 3 个证券 · 行情源 新浪财经', reason: '页头的文字在复制结果里');
+    expect(copiedLineStartingWith('证券列表'), '证券列表\t共 3 个');
+  });
+
+  testWidgets('F82 双击「AAPL」:四个字母成为选区(FR-2)', (t) async {
+    await setViewport(t);
+    _stubRepo(repo, securities: sample);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+
+    await clickAt(t, charPointAt(t, find.text('AAPL'), 1), times: 2);
+
+    expect(selectedTexts(c), 'AAPL');
   });
 }

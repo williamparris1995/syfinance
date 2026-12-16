@@ -9,6 +9,10 @@ import 'package:yucai_client/account/domain/repositories/account_repository.dart
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/core/data_refresh.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
@@ -158,73 +162,76 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
     // 恒渲染:loading/error/deleting 态簇仍在,全动作禁用(操作锚点恒定)。
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: Stack(
-        children: [
-          BlocConsumer<TransactionBloc, TransactionState>(
-            listenWhen: (p, c) =>
-                c is TransactionDeleted || c is TransactionDetailError,
-            listener: (context, state) {
-              if (state is TransactionDeleted) {
-                AppToast.show(context, '已删除', type: ToastType.success);
-                // 跨页刷新:删除已持久化,仪表盘/账户列表等驻留页重拉页面级缓存
-                // (与表单保存成功同一通知器,照设置页导入存档 bump 先例)。
-                GetIt.instance<DataRefreshNotifier>().bump();
-                // pop with true so the originating list refreshes (OD detail 删除后回列表)。
-                // GoRouter.maybeOf 让本页在无 GoRouter 的测试 harness 里也不抛。
-                final router = GoRouter.maybeOf(context);
-                if (router != null) {
-                  router.pop(true);
-                } else {
-                  Navigator.of(context).maybePop(true);
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Stack(
+          children: [
+            BlocConsumer<TransactionBloc, TransactionState>(
+              listenWhen: (p, c) =>
+                  c is TransactionDeleted || c is TransactionDetailError,
+              listener: (context, state) {
+                if (state is TransactionDeleted) {
+                  AppToast.show(context, '已删除', type: ToastType.success);
+                  // 跨页刷新:删除已持久化,仪表盘/账户列表等驻留页重拉页面级缓存
+                  // (与表单保存成功同一通知器,照设置页导入存档 bump 先例)。
+                  GetIt.instance<DataRefreshNotifier>().bump();
+                  // pop with true so the originating list refreshes (OD detail 删除后回列表)。
+                  // GoRouter.maybeOf 让本页在无 GoRouter 的测试 harness 里也不抛。
+                  final router = GoRouter.maybeOf(context);
+                  if (router != null) {
+                    router.pop(true);
+                  } else {
+                    Navigator.of(context).maybePop(true);
+                  }
+                } else if (state is TransactionDetailError) {
+                  AppToast.show(context, state.message, type: ToastType.error);
                 }
-              } else if (state is TransactionDetailError) {
-                AppToast.show(context, state.message, type: ToastType.error);
-              }
-            },
-            buildWhen: (p, c) =>
-                c is TransactionDetailLoading ||
-                c is TransactionDetailLoaded ||
-                c is TransactionDetailError ||
-                c is TransactionDeleting,
-            builder: (context, state) {
-              if (state is TransactionDetailLoading) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (state is TransactionDetailError) {
-                return _PageShell(child: Center(child: Text(state.message)));
-              }
-              final txn = state is TransactionDetailLoaded
-                  ? state.transaction
-                  : (state is TransactionDeleting ? state.previous : null);
-              if (txn != null) {
-                return Stack(
-                  children: [
-                    _PageShell(
-                      child: _DetailContent(
-                        txn: txn,
-                        recent:
-                            state is TransactionDetailLoaded ? state.recent : const [],
-                        isDeleting: state is TransactionDeleting,
-                        accountNameOf: _accountNameOf,
-                        accountTypeOf: _accountTypeOf,
-                        accountOf: _accountOf,
-                        tags: _tags,
+              },
+              buildWhen: (p, c) =>
+                  c is TransactionDetailLoading ||
+                  c is TransactionDetailLoaded ||
+                  c is TransactionDetailError ||
+                  c is TransactionDeleting,
+              builder: (context, state) {
+                if (state is TransactionDetailLoading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (state is TransactionDetailError) {
+                  return _PageShell(child: Center(child: Text(state.message)));
+                }
+                final txn = state is TransactionDetailLoaded
+                    ? state.transaction
+                    : (state is TransactionDeleting ? state.previous : null);
+                if (txn != null) {
+                  return Stack(
+                    children: [
+                      _PageShell(
+                        child: _DetailContent(
+                          txn: txn,
+                          recent:
+                              state is TransactionDetailLoaded ? state.recent : const [],
+                          isDeleting: state is TransactionDeleting,
+                          accountNameOf: _accountNameOf,
+                          accountTypeOf: _accountTypeOf,
+                          accountOf: _accountOf,
+                          tags: _tags,
+                        ),
                       ),
-                    ),
-                    // 交易名经帧回调幂等注入顶栏当前级;放滚动容器外
-                    //(深滚动时 ListView 子项可能离树,不可依赖)。
-                    DetailTitleSync(
-                        title: txn.description.isEmpty ? '(无描述)' : txn.description),
-                  ],
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-          // F59 FR-1:右下角常驻竖排悬浮簇(AppSpacing.lg=28 边距,不随页面滚动移动)。
-          Positioned(
-              right: AppSpacing.lg, bottom: AppSpacing.lg, child: _dock()),
-        ],
+                      // 交易名经帧回调幂等注入顶栏当前级;放滚动容器外
+                      //(深滚动时 ListView 子项可能离树,不可依赖)。
+                      DetailTitleSync(
+                          title: txn.description.isEmpty ? '(无描述)' : txn.description),
+                    ],
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+            // F59 FR-1:右下角常驻竖排悬浮簇(AppSpacing.lg=28 边距,不随页面滚动移动)。
+            Positioned(
+                right: AppSpacing.lg, bottom: AppSpacing.lg, child: _dock()),
+          ],
+        ),
       ),
     );
   }
@@ -460,29 +467,43 @@ class _DetailContent extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           // 大金额 + chip。用 Wrap 而非 Row —— 窄列（tablet/压缩桌面）下 chip
           // 可自动换到下一行，避免 42px 数字 + chip 溢出。
+          // F82:货币符与金额是同一个数,复制时接成一格(CopyRun)。两段并成一个 Row
+          // 之后间距照旧:Wrap 的 spacing 加在每一对相邻子项之间,原来货币符到金额
+          // 是 4 + 4 + 4,Row 里直接留 12;金额到 chip 不变,还是 4 + 10 + 4。窄列下
+          // 货币符与金额也不会被拆到两行。
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.end,
             spacing: 4,
             runSpacing: 6,
             children: [
-              Text('¥',
-                  style: TextStyle(
-                    fontSize: 20,
-                    color: context.yucai.muted,
-                    fontFamily: AppTypography.displayFamily,
-                    fontFamilyFallback: AppTypography.displayFallback,
-                  )),
-              const SizedBox(width: 4),
-              Text(
-                _formatAmountBody(txn.totalDebitCents),
-                style: TextStyle(
-                  fontSize: 42,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.5,
-                  color: amountColor,
-                  fontFeatures: AppTypography.tabularFigures,
-                  fontFamily: AppTypography.displayFamily,
-                  fontFamilyFallback: AppTypography.displayFallback,
+              CopyRun(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text('¥',
+                        style: TextStyle(
+                          fontSize: 20,
+                          color: context.yucai.muted,
+                          fontFamily: AppTypography.displayFamily,
+                          fontFamilyFallback: AppTypography.displayFallback,
+                        )),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        _formatAmountBody(txn.totalDebitCents),
+                        style: TextStyle(
+                          fontSize: 42,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.5,
+                          color: amountColor,
+                          fontFeatures: AppTypography.tabularFigures,
+                          fontFamily: AppTypography.displayFamily,
+                          fontFamilyFallback: AppTypography.displayFallback,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 10),
@@ -684,23 +705,26 @@ class _DetailContent extends StatelessWidget {
       // 分隔线 1 + 间距 10 + 复制 44 + 间距 10 + 删除 44)+ 底边距 28 +
       // 净空 54 = 253;顶部 16 = AppBar 让位后的呼吸位(8-16)。
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 16, AppSpacing.lg, 253),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _pageHead(context),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(flex: 115, child: _summary(context)),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(flex: 100, child: _journal()),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(flex: 82, child: _quickActions(context)),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          _recentPanel(context),
-        ],
+      // F82:全页面文字选中与复制(design L10):滚动区里面套登记处。
+      child: SelectionTrackerScope(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _pageHead(context),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 115, child: _summary(context)),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(flex: 100, child: _journal()),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(flex: 82, child: _quickActions(context)),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            _recentPanel(context),
+          ],
+        ),
       ),
     );
   }
@@ -710,44 +734,47 @@ class _DetailContent extends StatelessWidget {
     return SingleChildScrollView(
       // 底部留白同 desktop(满配簇高 171 + 28 + 净空 54;见 _threeColumn)。
       padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 16, AppSpacing.lg, 253),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _pageHead(context),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _summary(context),
-                    const SizedBox(height: AppSpacing.md),
-                    _journal(),
-                  ],
+      // F82:全页面文字选中与复制(design L10):滚动区里面套登记处。
+      child: SelectionTrackerScope(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _pageHead(context),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _summary(context),
+                      const SizedBox(height: AppSpacing.md),
+                      _journal(),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _quickActions(context),
-                    const SizedBox(height: AppSpacing.md),
-                    _recentPanel(context),
-                  ],
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _quickActions(context),
+                      const SizedBox(height: AppSpacing.md),
+                      _recentPanel(context),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
   /// Mobile:卡片堆叠。
   Widget _stack(BuildContext context) {
-    return ListView(
+    return TrackedListView(
       // 底部留白同 desktop(满配簇高 171 + 28 + 净空 54;见 _threeColumn)。
       padding: const EdgeInsets.fromLTRB(AppSpacing.md, 14, AppSpacing.md, 253),
       children: [

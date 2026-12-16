@@ -22,6 +22,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:yucai_client/account/data/account_local_ds.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
+import 'package:yucai_client/account/presentation/pages/account_detail_page.dart'
+    show AccountDetailPage;
 import 'package:yucai_client/app/app.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart';
@@ -126,7 +128,9 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text(cardName).first);
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(find.text('账户详情'), findsWidgets, reason: '已进详情页');
+    // F58 起标题进了顶栏的面包屑(注入的是账户名),页面上不再有「账户详情」四个字:
+    // 按页面的类型认。这条断言自 F58(2026-10-12)起一直红,F82 任务 13 改过来。
+    expect(find.byType(AccountDetailPage), findsOneWidget, reason: '已进详情页');
   }
 
   /// 详情页 ListView 懒构建:先从内容区坐标逐屏拖动直到目标已构建,再
@@ -182,7 +186,8 @@ void main() {
     expect(find.textContaining('均以此数为准'), findsOneWidget);
 
     // 还款对话框:全额(上期账单)¥2,000.00 —— 与面板应答大字同数闭环。
-    await t.tap(find.text('还款').first);
+    // 还款入口:提醒条上没有按钮,在右下角的悬浮簇里(图标按钮,提示文字「还款」)。
+    await t.tap(find.byTooltip('还款').first);
     await t.pumpAndSettle(const Duration(seconds: 2));
     expect(find.textContaining('全额(上期账单)'), findsOneWidget);
     expect(find.text('¥2,000.00'), findsWidgets,

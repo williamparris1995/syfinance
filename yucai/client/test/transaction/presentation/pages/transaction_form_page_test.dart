@@ -37,6 +37,8 @@ import 'package:yucai_client/transaction/domain/repositories/transaction_reposit
 import 'package:yucai_client/transaction/presentation/bloc/transaction_form_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_form_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _FakeAccountRepo extends Mock implements AccountRepository {}
 
@@ -229,14 +231,14 @@ void main() {
   /// Pumps the page inside a BlocProvider at a fixed viewport width. Also
   /// awaits the async account load so the form is rendered.
   Future<void> pumpPage(WidgetTester tester, double width,
-      {String? initialAccountId}) async {
-    await tester.binding.setSurfaceSize(Size(width, 1000));
+      {double height = 1000, String? initialAccountId}) async {
+    await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final bloc = TransactionFormBloc(txnRepo, accountRepo)
       ..add(const LoadAccountsRequested());
     await tester.pumpWidget(
       MediaQuery(
-        data: MediaQueryData(size: Size(width, 1000)),
+        data: MediaQueryData(size: Size(width, height)),
         child: MaterialApp(
           home: TransactionFormPage(
               bloc: bloc, initialAccountId: initialAccountId),
@@ -1104,4 +1106,31 @@ void main() {
       expect(shown.time, '08:05');
     });
   });
+  // ───────────────────── F82: 表单页不参与选字 ─────────────────────
+
+  // 守护用例(FR-18):记一笔表单里没有页面级组件,说明文字上拖选不出选区,按
+  // Ctrl+C 也复制不到东西。录入提示在表单和预览的下面,窗口要够高。
+  testWidgets('F82 表单里的说明文字上拖选:没有选中任何文字(FR-18)', (tester) async {
+    await pumpPage(tester, 1024, height: 3000);
+    expect(find.byType(PageTextSelection), findsNothing,
+        reason: '夹具前提:表单页里没有页面级组件');
+    for (final String note in <String>[
+      '录入提示',
+      '金额支持小数与千分位；保存后该分录将自动过账至对应账户，并在月度报表与对账单中体现。',
+      '（可多选）',
+    ]) {
+      final Finder finder = find.text(note);
+      expect(finder.hitTestable(), findsOneWidget,
+          reason: '夹具前提:「$note」在屏上');
+
+      installClipboardMock(tester);
+      resumeLifecycle(tester);
+      await markClipboard();
+      await dragSelectText(tester, finder);
+      await pressCtrlC(tester);
+      expect(lastCopied, '@',
+          reason: '在「$note」上拖选、按 Ctrl+C:剪贴板还是记号,没有选中任何文字');
+    }
+  });
+
 }

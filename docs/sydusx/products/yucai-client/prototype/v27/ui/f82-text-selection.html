@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>御财 v2 · 全页面文字选中与复制 形态对比</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem('yc2-theme') || 'dark';</script>
+<link rel="stylesheet" href="../../../../../../../design-output-v2/ab/assets/theme.css?v=4">
+<style>
+  /* ============================================================
+     页面专属:交易记录列表 形态对比(F81)
+     骨架自 base.html fork,零硬编码色值,全 var(--*)
+     页面类前缀 tl-;字号只用底版出现过的值
+     ============================================================ */
+  body{height:auto}
+  .rd-wrap{max-width:1100px;margin:0 auto}
+  .du-sec{margin-bottom:30px;scroll-margin-top:76px}
+
+  /* —— 区块头(照底版) —— */
+  .sec-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+  .sec-idx{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);flex:none}
+  .sec-title{font-size:16px;font-weight:700}
+  .sec-sub{font-size:12px;color:var(--muted)}
+  .badge-rec{margin-left:auto;font-size:11.5px;font-weight:800;padding:4px 12px;border-radius:999px;background:var(--btn-bg);color:var(--btn-fg);box-shadow:var(--btn-shadow);letter-spacing:1px}
+
+  /* —— 背景卡行(照底版) —— */
+  .vio-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+  .vio-row:last-child{border-bottom:0}
+  .vno{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);margin-top:1px}
+  .vio-row b{font-size:13px}
+  .vio-row p{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.65}
+
+  /* —— 对比网格与通用小件(照底版) —— */
+  .rd-grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .rd-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}
+  .rd-grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .rd-grid3 > *,.rd-grid2 > *,.rd-grid5 > *,.sum-strip > *{min-width:0}
+  .cu-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap}
+  .cu-head h3{font-size:13.5px;font-weight:700}
+  .cap{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:12px}
+  .rd-ph{color:var(--muted);opacity:.5}
+  .rd-hi{border-color:var(--acc)}
+  .rd-diff{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:3px}
+  .rd-diff > *{min-width:0}
+  .rd-diff .cap{margin:0}
+  .rd-field-hint{margin:0}
+  .seg-sm{display:flex;gap:4px;background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:11px;padding:3px}
+  .seg-sm a{font-size:12px;font-weight:700;color:var(--muted);border-radius:8px;padding:6px 13px}
+  .seg-sm a.on{background:var(--btn-bg);color:var(--btn-fg)}
+  .mini-badge{display:inline-block;font-size:10px;font-weight:800;color:var(--btn-fg);background:var(--btn-bg);border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:1px}
+  .tab-note{font-size:11.5px;color:var(--muted);margin-top:12px;line-height:1.7}
+  .tl-pick{margin-top:10px;color:var(--fg);font-weight:600}
+  .tl-lead{margin-top:0;margin-bottom:14px}
+
+  /* —— tl:交易记录页缩略与区块一(范围控件) —— */
+  .tl-stack{display:grid;gap:16px}
+  .tl-stack > *,.tl-sum > *,.tl-mgrid > *,.tl-custom-dates > *{min-width:0}
+  .tl-page{background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:16px}
+  .tl-ph{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .tl-ph-title{font-size:16px;font-weight:700;line-height:1.3}
+  .tl-ph-sub{font-size:12px;color:var(--muted);margin-top:3px}
+  .tl-btn-sm{padding:6px 12px;border-radius:9px;font-size:12.5px;gap:5px}
+  .tl-btn-sm .ic{width:14px;height:14px}
+
+  .tl-filter{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tl-filter-wrap{row-gap:8px}
+  .tl-search{width:170px;padding:0 10px;height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);gap:6px}
+  .tl-search .ic{width:14px;height:14px}
+  .tl-search input{font-size:12px}
+  .tl-type-seg{height:30px;align-items:center;padding:2px;border-radius:9px;gap:2px}
+  .tl-type-seg a{font-size:12px;padding:3px 9px;border-radius:7px;white-space:nowrap;line-height:1.4}
+  .tl-dd{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:8px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:12.5px;color:var(--fg);white-space:nowrap;cursor:pointer}
+  .tl-dd .tl-chev{width:13px;height:13px;color:var(--muted);transform:rotate(90deg);flex:none}
+  .tl-dd-hi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--surface));color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-dd-hi{color:var(--acc)}
+  .tl-dd-hi .tl-chev{color:var(--acc)}
+  .tl-seg-hi{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 16%,transparent)}
+  .tl-reset{font-size:12px;color:var(--muted);padding:0 6px;height:30px;display:inline-flex;align-items:center;cursor:pointer}
+  .tl-inline-note{font-size:11px;color:var(--muted);white-space:nowrap}
+  .tl-break{flex-basis:100%;height:0}
+
+  .tl-date-group{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .tl-date-in{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 9px;border-radius:8px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:12px;color:var(--fg);white-space:nowrap}
+  .tl-date-in .ic{width:13px;height:13px;color:var(--muted);flex:none}
+  .tl-date-in.rd-hi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--surface))}
+  .tl-date-sep{font-size:12px;color:var(--muted)}
+  .tl-apply-sm{height:30px;padding:0 11px;border-radius:8px;font-size:12px}
+  .tl-quick-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 12px;font-size:11.5px;color:var(--muted)}
+  .tl-qlink{color:var(--link);font-weight:600}
+  .tl-qlink-on{color:var(--acc-deep);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+  [data-theme="dark"] .tl-qlink-on{color:var(--acc)}
+
+  .tl-pop-dock{display:flex;align-items:flex-start;gap:12px;margin:-4px 0 14px;flex-wrap:wrap}
+  .tl-pop-dock-mid{padding-left:360px}
+  .tl-pop-dock-date{padding-left:410px}
+  .tl-range-pop{width:300px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:12px}
+  .tl-pop-narrow{width:260px;max-width:100%}
+  .tl-pop-tag{font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:600}
+  .tl-presets{display:grid;gap:2px}
+  .tl-presets > *{min-width:0}
+  .tl-preset{display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 10px;border-radius:8px;font-size:12.5px;color:var(--fg)}
+  .tl-preset-on{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-preset-on{color:var(--acc)}
+  .tl-preset-mark{font-size:11px;font-weight:700}
+  .tl-pop-div{height:1px;background:var(--line);margin:10px 0}
+  .tl-yr-bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12.5px;font-weight:700}
+  .tl-yr-btn{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);font-size:13px}
+  .tl-mgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+  .tl-mcell{height:26px;border-radius:6px;display:grid;place-items:center;font-size:11.5px;color:var(--muted);background:var(--surface-2);border:1px solid transparent}
+  .tl-mcell-on{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc-deep);border-color:var(--acc);font-weight:700}
+  [data-theme="dark"] .tl-mcell-on{color:var(--acc)}
+  .tl-custom-row{display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap}
+  .tl-custom-dates{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:1;min-width:180px}
+  .tl-cd-item{display:flex;flex-direction:column;gap:3px}
+  .tl-cd-lb{font-size:10px;color:var(--muted);font-weight:600}
+  .tl-cd-val{height:28px;padding:0 7px;border-radius:7px;background:var(--surface-2);border:1px solid var(--border);display:flex;align-items:center;font-size:11.5px;color:var(--fg)}
+
+  .tl-sum{grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:0}
+  .tl-page .tl-sum .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+  .tl-sum .mini-head{margin-bottom:6px;gap:6px}
+  .tl-sum .mini-title{font-size:12px}
+  .tl-sum .mini-big{font-size:16px;margin-bottom:0;line-height:1.25}
+  .tl-amt-pos{color:var(--pos)}
+  .tl-amt-neg{color:var(--neg)}
+  .tl-amt-fg{color:var(--fg)}
+  .tl-avg-sub{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4}
+
+  /* —— tl:区块二(按月分段与表格卡) —— */
+  .tl-card-tight{padding:14px}
+  .tl-page-compact{padding:12px}
+  .tl-page-compact .tl-ph{margin-bottom:10px}
+  .tl-page-compact .tl-ph-title{font-size:14px}
+  .tl-page-compact .tl-ph-sub{font-size:11px}
+  .tl-page-compact .tl-btn-sm{padding:4px 9px;font-size:11.5px}
+  .rd-grid3 .tl-sum{grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px}
+  .rd-grid3 .tl-sum:last-child{margin-bottom:0}
+  .rd-grid3 .tl-page .tl-sum .card{padding:8px 10px}
+  .rd-grid3 .tl-sum .mini-head{margin-bottom:4px}
+  .rd-grid3 .tl-sum .mini-title{font-size:11.5px;line-height:1.35}
+  .rd-grid3 .tl-sum .mini-big{font-size:14px}
+  .rd-grid3 .tl-avg-sub{font-size:10px}
+
+  .tl-page .tlist.card,.tl-page .tl-list.card{padding:0;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+  .tlist .grid-head,.tlist .grid-row{grid-template-columns:38px minmax(0,1.35fr) 32px 44px 66px;gap:6px;padding:7px 8px;border-radius:0}
+  .tlist .grid-head{padding:8px 8px;border-bottom:1px solid var(--line);font-size:10px;background:var(--surface-2)}
+  .tlist .grid-head > *,.tlist .grid-row > *{min-width:0}
+  .tlist .c-date{font-size:11px;white-space:nowrap}
+  .tlist .c-main{overflow:hidden}
+  .tlist .c-main .g-strong{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tlist .g-acct{display:none}
+  .tlist .tl-cat{font-size:11px;white-space:nowrap}
+  .tlist .c-acct{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tlist .c-amt{font-size:11.5px;white-space:nowrap}
+  .tcell-r{text-align:right}
+  .g-num.tr{color:var(--cyan)}
+
+  .tl-month{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;min-height:36px;padding:6px 10px;background:color-mix(in srgb,var(--acc) 10%,var(--surface));border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  .tl-month-title{font-size:13.5px;font-weight:700;color:var(--fg)}
+  .tl-month-sub{font-size:11.5px;color:var(--muted)}
+  .tl-month-sticky{border-top:2px solid var(--acc);box-shadow:var(--shadow)}
+  .tl-sticky-note{font-size:10px;color:var(--acc-deep);background:color-mix(in srgb,var(--acc) 12%,var(--surface));padding:4px 10px;border-bottom:1px dashed var(--acc);line-height:1.4}
+  [data-theme="dark"] .tl-sticky-note{color:var(--acc)}
+  .tl-scroll-clip{overflow:hidden;position:relative}
+  .tl-scroll-peek{margin-top:-13px;opacity:.62}
+  .tl-day{min-height:26px;padding:4px 10px;display:flex;align-items:center;font-size:11px;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
+  .tl-ellipsis{text-align:center;font-size:11px;color:var(--muted);padding:7px 8px;border-bottom:1px solid var(--line)}
+  .tl-more{text-align:center;font-size:11.5px;color:var(--muted);padding:9px 8px}
+
+  .tl-mcard-stack{display:grid;gap:12px}
+  .tl-mcard-stack > *{min-width:0}
+  .tl-page .tl-head-card.card{padding:0;overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+  .tl-head-card .grid-head{border-bottom:0}
+  .tl-page .tl-mcard.card{padding:0;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+  .tl-mcard-head{margin-bottom:0;padding:9px 10px;background:color-mix(in srgb,var(--acc) 7%,var(--surface));border-bottom:1px solid var(--border);flex-wrap:wrap;gap:4px 8px}
+  .tl-mcard-head h4{font-size:13.5px;font-weight:700}
+
+  /* —— tl:区块三(汇总卡与页头联动) —— */
+  .tl-plan-block{margin-bottom:18px}
+  .tl-plan-block:last-of-type{margin-bottom:0}
+  .tl-plan-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+  .tl-plan-title{font-size:14px;font-weight:700}
+  .tl-sub-hi{color:var(--acc-deep);font-weight:600}
+  [data-theme="dark"] .tl-sub-hi{color:var(--acc)}
+  .tl-title-hi{color:var(--acc-deep)}
+  [data-theme="dark"] .tl-title-hi{color:var(--acc)}
+
+  /* —— 窄窗格(<900px)压回桌面布局:侧栏与面包屑保持可见 —— */
+  @media (max-width:900px){
+    body{display:grid;grid-template-columns:236px 1fr}
+    body>*{min-width:0}
+    .sidebar{display:flex}
+    .crumb{display:block}
+    .topbar{padding:14px 20px;gap:12px}
+    .search{width:180px;flex:none}
+    .page{padding:24px 20px 48px}
+    .page-head{flex-direction:row;align-items:flex-end;gap:16px}
+    .page-head h1{font-size:24px}
+    .bottom-nav{display:none}
+    .tl-pop-dock-mid,.tl-pop-dock-date{padding-left:0}
+    .tl-sum{grid-template-columns:repeat(2,1fr)}
+    .tl-search{width:150px}
+  }
+
+  /* —— tl:区块四(右键菜单、选中文字与预填表单) —— */
+  .tl-sel{background:color-mix(in srgb,var(--acc) 30%,transparent);border-radius:3px;padding:0 2px}
+  .tl-row-act{background:color-mix(in srgb,var(--acc) 8%,var(--surface-2))}
+  .tl-menu-wrap{padding:4px 10px 10px;display:flex;justify-content:flex-start}
+  .tl-menu-wrap-s{padding-left:48px}
+  .tl-menu-wrap-r{padding-left:72px}
+  .tl-menu{width:190px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow),0 8px 22px color-mix(in srgb,var(--bg) 55%,transparent);padding:4px}
+  .tl-mi{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:7px;font-size:13px;color:var(--fg);border:1px solid transparent}
+  .tl-mi .ic{width:15px;height:15px;color:var(--muted);flex:none}
+  .tl-mi-hi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);font-weight:700;color:var(--acc-deep)}
+  [data-theme="dark"] .tl-mi-hi{color:var(--acc)}
+  .tl-mi-hi .ic{color:var(--acc)}
+  .tl-mi-tag{margin-left:auto;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc-deep)}
+  [data-theme="dark"] .tl-mi-tag{color:var(--acc)}
+  .tl-mi-div{height:1px;background:var(--line);margin:3px 6px}
+  .tl-mi-danger{color:var(--neg)}
+  .tl-mi-danger .ic{color:var(--neg)}
+
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:11px;padding:4px;margin-bottom:12px}
+  .seg > *{min-width:0}
+  .seg a{text-align:center;padding:6px 0;border-radius:8px;font-weight:700;font-size:12.5px;color:var(--muted)}
+  .seg a.on{background:var(--btn-bg);color:var(--btn-fg);box-shadow:var(--btn-shadow)}
+  .frow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+  .frow > *{min-width:0}
+  .f-field{background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+  .f-field .fl{font-size:10px;color:var(--muted);font-weight:600;letter-spacing:.5px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+  .f-field .fv{font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--fg)}
+  .f-field .fv .ic{width:13px;height:13px;color:var(--muted);flex:none}
+  .f-field.tl-wide{grid-column:1/-1}
+
+  .tl-form{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
+  .tl-form-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .tl-form-title{font-size:14px;font-weight:700}
+  .tl-famt{display:flex;align-items:baseline;justify-content:center;gap:4px;padding:6px 0 12px}
+  .tl-famt-cur{font-size:16px;font-weight:700;color:var(--muted)}
+  .tl-famt-val{font-size:24px;font-weight:800;color:var(--fg);line-height:1.1}
+  .tl-fhi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 9%,var(--surface))}
+  .tl-fhi-val{color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-fhi-val{color:var(--acc)}
+  .tl-now-tag{font-size:10px;font-weight:700;color:var(--acc-deep)}
+  [data-theme="dark"] .tl-now-tag{color:var(--acc)}
+  .tl-factions{display:flex;gap:8px;margin-top:10px}
+  .tl-factions .btn-ghost,.tl-factions .btn-primary{justify-content:center;padding:7px 12px;border-radius:9px;font-size:12.5px}
+  .tl-factions .btn-ghost{flex:1}
+  .tl-factions .btn-primary{flex:1.6}
+  @media (max-width:900px){
+    .tl-menu-wrap-s,.tl-menu-wrap-r{padding-left:10px}
+  }
+
+  /* —— tl:区块五(手机宽度、抽屉、空状态与入口特写) —— */
+  .tl-phones{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;align-items:flex-start}
+  .tl-phone{width:390px;max-width:100%;border-radius:24px;border:1px solid var(--border);background:var(--bg);padding:16px;position:relative;overflow:hidden;box-shadow:var(--shadow)}
+  .tl-phone-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .tl-phone-title{font-size:16px;font-weight:700;line-height:1.3}
+  .tl-phone-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .tl-phone-fbtn{width:32px;height:32px;border-radius:9px}
+  .tl-phone-fbtn .ic{width:15px;height:15px}
+  .tl-phone-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .tl-phone-sum > *{min-width:0}
+  .tl-phone-sc{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:8px 9px;box-shadow:var(--shadow)}
+  .tl-phone-sc .mini-title{font-size:11px;display:block;margin-bottom:3px}
+  .tl-phone-sv{font-size:13.5px;font-weight:800;line-height:1.25}
+  .tl-pmonth{border-radius:10px;border:1px solid var(--border);margin-bottom:8px}
+  .tl-pday{font-size:11.5px;color:var(--muted);font-weight:600;padding:6px 4px 5px}
+  .tl-pcards{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:6px;box-shadow:var(--shadow)}
+  .tl-prow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .tl-prow:last-child{border-bottom:0}
+  .tl-prow-main{min-width:0;flex:1}
+  .tl-prow-name{font-size:13.5px;font-weight:600;color:var(--fg)}
+  .tl-prow-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .tl-prow-amt{font-size:13.5px;font-weight:700;white-space:nowrap}
+  .tl-phone-foot{display:flex;justify-content:flex-end;margin-top:12px}
+  .tl-phone-fab{width:46px;height:46px;border-radius:50%;background:var(--fab-bg);color:var(--fab-fg);box-shadow:var(--fab-shadow);border:0;display:grid;place-items:center;cursor:pointer}
+
+  .tl-phone-sheet-frame{padding:0}
+  .tl-phone-bg-peek{padding:14px 16px 12px;opacity:.42}
+  .tl-sheet-scrim{background:color-mix(in srgb,var(--fg) 8%,transparent);padding-top:8px}
+  .tl-sheet{background:var(--surface);border-top:1px solid var(--border);border-radius:18px 18px 0 0;padding:10px 14px 16px;box-shadow:var(--shadow)}
+  .tl-sheet-bar{width:34px;height:4px;border-radius:999px;background:var(--border);margin:0 auto 10px}
+  .tl-sheet-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .tl-sheet-title{font-size:14px;font-weight:700}
+  .tl-sheet-sec{margin-bottom:12px}
+  .tl-sheet-lb{font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:7px}
+  .tl-sheet-pills{display:flex;flex-wrap:wrap;gap:6px}
+  .tl-spill{height:28px;padding:0 11px;border-radius:999px;display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--muted);background:var(--surface-2);border:1px solid var(--border)}
+  .tl-spill-on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-spill-on{color:var(--acc)}
+  .tl-mgrid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .tl-mgrid-4 > *{min-width:0}
+  .tl-mgrid-4 .tl-mcell{height:30px;font-size:12px}
+  .tl-sheet-dates{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tl-sheet-dates > *{min-width:0}
+  .tl-sheet-hint{font-size:11px;color:var(--muted);margin-top:5px}
+  .tl-sheet-div{height:1px;background:var(--line);margin:12px 0}
+  .tl-sheet-mini{display:grid;gap:8px;margin-bottom:12px}
+  .tl-sheet-mini > *{min-width:0}
+  .tl-sheet-search{width:100%}
+  .tl-sheet-apply{width:100%;justify-content:center;padding:10px 14px;border-radius:11px;font-size:13.5px}
+
+  .tl-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px 16px;gap:8px}
+  svg.ic.tl-empty-ic{width:48px;height:48px;stroke-width:1.4;color:var(--muted);opacity:.65}
+  .tl-empty-title{font-size:14px;font-weight:700;color:var(--fg);margin-top:4px}
+  .tl-empty-desc{font-size:12.5px;color:var(--muted);margin-bottom:6px}
+
+  .tl-entry-col{display:flex;flex-direction:column;gap:8px}
+  .tl-entry-meta{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .tl-entry-lb{font-size:12.5px;font-weight:700;color:var(--fg)}
+  .tl-entry{background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:14px}
+  .tl-entry-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
+  .tl-entry-hd{margin-bottom:10px;flex-wrap:wrap}
+  .tl-entry-hd h4{font-size:14px;font-weight:700;display:flex;align-items:center;gap:6px}
+  .tl-entry-btn{font-size:12px;font-weight:700;color:var(--acc-deep);border:1px solid var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:8px;padding:2px 6px;white-space:nowrap}
+  [data-theme="dark"] .tl-entry-btn{color:var(--acc)}
+  .tl-entry-cands{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;margin-bottom:10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)}
+  .tl-ec{display:inline-flex;align-items:center;font-size:11.5px;color:var(--muted);padding:3px 8px;border-radius:7px;background:var(--surface);border:1px solid var(--border)}
+  .tl-ec-on{border-color:var(--acc);color:var(--acc-deep);background:color-mix(in srgb,var(--acc) 10%,var(--surface));font-weight:700}
+  [data-theme="dark"] .tl-ec-on{color:var(--acc)}
+  .tl-txn-ic{font-size:12px;font-weight:700;color:var(--muted)}
+
+  /* —— tl:区块六(全宽表格、按金额排序与决策清单) —— */
+  .tl-list-gap{margin-top:12px}
+  .tl-list-wide .grid-head,.tl-list-wide .grid-row{grid-template-columns:76px minmax(0,1.4fr) 88px 148px 110px;gap:12px;padding:10px 14px}
+  .tl-list-wide .grid-head{font-size:11.5px;padding:9px 14px}
+  .tl-list-wide .c-date,.tl-list-wide .tl-cat,.tl-list-wide .c-acct{font-size:12px}
+  .tl-list-wide .c-main .g-strong{font-size:13.5px}
+  .tl-list-wide .c-amt{font-size:13px}
+  .tl-tbl-wrap{overflow-x:auto}
+  .cmp{width:100%;border-collapse:collapse;font-size:12.5px}
+  .cmp th,.cmp td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;line-height:1.65}
+  .cmp thead th{font-size:11.5px;color:var(--muted);letter-spacing:.5px;font-weight:700}
+  .cmp td.dim{font-weight:700;white-space:nowrap;color:var(--fg)}
+  .cmp .col-r{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+  .cmp thead th.col-r{color:var(--nav-active-fg);border-bottom:2px solid var(--acc)}
+  .tl-cmp tr:last-child td{border-bottom:0}
+  .tl-jump{color:var(--fg)}
+  .tl-jump:hover{color:var(--link);text-decoration:underline;text-underline-offset:3px}
+  .tl-rec-val{font-weight:700;color:var(--acc-deep)}
+  [data-theme="dark"] .tl-rec-val{color:var(--acc)}
+  .tl-rec-note{color:var(--muted);font-size:12px}
+  @media (max-width:900px){
+    .tl-list-wide .grid-head,.tl-list-wide .grid-row{grid-template-columns:50px minmax(0,1.2fr) 44px 104px 86px;gap:6px;padding:8px 10px}
+    .tl-list-wide .c-main .g-strong{font-size:12px}
+    .tl-list-wide .c-amt{font-size:12px}
+    .tl-list-wide .c-date,.tl-list-wide .tl-cat,.tl-list-wide .c-acct{font-size:11px}
+    .tl-cmp th,.tl-cmp td{padding:9px 10px;font-size:12px}
+    .tl-cmp td.dim{white-space:normal}
+  }
+  /* landing patch: centring boxes state min-width:0 for children explicitly */
+  .sec-idx>*,.vno>*,.tl-yr-btn>*,.tl-mcell>*,.tl-phone-fab>*{min-width:0}
+  .tl-sticky-cap{color:var(--acc-deep)}
+  [data-theme="dark"] .tl-sticky-cap{color:var(--acc)}
+  /* —— ts:全页面文字选中与复制(F82);骨架、令牌与右键菜单样式沿用 v26 —— */
+  .ts-mock{background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:16px;min-width:0}
+  .ts-mock-title{font-size:16px;font-weight:700;margin-bottom:12px}
+  .ts-rows{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  .ts-row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);font-size:12.5px}
+  .ts-row:last-child{border-bottom:0}
+  .ts-row > *{min-width:0}
+  .ts-row.ts-head{background:var(--chip-bg);color:var(--muted);font-weight:700;font-size:11.5px}
+  .ts-r{text-align:right}
+  .ts-kv{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .ts-kv:last-child{border-bottom:0}
+  .ts-kv > *{min-width:0}
+  .ts-kv span{color:var(--muted)}
+  .ts-acct{display:grid;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px}
+  .ts-acct > *{min-width:0}
+  .ts-acct-name{font-size:14px;font-weight:700}
+  .ts-acct-bal{font-size:20px;font-weight:800}
+  .ts-acct-type{font-size:11.5px;color:var(--muted)}
+  .ts-sheet{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--border);border-radius:10px;overflow:hidden;font-size:12.5px;background:var(--surface)}
+  .ts-sheet > *{min-width:0;padding:7px 10px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+  .ts-sheet > .ts-h{background:var(--chip-bg);color:var(--muted);font-weight:700;font-size:11.5px}
+  .ts-sheet > .ts-sep{grid-column:1/-1;color:var(--muted)}
+  .ts-raw{font-size:12.5px;line-height:1.7;padding:10px 12px;background:var(--chip-bg);border-radius:10px;overflow-wrap:anywhere}
+  .ts-tool{display:inline-flex;gap:2px;padding:4px;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow)}
+  .ts-tool span{font-size:13px;font-weight:600;color:var(--fg);padding:6px 14px;border-radius:7px}
+  .ts-handle{display:inline-block;width:3px;height:14px;background:var(--acc);border-radius:2px;vertical-align:-2px;margin:0 1px}
+  .tl-row-amt{box-shadow:inset 0 0 0 1px var(--acc);border-radius:4px}
+  @media (max-width:900px){.ts-sheet{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+</style>
+<body>
+
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><line x1="3" y1="21" x2="21" y2="21"/><line x1="7" y1="21" x2="7" y2="13"/><line x1="12" y1="21" x2="12" y2="5"/><line x1="17" y1="21" x2="17" y2="9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></symbol>
+  <symbol id="i-landmark" viewBox="0 0 24 24"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></symbol>
+  <symbol id="i-upright" viewBox="0 0 24 24"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.42 0l8.58-8.58a1 1 0 0 0 0-1.42L12 2z"/><circle cx="7" cy="7" r="1.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="19.1" x2="6.7" y2="17.3"/><line x1="17.3" y1="6.7" x2="19.1" y2="4.9"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></symbol>
+  <symbol id="i-eq" viewBox="0 0 24 24"><line x1="4" y1="10" x2="20" y2="10"/><line x1="4" y1="14" x2="20" y2="14"/></symbol>
+  <symbol id="i-desc" viewBox="0 0 24 24"><line x1="5" y1="21" x2="5" y2="14"/><line x1="12" y1="21" x2="12" y2="10"/><line x1="19" y1="21" x2="19" y2="6"/></symbol>
+  <symbol id="i-waves" viewBox="0 0 24 24"><path d="M3 12c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/><path d="M3 17c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="8" rx="2"/><line x1="4" y1="12" x2="20" y2="12"/></symbol>
+  <symbol id="i-tl-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-tl-select" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></symbol>
+  <symbol id="i-tl-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-tl-dup" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h11a1 1 0 0 1 1 1v1"/><line x1="14.5" y1="11.5" x2="14.5" y2="17.5"/><line x1="11.5" y1="14.5" x2="17.5" y2="14.5"/></symbol>
+  <symbol id="i-tl-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-tl-filter" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
+</svg>
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark">御</div>
+    <div>
+      <div class="brand-name">御财</div>
+      <div class="brand-sub">YUCAI FINANCE</div>
+    </div>
+  </div>
+  <nav>
+    <div class="nav-group">
+      <div class="g-label">概览</div>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/dashboard.html"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/report.html"><svg class="ic"><use href="#i-chart"/></svg>报表分析</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">资产</div>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/accounts.html"><svg class="ic"><use href="#i-wallet"/></svg>账户管理</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/performance.html"><svg class="ic"><use href="#i-trend"/></svg>投资组合</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-landmark"/></svg>债务管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-upright"/></svg>债权管理</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">收支</div>
+      <a class="nav-item active" href="../../../../../../../design-output-v2/ab/transactions.html"><svg class="ic"><use href="#i-receipt"/></svg>交易记录</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/budgets.html"><svg class="ic"><use href="#i-pie"/></svg>预算管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-target"/></svg>目标追踪</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">工具</div>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-tag"/></svg>标签</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-layers"/></svg>模板</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-sliders"/></svg>设置</a>
+    </div>
+  </nav>
+  <div class="user">
+    <div class="avatar">A</div>
+    <div>
+      <div class="user-name">Andy</div>
+      <div class="user-mail">andy@yucai.app</div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div class="crumb">资产 <span class="sep">›</span> 债务管理 <span class="sep">›</span> <b>全页面文字选中与复制 形态对比</b></div>
+    <div class="topbar-right">
+      <div class="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input placeholder="搜索…">
+      </div>
+      <button class="icon-btn" id="themeToggle" aria-label="切换亮暗主题" title="切换亮暗主题">
+        <svg class="ic ic-sun"><use href="#i-sun"/></svg>
+        <svg class="ic ic-moon"><use href="#i-moon"/></svg>
+      </button>
+      <button class="icon-btn" aria-label="通知"><svg class="ic"><use href="#i-bell"/></svg><i class="dot"></i></button>
+    </div>
+  </header>
+
+  <div class="page">
+    <div class="rd-wrap">
+      <div class="page-head">
+        <div>
+          <h1>全页面文字选中与复制 形态对比</h1>
+          <p class="date">选区菜单 · 全选的范围 · 复制出来的文字 · 触摸工具条 · 演示数据</p>
+        </div>
+      </div>
+
+      <!-- ============ 背景卡 ============ -->
+      <section class="du-sec" id="ts-bg" data-od-id="f82-bg">
+        <div class="card">
+          <div class="card-head"><h2>背景 · 为什么要改文字选中与复制</h2><span class="chip">29 个内容页</span></div>
+          <div class="vio-row">
+            <span class="vno">1</span>
+            <div><b>现状</b><p>只有交易记录、报表、财务报告三页能拖选文字。复制出来的文字连成一串:日期后面直接接描述、账户、金额,两个金额挨在一起就分不开。右键菜单只在交易行和账户卡上有;选中的文字上右键,跨多行时判断不准,按住右键不放会同时冒出两个菜单。在列表很长页面上按「全选」,只选到屏幕附近的几十行,没有任何提示。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">2</span>
+            <div><b>真实场景</b><p>想把这个月的几笔支出贴进 Excel 核对:拖选几行,复制,贴出来是一串连着的字,得手工拆。想把一个账户的名字贴到聊天里:账户页上根本拖选不了。想一次拷走已经加载的 <span class="num">150</span> 笔:全选之后往下滚,后面的行没有选中,拷出来的只有前几十笔。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">3</span>
+            <div><b>本票要做的</b><p>29 个内容页都能拖选。复制出来按行、按格排好:行与行之间换行,同一行里的格之间是制表符,贴进表格软件各归各位。右键落在选中的文字上出「复制 / 全选」,落在别处出原有的行菜单或者不出菜单,一次右键只有一个菜单。全选管到页面上全部已加载的文字,交易记录页的菜单里写明「全选已加载的 N 笔」。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块一:交易记录页上的右键 ============ -->
+      <section class="du-sec" id="ts-s1" data-od-id="f82-s1">
+        <div class="sec-head">
+          <span class="sec-idx">1</span>
+          <span class="sec-title">交易记录页:右键落在选中的文字上</span>
+          <span class="sec-sub">选区菜单的样子不变,「全选」一项写明范围;按住右键也只出一个菜单</span>
+        </div>
+        <div class="rd-grid2">
+          <div class="card" data-od-id="f82-s1-before">
+            <div class="cu-head"><h3>现状</h3><span class="chip">选区菜单</span></div>
+            <div class="card tlist tl-list">
+              <div class="grid-head num">
+                <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+              </div>
+              <div class="tl-day num">12 月 13 日 · 周日 · 1 笔</div>
+              <div class="grid-row num">
+                <span class="c-date g-sub">12-13</span>
+                <span class="c-main"><div class="g-strong">打车</div><div class="g-sub g-acct">储蓄卡</div></span>
+                <span class="tl-cat g-sub">交通</span>
+                <span class="c-acct g-sub">储蓄卡</span>
+                <span class="c-amt g-num out tcell-r">¥28.00</span>
+              </div>
+              <div class="tl-day num">12 月 12 日 · 周六 · 1 笔</div>
+              <div class="grid-row num">
+                <span class="c-date g-sub">12-12</span>
+                <span class="c-main"><div class="g-strong"><span class="tl-sel">午饭</span></div><div class="g-sub g-acct">储蓄卡</div></span>
+                <span class="tl-cat g-sub">餐饮</span>
+                <span class="c-acct g-sub">储蓄卡</span>
+                <span class="c-amt g-num out tcell-r">¥35.00</span>
+              </div>
+              <div class="tl-menu-wrap tl-menu-wrap-s">
+                <div class="tl-menu">
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-copy"/></svg><span>复制</span></div>
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-select"/></svg><span>全选</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap">选中的文字上右键,出「复制 / 全选」。两条已知限制:跨多行的选区只用首末两点判断,中间行伸出去的文字右键出来的是行菜单;按住右键超过约 100 毫秒,另一个菜单会同时冒出来。</p>
+              <p class="cap">「全选」只选到屏幕附近的几十行。</p>
+            </div>
+          </div>
+          <div class="card rd-hi" data-od-id="f82-s1-after">
+            <div class="cu-head"><h3>改后</h3><span class="chip">选区菜单</span></div>
+            <div class="card tlist tl-list">
+              <div class="grid-head num">
+                <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+              </div>
+              <div class="tl-day num">12 月 13 日 · 周日 · 1 笔</div>
+              <div class="grid-row num">
+                <span class="c-date g-sub">12-13</span>
+                <span class="c-main"><div class="g-strong">打车</div><div class="g-sub g-acct">储蓄卡</div></span>
+                <span class="tl-cat g-sub">交通</span>
+                <span class="c-acct g-sub">储蓄卡</span>
+                <span class="c-amt g-num out tcell-r">¥28.00</span>
+              </div>
+              <div class="tl-day num">12 月 12 日 · 周六 · 1 笔</div>
+              <div class="grid-row num">
+                <span class="c-date g-sub">12-12</span>
+                <span class="c-main"><div class="g-strong"><span class="tl-sel">午饭</span></div><div class="g-sub g-acct">储蓄卡</div></span>
+                <span class="tl-cat g-sub">餐饮</span>
+                <span class="c-acct g-sub">储蓄卡</span>
+                <span class="c-amt g-num out tcell-r">¥35.00</span>
+              </div>
+              <div class="tl-menu-wrap tl-menu-wrap-s">
+                <div class="tl-menu">
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-copy"/></svg><span>复制</span></div>
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-select"/></svg><span>全选已加载的 150 笔</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap">菜单的样子不变。「全选」写成「全选已加载的 150 笔」,点了之后 150 笔全部选中,往下滚,后面的行也是选中的。</p>
+              <p class="cap">按住右键半秒再松开,只有这一个菜单;跨多行的选区,右键点在任何一行被选中的文字上都是它。</p>
+            </div>
+          </div>
+        </div>
+        <div class="rd-grid2">
+          <div class="card" data-od-id="f82-s1-row">
+            <div class="cu-head"><h3>同一行没被选中的格上右键</h3><span class="chip">行菜单 · 改前改后相同</span></div>
+            <div class="card tlist tl-list">
+              <div class="grid-row num">
+                <span class="c-date g-sub">12-12</span>
+                <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">储蓄卡</div></span>
+                <span class="tl-cat g-sub">餐饮</span>
+                <span class="c-acct g-sub">储蓄卡</span>
+                <span class="c-amt g-num out tcell-r tl-row-amt">¥35.00</span>
+              </div>
+              <div class="tl-menu-wrap tl-menu-wrap-r">
+                <div class="tl-menu">
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-edit"/></svg><span>编辑</span></div>
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-dup"/></svg><span>复制交易</span></div>
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-copy"/></svg><span>复制备注</span></div>
+                  <div class="tl-mi tl-mi-danger"><svg class="ic"><use href="#i-tl-trash"/></svg><span>删除</span></div>
+                </div>
+              </div>
+            </div>
+            <p class="cap">选中的是「午饭」,右键点在金额上:选区消失,出行菜单(编辑、复制交易、复制备注、删除)。页面上本来就没有选区时,在行上任何位置右键都是它。</p>
+          </div>
+          <div class="card" data-od-id="f82-s1-none">
+            <div class="cu-head"><h3>详情页上右键</h3><span class="chip">没有行菜单的页面</span></div>
+            <div class="ts-mock">
+              <div class="ts-kv"><span>金额</span><b class="num">¥35.00</b></div>
+              <div class="ts-kv"><span>分类</span><b>餐饮</b></div>
+            </div>
+            <p class="cap">没有选区时右键点在金额上:不出任何菜单(改前右键会冒出一个只有「全选」的小菜单)。拖选了文字之后,右键点在选中的文字上出选区菜单。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块二:没有行菜单的页面 ============ -->
+      <section class="du-sec" id="ts-s2" data-od-id="f82-s2">
+        <div class="sec-head">
+          <span class="sec-idx">2</span>
+          <span class="sec-title">没有行菜单的页面:以预算页为例</span>
+          <span class="sec-sub">其余 26 个内容页与此相同</span>
+        </div>
+        <div class="rd-grid2">
+          <div class="card" data-od-id="f82-s2-before">
+            <div class="cu-head"><h3>现状</h3><span class="chip">不能拖选</span></div>
+            <div class="ts-mock">
+              <div class="ts-mock-title">预算</div>
+              <div class="ts-rows">
+                <div class="ts-row ts-head"><span>名称</span><span>已用</span><span class="ts-r">预算</span></div>
+                <div class="ts-row"><span>餐饮</span><span class="num">620.00</span><span class="num ts-r">1,500.00</span></div>
+                <div class="ts-row"><span>交通</span><span class="num">180.00</span><span class="num ts-r">400.00</span></div>
+                <div class="ts-row"><span>日用</span><span class="num">1,264.50</span><span class="num ts-r">2,000.00</span></div>
+              </div>
+            </div>
+            <p class="cap">鼠标按住拖过文字,什么也不选中;右键没有菜单。</p>
+          </div>
+          <div class="card rd-hi" data-od-id="f82-s2-after">
+            <div class="cu-head"><h3>改后</h3><span class="chip">选区菜单</span></div>
+            <div class="ts-mock">
+              <div class="ts-mock-title">预算</div>
+              <div class="ts-rows">
+                <div class="ts-row ts-head"><span>名称</span><span>已用</span><span class="ts-r">预算</span></div>
+                <div class="ts-row"><span><span class="tl-sel">餐饮</span></span><span class="num">620.00</span><span class="num ts-r">1,500.00</span></div>
+                <div class="ts-row"><span>交通</span><span class="num">180.00</span><span class="num ts-r">400.00</span></div>
+                <div class="ts-row"><span>日用</span><span class="num">1,264.50</span><span class="num ts-r">2,000.00</span></div>
+              </div>
+              <div class="tl-menu-wrap">
+                <div class="tl-menu">
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-copy"/></svg><span>复制</span></div>
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-select"/></svg><span>全选</span></div>
+                </div>
+              </div>
+            </div>
+            <p class="cap">拖选了「餐饮」两个字,右键点在上面:出选区菜单,「复制」「全选」。没有行菜单的页面,右键点在没选中的地方不出菜单。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块三:账户卡 ============ -->
+      <section class="du-sec" id="ts-s3" data-od-id="f82-s3">
+        <div class="sec-head">
+          <span class="sec-idx">3</span>
+          <span class="sec-title">账户卡:右键落在选中的文字上,还是落在别处</span>
+          <span class="sec-sub">账户页</span>
+        </div>
+        <div class="rd-grid2">
+          <div class="card" data-od-id="f82-s3-a">
+            <div class="cu-head"><h3>改后 · 右键落在选中的文字上</h3><span class="chip">选区菜单</span></div>
+            <div class="ts-mock">
+              <div class="ts-acct">
+                <div class="ts-acct-name"><span class="tl-sel">储蓄卡</span></div>
+                <div class="ts-acct-bal num">¥12,345.67</div>
+                <div class="ts-acct-type">储蓄账户 · 尾号 5678</div>
+              </div>
+              <div class="tl-menu-wrap">
+                <div class="tl-menu">
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-copy"/></svg><span>复制</span></div>
+                  <div class="tl-mi"><svg class="ic"><use href="#i-tl-select"/></svg><span>全选</span></div>
+                </div>
+              </div>
+            </div>
+            <p class="cap">拖选了卡名里的文字,右键点在上面:选区菜单。改前账户卡上的文字拖选不了。</p>
+          </div>
+          <div class="card" data-od-id="f82-s3-b">
+            <div class="cu-head"><h3>改后 · 右键落在卡片别处</h3><span class="chip">卡片菜单 · 改前改后相同</span></div>
+            <div class="ts-mock">
+              <div class="ts-acct">
+                <div class="ts-acct-name">储蓄卡</div>
+                <div class="ts-acct-bal num">¥12,345.67</div>
+                <div class="ts-acct-type">储蓄账户 · 尾号 5678</div>
+              </div>
+              <div class="tl-menu-wrap">
+                <div class="tl-menu">
+                  <div class="tl-mi"><svg class="ic"><use href="#i-chev"/></svg><span>账户详情</span></div>
+                  <div class="tl-mi"><svg class="ic"><use href="#i-plus"/></svg><span>记一笔</span></div>
+                </div>
+              </div>
+            </div>
+            <p class="cap">右键点在余额、卡片的空白处,或者别的没被选中的文字上:出「账户详情」「记一笔」。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块四:复制出来的文字 ============ -->
+      <section class="du-sec" id="ts-s4" data-od-id="f82-s4">
+        <div class="sec-head">
+          <span class="sec-idx">4</span>
+          <span class="sec-title">复制出来的文字</span>
+          <span class="sec-sub">拖选两行交易,复制,贴进表格软件</span>
+        </div>
+        <div class="rd-grid2">
+          <div class="card" data-od-id="f82-s4-before">
+            <div class="cu-head"><h3>现状</h3><span class="chip">连成一串</span></div>
+            <p class="cap">复制出来:</p>
+            <div class="ts-raw">12-13打车储蓄卡交通储蓄卡¥28.00 12 月 12 日 · 周六 · 1 笔12-12午饭储蓄卡餐饮储蓄卡¥35.00</div>
+            <p class="cap">贴进表格软件只有一个单元格,日期、描述、金额挨在一起;两个金额之间没有分隔。</p>
+          </div>
+          <div class="card rd-hi" data-od-id="f82-s4-after">
+            <div class="cu-head"><h3>改后</h3><span class="chip">按行、按格</span></div>
+            <p class="cap">贴进表格软件之后:</p>
+            <div class="ts-sheet">
+              <div class="ts-h">日期</div><div class="ts-h">名称·账户</div><div class="ts-h">分类</div><div class="ts-h">账户</div><div class="ts-h">金额</div>
+              <div class="num">12-13</div><div>打车 储蓄卡</div><div>交通</div><div>储蓄卡</div><div class="num">¥28.00</div>
+              <div class="ts-sep">12 月 12 日 · 周六 · 1 笔(两行之间的日期分隔,单独占一行)</div>
+              <div class="num">12-12</div><div>午饭 储蓄卡</div><div>餐饮</div><div>储蓄卡</div><div class="num">¥35.00</div>
+            </div>
+            <p class="cap">复制出来是(⇥ 是制表符,↵ 是换行):</p>
+            <div class="ts-raw">12-13 ⇥ 打车 储蓄卡 ⇥ 交通 ⇥ 储蓄卡 ⇥ ¥28.00 ↵ 12 月 12 日 · 周六 · 1 笔 ↵ 12-12 ⇥ 午饭 储蓄卡 ⇥ 餐饮 ⇥ 储蓄卡 ⇥ ¥35.00</div>
+            <p class="cap">描述格下面的小字(账户名)与描述之间是一个空格;行里的分类图标、账户格前面的头像字、行尾的按钮不算文字。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块五:触摸工具条 ============ -->
+      <section class="du-sec" id="ts-s5" data-od-id="f82-s5">
+        <div class="sec-head">
+          <span class="sec-idx">5</span>
+          <span class="sec-title">触摸屏:长按之后出现的工具条</span>
+          <span class="sec-sub">样式是所在平台的默认样式,本票只换里面的两项</span>
+        </div>
+        <div class="rd-grid2">
+          <div class="card" data-od-id="f82-s5-before">
+            <div class="cu-head"><h3>现状</h3><span class="chip">只有三页</span></div>
+            <div class="ts-mock">
+              <div class="ts-mock-title">预算</div>
+              <div class="ts-rows">
+                <div class="ts-row ts-head"><span>名称</span><span>已用</span><span class="ts-r">预算</span></div>
+                <div class="ts-row"><span>餐饮</span><span class="num">620.00</span><span class="num ts-r">1,500.00</span></div>
+                <div class="ts-row"><span>交通</span><span class="num">180.00</span><span class="num ts-r">400.00</span></div>
+              </div>
+            </div>
+            <p class="cap">预算页这类页面上,手指长按文字不选字,也没有工具条。交易记录页上长按会选中一个字,工具条是「复制 / 全选」。</p>
+          </div>
+          <div class="card rd-hi" data-od-id="f82-s5-after">
+            <div class="cu-head"><h3>改后</h3><span class="chip">所有内容页</span></div>
+            <div class="ts-mock">
+              <div class="ts-mock-title">预算</div>
+              <div class="ts-rows">
+                <div class="ts-row ts-head"><span>名称</span><span>已用</span><span class="ts-r">预算</span></div>
+                <div class="ts-row"><span><span class="ts-handle"></span><span class="tl-sel">餐</span><span class="ts-handle"></span>饮</span><span class="num">620.00</span><span class="num ts-r">1,500.00</span></div>
+                <div class="ts-row"><span>交通</span><span class="num">180.00</span><span class="num ts-r">400.00</span></div>
+              </div>
+              <div class="tl-menu-wrap">
+                <div class="ts-tool"><span>复制</span><span>全选</span></div>
+              </div>
+            </div>
+            <p class="cap">长按选中手指下的一个字,上面出现工具条:「复制」「全选」。按住不放向一侧拖动,选区跟着延伸。嵌在页面里的网格(账户卡这一类)里的文字,长按仍然不选字。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块六:决策清单 ============ -->
+      <section class="du-sec" id="ts-s6" data-od-id="f82-s6">
+        <div class="sec-head">
+          <span class="sec-idx">6</span>
+          <span class="sec-title">决策清单</span>
+          <span class="sec-sub">已确认</span>
+        </div>
+        <div class="card">
+          <table class="cmp tl-cmp">
+            <thead><tr><th>项</th><th>改后</th><th>依据</th><th>状态</th></tr></thead>
+            <tbody>
+              <tr><td>选区菜单</td><td>两项「复制」「全选」;样子与行菜单相同</td><td>规格 FR-7;F81 已有的样子</td><td>已确认</td></tr>
+              <tr><td>「全选」一项的文字</td><td>交易记录页「全选已加载的 150 笔」,冲突面板「全选已加载的 10 条」,其余页面「全选」</td><td>规格 FR-11</td><td>已确认</td></tr>
+              <tr><td>没有行菜单的页面</td><td>拖选之后右键出选区菜单;没有选区时右键不出菜单</td><td>规格 FR-7、FR-8</td><td>已确认</td></tr>
+              <tr><td>账户卡</td><td>右键落在选中的文字上出选区菜单,落在别处出「账户详情」「记一笔」</td><td>规格 FR-7、FR-8</td><td>已确认</td></tr>
+              <tr><td>复制出来的文字</td><td>行间换行、格间制表符、格里叠字用空格;图标、头像字、按钮不算文字</td><td>规格 FR-4 到 FR-6</td><td>已确认</td></tr>
+              <tr><td>触摸工具条</td><td>所有内容页长按选中一个字;工具条「复制」「全选」,样式是平台的默认样式</td><td>规格 FR-16、FR-19</td><td>已确认</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <footer class="foot">御财 v2 设计原型 · 全页面文字选中与复制 形态对比 · 演示数据</footer>
+    </div>
+  </div>
+</main>
+
+<nav class="bottom-nav">
+  <a href="../../../../../../../design-output-v2/ab/dashboard.html"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+  <a href="../../../../../../../design-output-v2/ab/transactions.html"><svg class="ic"><use href="#i-receipt"/></svg>交易</a>
+  <a class="fab" href="../../../../../../../design-output-v2/ab/transaction-form.html"><svg class="ic" style="width:22px;height:22px"><use href="#i-plus"/></svg></a>
+  <a href="../../../../../../../design-output-v2/ab/accounts.html"><svg class="ic"><use href="#i-wallet"/></svg>账户</a>
+  <a href="#"><svg class="ic"><use href="#i-user"/></svg>我的</a>
+</nav>
+
+<script src="../../../../../../../design-output-v2/ab/assets/app.js"></script>
+</body>
+</html>

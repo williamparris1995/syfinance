@@ -25,6 +25,9 @@ import 'package:yucai_client/core/notifications/due_candidate_provider.dart';
 import 'package:yucai_client/core/notifications/due_reminder_policy.dart';
 import 'package:yucai_client/core/notifications/due_target.dart';
 import 'package:yucai_client/core/notifications/inbox/inbox_store.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 
 class InboxPage extends StatefulWidget {
@@ -162,13 +165,16 @@ class _InboxPageState extends State<InboxPage> {
     final t = context.yucai;
     return Scaffold(
       backgroundColor: t.bg,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _header(context),
-            Expanded(child: _body(context)),
-          ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _header(context),
+              Expanded(child: _body(context)),
+            ],
+          ),
         ),
       ),
     );
@@ -205,7 +211,7 @@ class _InboxPageState extends State<InboxPage> {
   Widget _body(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
     if (_pending.isEmpty && _history.isEmpty) return _emptyState(context);
-    return ListView(
+    return TrackedListView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.lg),
       children: [
@@ -236,43 +242,46 @@ class _InboxPageState extends State<InboxPage> {
   Widget _entryRow(BuildContext context, InboxEntry row) {
     final t = context.yucai;
     final pending = row.state == InboxEntryState.pending.index;
-    final rowWidget = Material(
-      color: t.surface,
-      borderRadius: AppRadius.smBorder,
-      child: InkWell(
-        onTap: () => _openTarget(row),
+    // F82:列表里的一项,复制出来占一行。
+    final rowWidget = CopyRow(
+      child: Material(
+        color: t.surface,
         borderRadius: AppRadius.smBorder,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm + 2, vertical: AppSpacing.sm),
-          child: Row(
-            children: [
-              _leading(row, pending),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  row.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: t.fg),
+        child: InkWell(
+          onTap: () => _openTarget(row),
+          borderRadius: AppRadius.smBorder,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm + 2, vertical: AppSpacing.sm),
+            child: Row(
+              children: [
+                _leading(row, pending),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    row.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: t.fg),
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '¥${DueReminderPolicy.formatYuan(row.amountCents)}',
-                style: TextStyle(
-                    fontSize: 13.5,
-                    color: t.fg,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-              const SizedBox(width: 10),
-              _dueText(context, row),
-              const SizedBox(width: 10),
-              _stateTag(context, row),
-            ],
+                const SizedBox(width: 10),
+                Text(
+                  '¥${DueReminderPolicy.formatYuan(row.amountCents)}',
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      color: t.fg,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+                const SizedBox(width: 10),
+                _dueText(context, row),
+                const SizedBox(width: 10),
+                _stateTag(context, row),
+              ],
+            ),
           ),
         ),
       ),

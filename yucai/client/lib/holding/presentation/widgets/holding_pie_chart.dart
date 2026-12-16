@@ -94,54 +94,58 @@ class HoldingPieChart extends StatelessWidget {
         ? (top.valueCents / total) * 100
         : 0.0;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        SizedBox(
-          width: size,
-          height: size,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              PieChart(
-                PieChartData(
-                  sectionsSpace: 2,
-                  centerSpaceRadius: size * 0.34,
-                  // 中心空心底 = 卡面 surface(放中心文本 stack;暗色随卡面)。
-                  centerSpaceColor: context.yucai.surface,
-                  sections: _sections(context, ordered, total),
+    // F82:图表内部的文字不参与选字(spec 的 FR-18):环中间的占比与名称、
+    // 图例里的名称与占比。
+    return SelectionContainer.disabled(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            width: size,
+            height: size,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                PieChart(
+                  PieChartData(
+                    sectionsSpace: 2,
+                    centerSpaceRadius: size * 0.34,
+                    // 中心空心底 = 卡面 surface(放中心文本 stack;暗色随卡面)。
+                    centerSpaceColor: context.yucai.surface,
+                    sections: _sections(context, ordered, total),
+                  ),
                 ),
-              ),
-              // 中心文本:最大 type 百分比 + 名称(对齐 .pie-hole)。
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    top != null
-                        ? '${topPct.toStringAsFixed(1)}%'
-                        : '—',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: AppTypography.tabularFigures,
+                // 中心文本:最大 type 百分比 + 名称(对齐 .pie-hole)。
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      top != null
+                          ? '${topPct.toStringAsFixed(1)}%'
+                          : '—',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: AppTypography.tabularFigures,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    top != null
-                        ? kHoldingTypeLabels[top.type] ?? '—'
-                        : '无持仓',
-                    style: TextStyle(
-                        fontSize: 11, color: context.yucai.muted),
-                  ),
-                ],
-              ),
-            ],
+                    const SizedBox(height: 2),
+                    Text(
+                      top != null
+                          ? kHoldingTypeLabels[top.type] ?? '—'
+                          : '无持仓',
+                      style: TextStyle(
+                          fontSize: 11, color: context.yucai.muted),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 18),
-        Expanded(child: _legend(context, ordered, total)),
-      ],
+          const SizedBox(width: 18),
+          Expanded(child: _legend(context, ordered, total)),
+        ],
+      ),
     );
   }
 

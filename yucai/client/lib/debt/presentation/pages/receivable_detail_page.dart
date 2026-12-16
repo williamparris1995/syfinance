@@ -10,6 +10,8 @@ import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/di/injection.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/debt_delete_confirm.dart';
@@ -148,66 +150,69 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
     // 原 AppBar actions 全量迁入右下悬浮簇(见 [_dock],零功能丢失)。
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocListener<DebtBloc, DebtState>(
-        listenWhen: (p, c) =>
-            (_recordPending && (c is DebtDetailLoaded || c is DebtError)) ||
-            (_deletePending && (c is DebtsLoaded || c is DebtError)),
-        listener: (context, state) {
-          if (_deletePending && state is DebtsLoaded) {
-            setState(() => _deletePending = false);
-            AppToast.show(context, _sem.deletedToast,
-                type: ToastType.success);
-            context.go(_sem.listRoutePrefix);
-            return;
-          }
-          if (state is DebtDetailLoaded) {
-            setState(() => _recordPending = false);
-            _loadAccounts();
-            AppToast.show(context, _sem.recordSuccessToast,
-                type: ToastType.success);
-          } else if (state is DebtError) {
-            setState(() => _recordPending = false);
-            setState(() => _deletePending = false);
-            AppToast.show(context, state.message, type: ToastType.error);
-          }
-        },
-        // F58 FR-2 标题注入见 loaded 分支的 [DetailTitleSync](I-1 评审修复:
-        // 组件化注入而非 BlocListener —— listener 只吃新 emission,跨分支
-        // 回退(bloc 冻结无发射、scrubber 已清零)永不重放 → 标题永停
-        // 「…」;组件随 builder 重跑重建,任何路径重加载即重注入)。
-        child: Stack(
-          children: [
-            BlocBuilder<DebtBloc, DebtState>(
-              builder: (context, state) {
-                if (state is DebtLoading) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (state is DebtError) {
-                  // F63 FR-1:错误态可重试。
-                  return ErrorRetryView(
-                    message: state.message,
-                    onRetry: () =>
-                        context.read<DebtBloc>().add(LoadDebtRequested(widget.id)),
-                  );
-                }
-                if (state is DebtDetailLoaded) {
-                  return Stack(
-                    children: [
-                      _body(state.detail),
-                      // counterparty 经帧回调幂等注入顶栏当前级;放滚动
-                      // 容器外(深滚动时 ListView 子项可能离树,不可依赖)。
-                      DetailTitleSync(
-                          title: state.detail.debt.counterparty),
-                    ],
-                  );
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-            // F58 FR-3:右下角常驻竖排悬浮簇(28 边距,不随页面滚动移动;
-            // 定位是页面职责 —— 组件自身不含 Positioned,照 design LLD)。
-            Positioned(right: 28, bottom: 28, child: _dock()),
-          ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocListener<DebtBloc, DebtState>(
+          listenWhen: (p, c) =>
+              (_recordPending && (c is DebtDetailLoaded || c is DebtError)) ||
+              (_deletePending && (c is DebtsLoaded || c is DebtError)),
+          listener: (context, state) {
+            if (_deletePending && state is DebtsLoaded) {
+              setState(() => _deletePending = false);
+              AppToast.show(context, _sem.deletedToast,
+                  type: ToastType.success);
+              context.go(_sem.listRoutePrefix);
+              return;
+            }
+            if (state is DebtDetailLoaded) {
+              setState(() => _recordPending = false);
+              _loadAccounts();
+              AppToast.show(context, _sem.recordSuccessToast,
+                  type: ToastType.success);
+            } else if (state is DebtError) {
+              setState(() => _recordPending = false);
+              setState(() => _deletePending = false);
+              AppToast.show(context, state.message, type: ToastType.error);
+            }
+          },
+          // F58 FR-2 标题注入见 loaded 分支的 [DetailTitleSync](I-1 评审修复:
+          // 组件化注入而非 BlocListener —— listener 只吃新 emission,跨分支
+          // 回退(bloc 冻结无发射、scrubber 已清零)永不重放 → 标题永停
+          // 「…」;组件随 builder 重跑重建,任何路径重加载即重注入)。
+          child: Stack(
+            children: [
+              BlocBuilder<DebtBloc, DebtState>(
+                builder: (context, state) {
+                  if (state is DebtLoading) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (state is DebtError) {
+                    // F63 FR-1:错误态可重试。
+                    return ErrorRetryView(
+                      message: state.message,
+                      onRetry: () =>
+                          context.read<DebtBloc>().add(LoadDebtRequested(widget.id)),
+                    );
+                  }
+                  if (state is DebtDetailLoaded) {
+                    return Stack(
+                      children: [
+                        _body(state.detail),
+                        // counterparty 经帧回调幂等注入顶栏当前级;放滚动
+                        // 容器外(深滚动时 ListView 子项可能离树,不可依赖)。
+                        DetailTitleSync(
+                            title: state.detail.debt.counterparty),
+                      ],
+                    );
+                  }
+                  return const SizedBox.shrink();
+                },
+              ),
+              // F58 FR-3:右下角常驻竖排悬浮簇(28 边距,不随页面滚动移动;
+              // 定位是页面职责 —— 组件自身不含 Positioned,照 design LLD)。
+              Positioned(right: 28, bottom: 28, child: _dock()),
+            ],
+          ),
         ),
       ),
     );
@@ -305,7 +310,7 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
       onOpenAttachment: _attachment == null ? null : _openAttachment,
     );
 
-    return ListView(
+    return TrackedListView(
       // F59 FR-3:底部留白 253(spec 下限 = C' 满配簇高 171 [52 主钮 +
       // 2×44 次级 + 3×10 间距 + 分隔线 1] + 底边距 28 + 净空 54,末屏关键
       // 信息(合计/末期)不被遮挡);顶部 12/14 = AppBar 64px 让位后的

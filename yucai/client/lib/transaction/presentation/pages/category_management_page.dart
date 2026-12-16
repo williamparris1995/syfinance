@@ -1,9 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/transaction/presentation/bloc/category_bloc.dart';
@@ -161,21 +166,24 @@ class _CategoryManagementPageState extends State<CategoryManagementPage> {
       key: _scaffoldKey,
       backgroundColor: context.yucai.bg,
       endDrawer: bp == Breakpoint.tablet ? _EditorDrawer(state: this) : null,
-      body: Column(
-        children: [
-          _PageHead(
-            compact: bp == Breakpoint.mobile,
-            onNew: _openNew,
-            onExport: null, // F63 FR-7:导入模板未落地,入口隐藏(死按钮退役)
-          ),
-          Expanded(
-            child: ResponsiveLayout(
-              mobile: _MobileBody(state: this),
-              tablet: _TabletBody(state: this),
-              desktop: _DesktopBody(state: this),
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Column(
+          children: [
+            _PageHead(
+              compact: bp == Breakpoint.mobile,
+              onNew: _openNew,
+              onExport: null, // F63 FR-7:导入模板未落地,入口隐藏(死按钮退役)
             ),
-          ),
-        ],
+            Expanded(
+              child: ResponsiveLayout(
+                mobile: _MobileBody(state: this),
+                tablet: _TabletBody(state: this),
+                desktop: _DesktopBody(state: this),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -724,7 +732,7 @@ class _MobileBody extends StatelessWidget {
                             style: TextStyle(color: context.yucai.muted)),
                       ),
                     )
-                  : ListView(
+                  : TrackedListView(
                       padding: const EdgeInsets.fromLTRB(
                           AppSpacing.sm, AppSpacing.xs, AppSpacing.sm, AppSpacing.lg),
                       children: [
@@ -880,35 +888,52 @@ class _ListPanel extends StatelessWidget {
                               style: TextStyle(color: context.yucai.muted)),
                         ),
                       )
-                    : ReorderableListView.builder(
-                        buildDefaultDragHandles: false,
-                        itemCount: items.length,
-                        onReorderItem: (o, n) {
-                          context.read<CategoryBloc>().add(
-                              ReorderCategoriesRequested(
-                                  oldIndex: o, newIndex: n));
-                        },
-                        itemBuilder: (ctx, i) => _CatRow(
-                          key: CategoryManagementPage.rowKey(items[i].id),
-                          item: items[i],
-                          selected: state._editing?.id == items[i].id,
-                          isSub: items[i].parentId.isNotEmpty,
-                          parentName: _parentNameOf(items, items[i]),
-                          onTap: () => state._selectRow(items[i]),
-                          onEdit: () => state._selectRow(items[i]),
-                          onDelete: () => _confirmDelete(ctx, items[i]),
-                          dragHandleBuilder: (c) => ReorderableDragStartListener(
-                            index: i,
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 2),
-                              child: Icon(LucideIcons.gripVertical,
-                                  size: 16, color: context.yucai.muted),
-                            ),
-                          ),
-                        ),
-                      ),
+                    : BuildAllRows(
+                        builder: (_, buildAll) =>
+                            _reorderableList(context, items, state, buildAll)),
           ),
         ],
+      ),
+    );
+  }
+
+  // F82:桌面的拖拽排序列表。全选期间把缓存范围放大,已取回的行全部建出来;
+  // 拖拽列表要求条目最外层带 key,登记处套在行的外面。
+  Widget _reorderableList(
+    BuildContext context,
+    List<CategoryItem> items,
+    _CategoryManagementPageState state,
+    bool buildAll,
+  ) {
+    return ReorderableListView.builder(
+      buildDefaultDragHandles: false,
+      scrollCacheExtent: buildAll
+          ? const ScrollCacheExtent.pixels(kBuildAllRowsCacheExtent)
+          : null,
+      itemCount: items.length,
+      onReorderItem: (o, n) {
+        context.read<CategoryBloc>().add(
+            ReorderCategoriesRequested(oldIndex: o, newIndex: n));
+      },
+      itemBuilder: (ctx, i) => SelectionTrackerScope(
+        key: CategoryManagementPage.rowKey(items[i].id),
+        child: _CatRow(
+          item: items[i],
+          selected: state._editing?.id == items[i].id,
+          isSub: items[i].parentId.isNotEmpty,
+          parentName: _parentNameOf(items, items[i]),
+          onTap: () => state._selectRow(items[i]),
+          onEdit: () => state._selectRow(items[i]),
+          onDelete: () => _confirmDelete(ctx, items[i]),
+          dragHandleBuilder: (c) => ReorderableDragStartListener(
+            index: i,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2),
+              child: Icon(LucideIcons.gripVertical,
+                  size: 16, color: context.yucai.muted),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -943,7 +968,6 @@ class _ListPanel extends StatelessWidget {
 /// sub(父分类)+ amt(本月)+ ⋯ menu。sel 态:gold left border + cream bg。
 class _CatRow extends StatelessWidget {
   const _CatRow({
-    super.key,
     required this.item,
     required this.selected,
     required this.isSub,
@@ -967,111 +991,116 @@ class _CatRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isExpense = item.type == CategoryType.expense;
     final amtColor = isExpense ? context.yucai.negative : context.yucai.positive;
-    return Material(
-      color: selected ? context.yucai.accentSoft : Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(
-                color: selected ? context.yucai.accent : Colors.transparent,
-                width: 3,
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Material(
+        color: selected ? context.yucai.accentSoft : Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(
+                  color: selected ? context.yucai.accent : Colors.transparent,
+                  width: 3,
+                ),
               ),
             ),
-          ),
-          padding: EdgeInsets.only(
-            left: isSub ? AppSpacing.md : AppSpacing.sm,
-            right: AppSpacing.md,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-                vertical: 10, horizontal: AppSpacing.xs),
-            child: Row(
-              children: [
-                // drag handle(嵌套 ReorderableDragStartListener)
-                dragHandleBuilder(context),
-                const SizedBox(width: AppSpacing.xs),
-                // sub 缩进 + left divider(对齐 OD .cat-row.sub dashed left)
-                if (isSub)
-                  Container(
-                    padding: const EdgeInsets.only(left: AppSpacing.xs),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: context.yucai.border),
+            padding: EdgeInsets.only(
+              left: isSub ? AppSpacing.md : AppSpacing.sm,
+              right: AppSpacing.md,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  vertical: 10, horizontal: AppSpacing.xs),
+              child: Row(
+                children: [
+                  // drag handle(嵌套 ReorderableDragStartListener)
+                  dragHandleBuilder(context),
+                  const SizedBox(width: AppSpacing.xs),
+                  // sub 缩进 + left divider(对齐 OD .cat-row.sub dashed left)
+                  if (isSub)
+                    Container(
+                      padding: const EdgeInsets.only(left: AppSpacing.xs),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          left: BorderSide(color: context.yucai.border),
+                        ),
+                      ),
+                      child: _EmojiCircle(icon: item.icon, color: item.color, size: 32),
+                    )
+                  else
+                    _EmojiCircle(icon: item.icon, color: item.color, size: 38),
+                  const SizedBox(width: AppSpacing.sm),
+                  // meta: name + chip + sub
+                  Expanded(
+                    child: CopyCell(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Row(children: [
+                            Flexible(
+                              child: Text(item.name,
+                                  style: TextStyle(
+                                    fontSize: isSub ? 13 : 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.yucai.fg,
+                                  ),
+                                  overflow: TextOverflow.ellipsis),
+                            ),
+                            const SizedBox(width: 6),
+                            _SysChip(system: item.isSystem),
+                          ]),
+                          if (isSub && parentName.isNotEmpty) ...[
+                            const SizedBox(height: 1),
+                            Text('归属 $parentName · 二级分类',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: context.yucai.muted)),
+                          ],
+                        ],
                       ),
                     ),
-                    child: _EmojiCircle(icon: item.icon, color: item.color, size: 32),
-                  )
-                else
-                  _EmojiCircle(icon: item.icon, color: item.color, size: 38),
-                const SizedBox(width: AppSpacing.sm),
-                // meta: name + chip + sub
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(children: [
-                        Flexible(
-                          child: Text(item.name,
-                              style: TextStyle(
-                                fontSize: isSub ? 13 : 14,
-                                fontWeight: FontWeight.w600,
-                                color: context.yucai.fg,
-                              ),
-                              overflow: TextOverflow.ellipsis),
-                        ),
-                        const SizedBox(width: 6),
-                        _SysChip(system: item.isSystem),
-                      ]),
-                      if (isSub && parentName.isNotEmpty) ...[
-                        const SizedBox(height: 1),
-                        Text('归属 $parentName · 二级分类',
-                            style: TextStyle(
-                                fontSize: 11.5, color: context.yucai.muted)),
-                      ],
+                  ),
+                  // amt
+                  Text(
+                    item.monthlyAmountReady
+                        ? _fmtMoney(item.monthlyAmountCents)
+                        : '待统计',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                      fontFamily: AppTypography.displayFamily,
+                      color: item.monthlyAmountReady ? amtColor : context.yucai.muted,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  // ⋯ context menu
+                  // F5e:AnchoredMenu 锚定按钮本体(拖拽排序行内
+                  // PopupMenuButton/MenuAnchor 的坐标计算会偏)。
+                  AnchoredMenu(
+                    items: [
+                      MenuItemData(
+                          label: '编辑',
+                          icon: LucideIcons.pencil,
+                          onTap: onEdit),
+                      MenuItemData(
+                          label: item.isSystem ? '删除（系统禁用）' : '删除分类',
+                          icon: LucideIcons.trash2,
+                          destructive: !item.isSystem,
+                          enabled: !item.isSystem,
+                          onTap: onDelete),
                     ],
+                    builder: (menuContext, open) => IconButton(
+                      tooltip: '操作',
+                      icon: Icon(LucideIcons.moreHorizontal,
+                          size: 18, color: context.yucai.muted),
+                      onPressed: open,
+                    ),
                   ),
-                ),
-                // amt
-                Text(
-                  item.monthlyAmountReady
-                      ? _fmtMoney(item.monthlyAmountCents)
-                      : '待统计',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    fontFamily: AppTypography.displayFamily,
-                    color: item.monthlyAmountReady ? amtColor : context.yucai.muted,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                // ⋯ context menu
-                // F5e:AnchoredMenu 锚定按钮本体(拖拽排序行内
-                // PopupMenuButton/MenuAnchor 的坐标计算会偏)。
-                AnchoredMenu(
-                  items: [
-                    MenuItemData(
-                        label: '编辑',
-                        icon: LucideIcons.pencil,
-                        onTap: onEdit),
-                    MenuItemData(
-                        label: item.isSystem ? '删除（系统禁用）' : '删除分类',
-                        icon: LucideIcons.trash2,
-                        destructive: !item.isSystem,
-                        enabled: !item.isSystem,
-                        onTap: onDelete),
-                  ],
-                  builder: (menuContext, open) => IconButton(
-                    tooltip: '操作',
-                    icon: Icon(LucideIcons.moreHorizontal,
-                        size: 18, color: context.yucai.muted),
-                    onPressed: open,
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -1096,71 +1125,76 @@ class _CatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isExpense = item.type == CategoryType.expense;
     final amtColor = isExpense ? context.yucai.negative : context.yucai.positive;
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 9),
-          padding: const EdgeInsets.all(AppSpacing.sm + 2),
-          decoration: BoxDecoration(
-            color: context.yucai.surface,
-            border: Border.all(color: context.yucai.border),
-            borderRadius: AppRadius.lgBorder,
-          ),
-          child: Row(
-            children: [
-              _EmojiCircle(icon: item.icon, color: item.color, size: 42),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(children: [
-                      Flexible(
-                        child: Text(item.name,
-                            style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: context.yucai.fg),
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                      const SizedBox(width: 6),
-                      _SysChip(system: item.isSystem),
-                    ]),
-                    if (item.parentId.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 1),
-                        child: Text('归属 $parentName',
-                            style: TextStyle(
-                                fontSize: 11.5, color: context.yucai.muted)),
-                      ),
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.monthlyAmountReady
-                        ? _fmtMoney(item.monthlyAmountCents)
-                        : '待统计',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      fontFamily: AppTypography.displayFamily,
-                      color: item.monthlyAmountReady ? amtColor : context.yucai.muted,
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 9),
+            padding: const EdgeInsets.all(AppSpacing.sm + 2),
+            decoration: BoxDecoration(
+              color: context.yucai.surface,
+              border: Border.all(color: context.yucai.border),
+              borderRadius: AppRadius.lgBorder,
+            ),
+            child: Row(
+              children: [
+                _EmojiCircle(icon: item.icon, color: item.color, size: 42),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: CopyCell(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(children: [
+                          Flexible(
+                            child: Text(item.name,
+                                style: TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.yucai.fg),
+                                overflow: TextOverflow.ellipsis),
+                          ),
+                          const SizedBox(width: 6),
+                          _SysChip(system: item.isSystem),
+                        ]),
+                        if (item.parentId.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Text('归属 $parentName',
+                                style: TextStyle(
+                                    fontSize: 11.5, color: context.yucai.muted)),
+                          ),
+                      ],
                     ),
                   ),
-                  Text('本月${isExpense ? '支出' : '收入'}',
-                      style: TextStyle(fontSize: 10, color: context.yucai.muted)),
-                ],
-              ),
-              const SizedBox(width: 2),
-              Icon(LucideIcons.chevronRight, size: 18, color: context.yucai.muted),
-            ],
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      item.monthlyAmountReady
+                          ? _fmtMoney(item.monthlyAmountCents)
+                          : '待统计',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        fontFamily: AppTypography.displayFamily,
+                        color: item.monthlyAmountReady ? amtColor : context.yucai.muted,
+                      ),
+                    ),
+                    Text('本月${isExpense ? '支出' : '收入'}',
+                        style: TextStyle(fontSize: 10, color: context.yucai.muted)),
+                  ],
+                ),
+                const SizedBox(width: 2),
+                Icon(LucideIcons.chevronRight, size: 18, color: context.yucai.muted),
+              ],
+            ),
           ),
         ),
       ),
@@ -1193,7 +1227,10 @@ class _EmojiCircle extends StatelessWidget {
         border: Border.all(color: c.withValues(alpha: 0.22), width: 1),
       ),
       alignment: Alignment.center,
-      child: _iconContent(context, icon, color, size * 0.55),
+      // F82:分类图标是表情符号(真文字),属于装饰,不参与选字。
+      child: SelectionContainer.disabled(
+        child: _iconContent(context, icon, color, size * 0.55),
+      ),
     );
   }
 }
@@ -1431,117 +1468,124 @@ class _EditorPanelState extends State<_EditorPanel> {
           Expanded(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                // preview(实时)
-                _Preview(
-                  name: _name.isEmpty ? '未命名' : _name,
-                  icon: _icon,
-                  color: _color,
-                  typeLabel: widget.type.label,
-                  isSystem: isSystem,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                // 分类名称
-                _Field(
-                  label: '分类名称',
-                  child: TextField(
-                    controller: _nameCtrl,
-                    decoration: const InputDecoration(
-                      hintText: '请输入分类名称',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (v) => setState(() => _name = v),
+              // F82:全页面文字选中与复制(design L10):滚动区里面套登记处。
+              child: SelectionTrackerScope(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                  // preview(实时)
+                  _Preview(
+                    name: _name.isEmpty ? '未命名' : _name,
+                    icon: _icon,
+                    color: _color,
+                    typeLabel: widget.type.label,
+                    isSystem: isSystem,
                   ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                // 类型(只读 seg)
-                _Field(
-                  label: '类型',
-                  hint: '由顶部标签页决定',
-                  child: _SegReadonly(
-                    labels: const ['支出分类', '收入分类'],
-                    activeIndex: isExpense ? 0 : 1,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                // 图标 grid
-                _Field(
-                  label: '图标',
-                  child: _IconGrid(
-                    value: _icon,
-                    onChanged: (v) => setState(() => _icon = v),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                // 颜色
-                _Field(
-                  label: '颜色',
-                  child: _ColorRow(
-                    value: _color,
-                    onChanged: (v) => setState(() => _color = v),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                // 父分类
-                _Field(
-                  label: '父分类',
-                  hint: '支持两级层级，留空即顶级',
-                  child: DropdownButtonFormField<String>(
-                    // ignore: deprecated_member_use
-                    value: _parentId,
-                    decoration: const InputDecoration(
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem<String>(
-                        value: '',
-                        child: Text('无（顶级分类）'),
-                      ),
-                      ...widget.candidates.map(
-                        (c) => DropdownMenuItem<String>(
-                          value: c.id,
-                          child: Row(children: [
-                            _EmojiCircle(icon: c.icon, color: c.color, size: 20),
-                            const SizedBox(width: 8),
-                            Text(c.name),
-                          ]),
+                  const SizedBox(height: AppSpacing.md),
+                  // 分类名称
+                  _Field(
+                    label: '分类名称',
+                    child: SelectionContainer.disabled(
+                      child: TextField(
+                        controller: _nameCtrl,
+                        decoration: const InputDecoration(
+                          hintText: '请输入分类名称',
+                          border: OutlineInputBorder(),
+                          isDense: true,
                         ),
+                        onChanged: (v) => setState(() => _name = v),
                       ),
-                    ],
-                    onChanged: (v) => setState(() => _parentId = v ?? ''),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                // 排序(展示当前位序;实际排序由拖拽持久化)
-                _Field(
-                  label: '排序',
-                  hint: '拖拽列表项调整',
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: context.yucai.surfaceAlt,
-                      border: Border.all(color: context.yucai.border),
-                      borderRadius: AppRadius.smBorder,
-                    ),
-                    child: Text(
-                      widget.itemIndex < 0
-                          ? '—'
-                          : '第 ${widget.itemIndex + 1} 位',
-                      style: TextStyle(
-                          fontSize: 14, color: context.yucai.muted),
                     ),
                   ),
-                ),
-                if (isSystem) ...[
                   const SizedBox(height: AppSpacing.sm + 2),
-                  const _SysNote(),
+                  // 类型(只读 seg)
+                  _Field(
+                    label: '类型',
+                    hint: '由顶部标签页决定',
+                    child: _SegReadonly(
+                      labels: const ['支出分类', '收入分类'],
+                      activeIndex: isExpense ? 0 : 1,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm + 2),
+                  // 图标 grid
+                  _Field(
+                    label: '图标',
+                    child: _IconGrid(
+                      value: _icon,
+                      onChanged: (v) => setState(() => _icon = v),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm + 2),
+                  // 颜色
+                  _Field(
+                    label: '颜色',
+                    child: _ColorRow(
+                      value: _color,
+                      onChanged: (v) => setState(() => _color = v),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm + 2),
+                  // 父分类
+                  _Field(
+                    label: '父分类',
+                    hint: '支持两级层级，留空即顶级',
+                    child: SelectionContainer.disabled(
+                      child: DropdownButtonFormField<String>(
+                        // ignore: deprecated_member_use
+                        value: _parentId,
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: [
+                          const DropdownMenuItem<String>(
+                            value: '',
+                            child: Text('无（顶级分类）'),
+                          ),
+                          ...widget.candidates.map(
+                            (c) => DropdownMenuItem<String>(
+                              value: c.id,
+                              child: Row(children: [
+                                _EmojiCircle(icon: c.icon, color: c.color, size: 20),
+                                const SizedBox(width: 8),
+                                Text(c.name),
+                              ]),
+                            ),
+                          ),
+                        ],
+                        onChanged: (v) => setState(() => _parentId = v ?? ''),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm + 2),
+                  // 排序(展示当前位序;实际排序由拖拽持久化)
+                  _Field(
+                    label: '排序',
+                    hint: '拖拽列表项调整',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: context.yucai.surfaceAlt,
+                        border: Border.all(color: context.yucai.border),
+                        borderRadius: AppRadius.smBorder,
+                      ),
+                      child: Text(
+                        widget.itemIndex < 0
+                            ? '—'
+                            : '第 ${widget.itemIndex + 1} 位',
+                        style: TextStyle(
+                            fontSize: 14, color: context.yucai.muted),
+                      ),
+                    ),
+                  ),
+                  if (isSystem) ...[
+                    const SizedBox(height: AppSpacing.sm + 2),
+                    const _SysNote(),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
           ),
@@ -1619,7 +1663,11 @@ class _Preview extends StatelessWidget {
             border: Border.all(color: c.withValues(alpha: 0.24), width: 1),
           ),
           alignment: Alignment.center,
-          child: _iconContent(context, icon, color, 26),
+          // F82:预览里的大表情是分类图标(真文字),同列表项上的一样,属于装饰,
+          // 不参与选字。
+          child: SelectionContainer.disabled(
+            child: _iconContent(context, icon, color, 26),
+          ),
         ),
         const SizedBox(width: AppSpacing.sm + 2),
         Expanded(
@@ -1847,8 +1895,9 @@ class _SysNote extends StatelessWidget {
           Icon(LucideIcons.lock, size: 14, color: context.yucai.accent),
           const SizedBox(width: 8),
           Expanded(
-            child: RichText(
-              text: TextSpan(
+            // F82:用 Text.rich,不用裸 RichText——只有 Text 会把自己登记进选区。
+            child: Text.rich(
+              TextSpan(
                 style: TextStyle(fontSize: 11.5, color: context.yucai.muted),
                 children: [
                   TextSpan(

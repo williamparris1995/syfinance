@@ -3,6 +3,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -90,14 +92,16 @@ class DebtDetailHero extends StatelessWidget {
         border: Border.all(color: avatarColor.withValues(alpha: 0.55), width: 1),
       ),
       alignment: Alignment.center,
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: _lighten(avatarColor),
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
-          fontFamily: AppTypography.displayFamily,
-          fontFamilyFallback: AppTypography.displayFallback,
+      child: SelectionContainer.disabled(
+        child: Text(
+          initial,
+          style: TextStyle(
+            color: _lighten(avatarColor),
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            fontFamily: AppTypography.displayFamily,
+            fontFamilyFallback: AppTypography.displayFallback,
+          ),
         ),
       ),
     );
@@ -369,6 +373,14 @@ class DebtDetailHero extends StatelessWidget {
 
   /// hero 右侧 4-tile:年利率 / 月供 / 到期日 / 已收·已还期数。
   Widget _heroSide(BuildContext context) {
+    // F82:四张格子各套一层登记处。
+    final tiles = <Widget>[
+      _heroTile(context, '年利率', '${(debt.interestRate * 100).toStringAsFixed(2)}%'),
+      _heroTile(context, '月供', sharedFmtSymbol(_approxMonthly(debt), preferred)),
+      _heroTile(context, '到期日', sharedFmtDate(debt.dueDate)),
+      _heroTile(context, sem.isReceivable ? '已收期数' : '已还期数',
+          '$paidCount / $total'),
+    ];
     return GridView.count(
       key: const ValueKey('heroSide'),
       shrinkWrap: true,
@@ -379,11 +391,7 @@ class DebtDetailHero extends StatelessWidget {
       mainAxisExtent: 72,
       childAspectRatio: 1.55,
       children: [
-        _heroTile(context, '年利率', '${(debt.interestRate * 100).toStringAsFixed(2)}%'),
-        _heroTile(context, '月供', sharedFmtSymbol(_approxMonthly(debt), preferred)),
-        _heroTile(context, '到期日', sharedFmtDate(debt.dueDate)),
-        _heroTile(context, sem.isReceivable ? '已收期数' : '已还期数',
-            '$paidCount / $total'),
+        for (final tile in tiles) SelectionTrackerScope(child: tile),
       ],
     );
   }
@@ -444,12 +452,15 @@ class DebtDetailHero extends StatelessWidget {
                   color: Color(0xFFD9B97E), shape: BoxShape.circle),
             ),
             const SizedBox(width: 5),
-            Text(label,
-                style: const TextStyle(
-                    color: Color(0xFFD9B97E),
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.2)),
+            // F82:徽章上的字是装饰,不参与选字。
+            SelectionContainer.disabled(
+              child: Text(label,
+                  style: const TextStyle(
+                      color: Color(0xFFD9B97E),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.2)),
+            ),
           ],
         ),
       );
@@ -598,7 +609,11 @@ class DebtDetailStatsRow extends StatelessWidget {
       mainAxisSpacing: 13,
       crossAxisSpacing: 13,
       mainAxisExtent: 140,
-      children: [for (final s in stats) _StatCard(data: s)],
+      // F82:每一张卡套一层登记处。
+      children: [
+        for (final s in stats)
+          SelectionTrackerScope(child: _StatCard(data: s)),
+      ],
     );
   }
 }
@@ -1206,98 +1221,105 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
   Widget _scheduleCard(PaymentEntry e, int idx) {
     final sem = widget.sem;
     final status = _st(e);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      decoration: BoxDecoration(
-        // 逾期卡底/描边 = negative 令牌 3%/20% 派生(原 v1 红 3%/20% 透底),
-        // 暗色下跟随主题(暗色 negative 为提亮档,可辨识且不刺眼)。
-        color: status == PaymentStatus.overdue
-            ? context.yucai.negative.withValues(alpha: 0.03)
-            : context.yucai.surface,
-        border: Border.all(
-            color: status == PaymentStatus.overdue
-                ? context.yucai.negative.withValues(alpha: 0.20)
-                : context.yucai.border),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: _dateCell(e, sem,
-                    label: '第 $idx 期 · ${sharedFmtDate(e.paymentDate)}',
-                    fontSize: 13),
-              ),
-              _statusBadge(e, sem),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                  child: _cardAmtCell(sem.tableCol2Header,
-                      sharedFmtSymbol(e.principalCents, widget.preferred))),
-              Expanded(
-                  child: _cardAmtCell(
-                      sem.tableCol3Header,
-                      sharedFmtSymbol(
-                          e.interestCents - e.discountCents, widget.preferred),
-                      sub: e.discountCents > 0
-                          ? '优惠 ${sharedFmtSymbol(e.discountCents, widget.preferred)}'
-                          : null)),
-              Expanded(
-                  child: _cardAmtCell(
-                      '合计',
-                      sharedFmtSymbol(
-                          e.totalCents - e.discountCents, widget.preferred),
-                      total: true,
-                      sub: e.discountCents > 0
-                          ? '毛额 ${sharedFmtSymbol(e.totalCents, widget.preferred)}'
-                          : null)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [_scheduleAction(e)],
-          ),
-        ],
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        decoration: BoxDecoration(
+          // 逾期卡底/描边 = negative 令牌 3%/20% 派生(原 v1 红 3%/20% 透底),
+          // 暗色下跟随主题(暗色 negative 为提亮档,可辨识且不刺眼)。
+          color: status == PaymentStatus.overdue
+              ? context.yucai.negative.withValues(alpha: 0.03)
+              : context.yucai.surface,
+          border: Border.all(
+              color: status == PaymentStatus.overdue
+                  ? context.yucai.negative.withValues(alpha: 0.20)
+                  : context.yucai.border),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: _dateCell(e, sem,
+                      label: '第 $idx 期 · ${sharedFmtDate(e.paymentDate)}',
+                      fontSize: 13),
+                ),
+                _statusBadge(e, sem),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                    child: _cardAmtCell(sem.tableCol2Header,
+                        sharedFmtSymbol(e.principalCents, widget.preferred))),
+                Expanded(
+                    child: _cardAmtCell(
+                        sem.tableCol3Header,
+                        sharedFmtSymbol(
+                            e.interestCents - e.discountCents, widget.preferred),
+                        sub: e.discountCents > 0
+                            ? '优惠 ${sharedFmtSymbol(e.discountCents, widget.preferred)}'
+                            : null)),
+                Expanded(
+                    child: _cardAmtCell(
+                        '合计',
+                        sharedFmtSymbol(
+                            e.totalCents - e.discountCents, widget.preferred),
+                        total: true,
+                        sub: e.discountCents > 0
+                            ? '毛额 ${sharedFmtSymbol(e.totalCents, widget.preferred)}'
+                            : null)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [_scheduleAction(e)],
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _cardAmtCell(String k, String v,
       {bool total = false, String? sub}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(k, style: TextStyle(fontSize: 11, color: context.yucai.muted)),
-        const SizedBox(height: 2),
-        Text(v,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: 13,
-                fontWeight: total ? FontWeight.w600 : FontWeight.w400,
-                color: context.yucai.fg,
-                fontFeatures: AppTypography.tabularFigures)),
-        // v15b:银行净额口径副行 —— 利息格主=实息(毛−优),副「优惠 ¥x」;
-        // 合计格主=实付(每期还款),副「毛额 ¥y」(本金+毛息)。
-        if (sub != null) ...[
-          const SizedBox(height: 1),
-          Text(sub,
+    // F82:格里的标签与数值(有优惠时还有副行)是上下叠着的小字,打格标记:
+    // 复制出来「应还本金 ¥4,030.00」是一格,与桌面期表的一格对齐(FR-6)。
+    return CopyCell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(k, style: TextStyle(fontSize: 11, color: context.yucai.muted)),
+          const SizedBox(height: 2),
+          Text(v,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 10.5,
-                  color: context.yucai.accentDeep,
+                  fontSize: 13,
+                  fontWeight: total ? FontWeight.w600 : FontWeight.w400,
+                  color: context.yucai.fg,
                   fontFeatures: AppTypography.tabularFigures)),
+          // v15b:银行净额口径副行 —— 利息格主=实息(毛−优),副「优惠 ¥x」;
+          // 合计格主=实付(每期还款),副「毛额 ¥y」(本金+毛息)。
+          if (sub != null) ...[
+            const SizedBox(height: 1),
+            Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 10.5,
+                    color: context.yucai.accentDeep,
+                    fontFeatures: AppTypography.tabularFigures)),
+          ],
         ],
-      ],
+      ),
     );
   }
 

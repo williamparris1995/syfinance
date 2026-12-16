@@ -6,6 +6,7 @@
 ///      表单 → 保存 → 库里多一笔,原来那笔不变,列表里多一行。
 ///
 /// 剪贴板是真的系统剪贴板:用例跑完把原来的文字内容还回去。
+/// F82:选区菜单的全选一项写明范围(「全选已加载的 N 笔」),按开头两个字找。
 /// Windows 桌面注意:请单独运行本文件(多集成文件同跑会有设备启动竞争)。
 /// 运行:`flutter test integration_test/ui_txn_row_menu_test.dart -d windows --dart-define=YUCAI_DB_FILE=yucai_test.db`
 library;
@@ -149,7 +150,8 @@ void main() {
 
     // 在选中的字上右键:选区菜单,不是行菜单。
     await rightClick(t, lunchText.center);
-    expect(find.text('全选'), findsOneWidget, reason: '选中的字上右键:选区菜单');
+    final selectAllItem = find.textContaining(RegExp(r'^全选(已加载的 \d+ 笔)?$'));
+    expect(selectAllItem, findsOneWidget, reason: '选中的字上右键:选区菜单');
     expect(find.text('复制交易'), findsNothing, reason: '不是行菜单');
 
     await t.tap(find.text('复制'));
@@ -200,7 +202,8 @@ void main() {
     for (final label in ['编辑', '复制交易', '复制备注', '删除']) {
       expect(find.text(label), findsWidgets, reason: '行菜单有「$label」');
     }
-    expect(find.text('全选'), findsNothing, reason: '不是选区菜单');
+    expect(find.textContaining(RegExp(r'^全选(已加载的 \d+ 笔)?$')), findsNothing,
+        reason: '不是选区菜单');
 
     await t.tap(find.text('复制交易'));
     await t.pumpAndSettle(const Duration(seconds: 3));

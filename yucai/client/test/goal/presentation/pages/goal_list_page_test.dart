@@ -29,6 +29,8 @@ import 'package:yucai_client/goal/presentation/bloc/goal_event.dart';
 import 'package:yucai_client/goal/presentation/pages/goal_list_page.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements GoalRepository {}
 
 GoalView _goal({
@@ -341,4 +343,32 @@ void main() {
 
   // 「新建目标」入口移至全局 _TopBar(app_shell 路由感知创建按钮 /goals/new);
   // page 单测无法验证 topbar 创建导航(需 app_shell/router test)。
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(goals));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '应急基金');
+  });
+
+  testWidgets('F82 全选复制:每张目标卡占一行;圆环进度里的数字不在里面(FR-18)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(goals));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(
+        copiedLineStartingWith('应急基金'),
+        '应急基金\t储蓄目标\t¥15,000.00 目标 ¥60,000.00\t剩 45 天');
+    expect(lastCopied!.split('\n').where((String l) => l.startsWith('还清信用卡')),
+        hasLength(1), reason: '两张卡各占一行');
+  });
 }

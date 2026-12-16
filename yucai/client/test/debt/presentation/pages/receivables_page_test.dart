@@ -32,6 +32,8 @@ import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/receivables_page.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements DebtRepository {}
 
 class _MockSummaryRepo extends Mock implements ReceivablesSummaryRepository {}
@@ -587,5 +589,38 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('张三'), findsOneWidget);
     expect(find.text('李四'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(receivables));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '张三');
+  });
+
+  testWidgets('F82 全选复制:每张债权卡占一行,卡片自己的内容在同一行(FR-5)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(receivables));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    // 到期日与下次收款日跟着夹具算:夹具是「今天 + 16 天」,写死日期第二天就红。
+    expect(
+        copiedLineStartingWith('张三'),
+        '张三 私人借款 借出 ¥50,000.00 · 2026-01-01 · 等额本金\t剩余应收 ¥30,000.00\t收回进度 40.0%\t年利率 0.00%\t到期日 ${_ymd(_r1Date)}\t已收 ¥20,000.00\t下次收款 · 第 5 期 · ${_ymd(_r1Date)} · ¥2,500.00\t详情\t收款');
+    expect(copiedLineStartingWith('李四'), startsWith('李四 私人借款 借出 '));
+    expect(lastCopied!.split('\n').where((String l) => l.startsWith('李四')),
+        hasLength(1), reason: '两张卡各占一行');
+    // 总览卡的大金额:货币符与数字是两段文字,复制出来各是一格(FR-6)。
+    expect(copiedLineStartingWith('¥150,000.00'), '¥150,000.00\t¥105,742.00',
+        reason: '总借出本金、剩余应收各是一格,货币符不单独占一格');
   });
 }

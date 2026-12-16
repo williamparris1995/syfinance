@@ -23,6 +23,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -116,32 +119,35 @@ class _SecurityPageState extends State<SecurityPage> {
         // F27 FR-1①:FAB 为 accent 面 → onAccent(暗=金底深墨)。
         child: Icon(LucideIcons.plus, color: context.yucai.onAccent),
       ),
-      body: Column(
-        children: [
-          // 模块内 tab(Task 2 HoldingModuleTabs,Security 管理 active 金下划线)。
-          // 固定于内容区顶部常驻,不随滚动消失(对齐 Task 3 holdings_page 模式)。
-          const HoldingModuleTabs(),
-          Expanded(
-            child: BlocBuilder<HoldingBloc, HoldingState>(
-              builder: (context, state) {
-                final securities = _securitiesOf(state);
-          final loading = state is HoldingLoading && securities.isEmpty;
-          final isPendingBackend =
-              state is HoldingError && state.isPendingBackend;
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Column(
+          children: [
+            // 模块内 tab(Task 2 HoldingModuleTabs,Security 管理 active 金下划线)。
+            // 固定于内容区顶部常驻,不随滚动消失(对齐 Task 3 holdings_page 模式)。
+            const HoldingModuleTabs(),
+            Expanded(
+              child: BlocBuilder<HoldingBloc, HoldingState>(
+                builder: (context, state) {
+                  final securities = _securitiesOf(state);
+            final loading = state is HoldingLoading && securities.isEmpty;
+            final isPendingBackend =
+                state is HoldingError && state.isPendingBackend;
 
-          if (loading) return const Center(child: CircularProgressIndicator());
-          // ⏳B 端点 fail(若后端把 ListSecurities 标记为 ⏳):降级空态 + 待后端提示。
-          if (state is HoldingError &&
-              securities.isEmpty &&
-              !isPendingBackend) {
-            return _errorState(state.message);
-          }
-          if (securities.isEmpty) return _emptyState(pending: isPendingBackend);
-          return _content(securities, state);
-              },
+            if (loading) return const Center(child: CircularProgressIndicator());
+            // ⏳B 端点 fail(若后端把 ListSecurities 标记为 ⏳):降级空态 + 待后端提示。
+            if (state is HoldingError &&
+                securities.isEmpty &&
+                !isPendingBackend) {
+              return _errorState(state.message);
+            }
+            if (securities.isEmpty) return _emptyState(pending: isPendingBackend);
+            return _content(securities, state);
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -159,45 +165,48 @@ class _SecurityPageState extends State<SecurityPage> {
         AppSpacing.lg,
         AppSpacing.xl,
       ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _PageHead(count: securities.length),
-              const SizedBox(height: AppSpacing.md),
-              _searchField(),
-              const SizedBox(height: AppSpacing.md),
-              const _ProviderBar(),
-              const SizedBox(height: AppSpacing.md),
-              // 类型筛选 chips(对齐 OD .chips:全部/股票/ETF/基金 + count)。
-              // 前端过滤,计数来自全量 securities(稳定不随筛选消失)。
-              _ChipsRow(
-                securities: securities,
-                active: _typeFilter,
-                onSelect: (t) => setState(() => _typeFilter = t),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              _SectionHead(count: filtered.length),
-              const SizedBox(height: AppSpacing.sm),
-              // 筛选 / 搜索后空结果 → 友好空态(对齐原型 .search-empty)。
-              if (filtered.isEmpty)
-                Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(
-                    child: Text(
-                      '未找到匹配的证券',
-                      style: TextStyle(color: context.yucai.muted, fontSize: 12),
-                    ),
-                  ),
-                )
-              else
-                _SecurityList(
-                  securities: filtered,
-                  submitting: state is HoldingSubmitting,
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _PageHead(count: securities.length),
+                const SizedBox(height: AppSpacing.md),
+                _searchField(),
+                const SizedBox(height: AppSpacing.md),
+                const _ProviderBar(),
+                const SizedBox(height: AppSpacing.md),
+                // 类型筛选 chips(对齐 OD .chips:全部/股票/ETF/基金 + count)。
+                // 前端过滤,计数来自全量 securities(稳定不随筛选消失)。
+                _ChipsRow(
+                  securities: securities,
+                  active: _typeFilter,
+                  onSelect: (t) => setState(() => _typeFilter = t),
                 ),
-            ],
+                const SizedBox(height: AppSpacing.lg),
+                _SectionHead(count: filtered.length),
+                const SizedBox(height: AppSpacing.sm),
+                // 筛选 / 搜索后空结果 → 友好空态(对齐原型 .search-empty)。
+                if (filtered.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text(
+                        '未找到匹配的证券',
+                        style: TextStyle(color: context.yucai.muted, fontSize: 12),
+                      ),
+                    ),
+                  )
+                else
+                  _SecurityList(
+                    securities: filtered,
+                    submitting: state is HoldingSubmitting,
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -205,31 +214,34 @@ class _SecurityPageState extends State<SecurityPage> {
   }
 
   Widget _searchField() {
-    return TextField(
-      key: const ValueKey('searchField'),
-      controller: _searchCtrl,
-      decoration: InputDecoration(
-        hintText: '搜索 symbol / 名称…',
-        prefixIcon: Icon(LucideIcons.search, size: 18, color: context.yucai.muted),
-        filled: true,
-        fillColor: context.yucai.surface,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          borderSide: BorderSide(color: context.yucai.border),
+    // F82:不参与页身的选字(spec 的 FR-18)。
+    return SelectionContainer.disabled(
+      child: TextField(
+        key: const ValueKey('searchField'),
+        controller: _searchCtrl,
+        decoration: InputDecoration(
+          hintText: '搜索 symbol / 名称…',
+          prefixIcon: Icon(LucideIcons.search, size: 18, color: context.yucai.muted),
+          filled: true,
+          fillColor: context.yucai.surface,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            borderSide: BorderSide(color: context.yucai.accent),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 12,
+          ),
+          isDense: true,
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          borderSide: BorderSide(color: context.yucai.border),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          borderSide: BorderSide(color: context.yucai.accent),
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: 12,
-        ),
-        isDense: true,
       ),
     );
   }
@@ -431,10 +443,13 @@ class _ChipsRow extends StatelessWidget {
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
           final (type, label, cnt) = entries[i];
-          return _Chip(
-            label: '$label $cnt',
-            active: type == active,
-            onTap: () => onSelect(type),
+          // F82:横向滚动条是滚动区,里面套一层登记处。
+          return SelectionTrackerScope(
+            child: _Chip(
+              label: '$label $cnt',
+              active: type == active,
+              onTap: () => onSelect(type),
+            ),
           );
         },
       ),
@@ -624,8 +639,10 @@ class _SecurityList extends StatelessWidget {
             mainAxisExtent: 252,
           ),
           itemCount: securities.length,
-          itemBuilder: (_, i) =>
-              _SecurityCard(security: securities[i], submitting: submitting),
+          // F82:网格是滚动区,每一格套一层登记处。
+          itemBuilder: (_, i) => SelectionTrackerScope(
+            child: _SecurityCard(security: securities[i], submitting: submitting),
+          ),
         );
       },
     );
@@ -646,9 +663,12 @@ class _SecurityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isMobile =
         MediaQuery.of(context).size.width <= Breakpoints.mobileUpper;
-    return DataCard(
-      key: ValueKey('security-card-${security.id}'),
-      child: isMobile ? _compact(context) : _full(context),
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        key: ValueKey('security-card-${security.id}'),
+        child: isMobile ? _compact(context) : _full(context),
+      ),
     );
   }
 
@@ -700,29 +720,32 @@ class _SecurityCard extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '现价',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      letterSpacing: 0.5,
-                      color: context.yucai.muted,
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '现价',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        letterSpacing: 0.5,
+                        color: context.yucai.muted,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _fmtPrice(security.currentPriceCents, security.currency),
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: -0.15,
-                      fontFeatures: AppTypography.tabularFigures,
+                    const SizedBox(height: 4),
+                    Text(
+                      _fmtPrice(security.currentPriceCents, security.currency),
+                      style: const TextStyle(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: -0.15,
+                        fontFeatures: AppTypography.tabularFigures,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
@@ -741,65 +764,71 @@ class _SecurityCard extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      Text(
-                        security.symbol,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: AppTypography.tabularFigures,
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        Text(
+                          security.symbol,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: AppTypography.tabularFigures,
+                          ),
                         ),
-                      ),
-                      _TypeTag(label: typeLabel),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    security.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: context.yucai.muted,
+                        _TypeTag(label: typeLabel),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 4),
+                    const SizedBox(height: 3),
+                    Text(
+                      security.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.yucai.muted,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${security.exchange?.isNotEmpty == true ? security.exchange! : '—'} · ${security.currency}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: context.yucai.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
                   Text(
-                    '${security.exchange?.isNotEmpty == true ? security.exchange! : '—'} · ${security.currency}',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: context.yucai.muted,
+                    '现价',
+                    style: TextStyle(fontSize: 10, color: context.yucai.muted),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _fmtPrice(security.currentPriceCents, security.currency),
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures,
                     ),
                   ),
                 ],
               ),
-            ),
-            const SizedBox(width: 8),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  '现价',
-                  style: TextStyle(fontSize: 10, color: context.yucai.muted),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  _fmtPrice(security.currentPriceCents, security.currency),
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures,
-                  ),
-                ),
-              ],
             ),
           ],
         ),

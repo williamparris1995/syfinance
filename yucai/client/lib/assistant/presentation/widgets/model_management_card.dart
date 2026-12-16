@@ -36,6 +36,7 @@ import 'package:yucai_client/assistant/domain/model_state.dart';
 import 'package:yucai_client/assistant/presentation/widgets/agent_audit_dialog.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
 import 'package:yucai_client/core/localdb/daos/agent_audit_dao.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 
 /// 设置页「AI 助手」卡(v19:启用行 / 模型行(+下载进度对照) / 引擎行 /
@@ -381,31 +382,37 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final desc = descriptionBuilder?.call(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label,
-                  style: TextStyle(
-                      color: context.yucai.fg,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600)),
-              if (description != null || desc != null) ...[
-                const SizedBox(height: 2),
-                desc ??
-                    Text(description!,
-                        style: TextStyle(
-                            color: context.yucai.muted, fontSize: 12)),
-              ],
-            ],
+    // F82:一行是一项:复制出来占一行。
+    return CopyRow(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+          CopyCell(
+            child: Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label,
+                      style: TextStyle(
+                          color: context.yucai.fg,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600)),
+                  if (description != null || desc != null) ...[
+                    const SizedBox(height: 2),
+                    desc ??
+                        Text(description!,
+                            style: TextStyle(
+                                color: context.yucai.muted, fontSize: 12)),
+                  ],
+                ],
+              ),
+            ),
           ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        control,
-      ],
+          const SizedBox(width: AppSpacing.md),
+          control,
+        ],
+      ),
     );
   }
 }

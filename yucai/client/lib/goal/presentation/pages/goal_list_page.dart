@@ -28,6 +28,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -75,16 +78,19 @@ class _GoalListPageState extends State<GoalListPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocBuilder<GoalBloc, GoalState>(
-        builder: (context, state) {
-          // topbar 永远显示(标题 + sub + 刷新 + 新建),body 三态切换。
-          return Column(
-            children: [
-              _topbar(state),
-              Expanded(child: _body(state)),
-            ],
-          );
-        },
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocBuilder<GoalBloc, GoalState>(
+          builder: (context, state) {
+            // topbar 永远显示(标题 + sub + 刷新 + 新建),body 三态切换。
+            return Column(
+              children: [
+                _topbar(state),
+                Expanded(child: _body(state)),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -169,16 +175,19 @@ class _GoalListPageState extends State<GoalListPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _typeFilterRow(allGoals),
-              const SizedBox(height: AppSpacing.sm),
-              _groups(_applyTypeFilter(allGoals)),
-            ],
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _typeFilterRow(allGoals),
+                const SizedBox(height: AppSpacing.sm),
+                _groups(_applyTypeFilter(allGoals)),
+              ],
+            ),
           ),
         ),
       ),
@@ -523,119 +532,128 @@ class _GoalCard extends StatelessWidget {
         ? context.yucai.positive
         : (isUrgent ? context.yucai.negative : context.yucai.accent);
 
-    return DataCard(
-      key: ValueKey('goalCard_${goal.id}'),
-      onTap: () => context.push('/goals/${goal.id}'),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 左侧 status 色条。
-            Container(
-              width: 3,
-              margin: const EdgeInsets.only(right: AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: accentColor,
-                borderRadius: BorderRadius.circular(2),
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        key: ValueKey('goalCard_${goal.id}'),
+        onTap: () => context.push('/goals/${goal.id}'),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 左侧 status 色条。
+              Container(
+                width: 3,
+                margin: const EdgeInsets.only(right: AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 顶部:Name + 类型徽章。
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(goal.name,
-                                style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    fontFamily: AppTypography.displayFamily,
-                                    fontFamilyFallback:
-                                        AppTypography.displayFallback)),
-                            if (goal.notes != null &&
-                                goal.notes!.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Text(goal.notes!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 顶部:Name + 类型徽章。
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(goal.name,
+                                    style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        fontFamily: AppTypography.displayFamily,
+                                        fontFamilyFallback:
+                                            AppTypography.displayFallback)),
+                                if (goal.notes != null &&
+                                    goal.notes!.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(goal.notes!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: context.yucai.muted)),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _TypeChip(meta: meta),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // 中部:ConicProgressRing(左)+ current/target(右)。
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        ConicProgressRing(
+                          key: const ValueKey('goalRing'),
+                          progress: ringValue,
+                          color: ringColor,
+                          pctLabel: pctLabel,
+                          size: ConicRingSize.md,
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _fmtSymbol(
+                                      goal.currentAmountCents, goal.currencyCode),
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: AppTypography.tabularFigures),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '目标 ${_fmtSymbol(goal.targetAmountCents, goal.currencyCode)}',
                                   style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: context.yucai.muted)),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _TypeChip(meta: meta),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  // 中部:ConicProgressRing(左)+ current/target(右)。
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      ConicProgressRing(
-                        key: const ValueKey('goalRing'),
-                        progress: ringValue,
-                        color: ringColor,
-                        pctLabel: pctLabel,
-                        size: ConicRingSize.md,
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _fmtSymbol(
-                                  goal.currentAmountCents, goal.currencyCode),
-                              style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: AppTypography.tabularFigures),
+                                      fontSize: 12.5,
+                                      color: context.yucai.muted,
+                                      fontFeatures: AppTypography.tabularFigures),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '目标 ${_fmtSymbol(goal.targetAmountCents, goal.currencyCode)}',
-                              style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: context.yucai.muted,
-                                  fontFeatures: AppTypography.tabularFigures),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  // 底部:deadline 倒计时。
-                  Row(
-                    children: [
-                      Icon(LucideIcons.calendar,
-                          size: 13, color: context.yucai.muted),
-                      const SizedBox(width: 4),
-                      Text(
-                        _deadlineText(goal, daysLeft),
-                        style: TextStyle(
-                            fontSize: 12,
-                            color:
-                                isUrgent ? context.yucai.negative : context.yucai.muted,
-                            fontWeight: isUrgent
-                                ? FontWeight.w600
-                                : FontWeight.w400),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // 底部:deadline 倒计时。
+                    Row(
+                      children: [
+                        Icon(LucideIcons.calendar,
+                            size: 13, color: context.yucai.muted),
+                        const SizedBox(width: 4),
+                        Text(
+                          _deadlineText(goal, daysLeft),
+                          style: TextStyle(
+                              fontSize: 12,
+                              color:
+                                  isUrgent ? context.yucai.negative : context.yucai.muted,
+                              fontWeight: isUrgent
+                                  ? FontWeight.w600
+                                  : FontWeight.w400),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

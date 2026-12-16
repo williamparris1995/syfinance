@@ -13,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/holding/presentation/widgets/perf_curve_chart.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 
 PerfPoint _p(DateTime t, double v) => PerfPoint(time: t, value: v);
 
@@ -176,5 +178,38 @@ void main() {
     // portfolio barWidth 1.8(主位更粗)。
     expect(chart.data.lineBarsData[0].barWidth, 1.8);
     expect(chart.data.lineBarsData[0].dashArray, isNull); // 实线
+  });
+  testWidgets('F82 曲线图里的文字不参与页身的选字(FR-18)', (t) async {
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: PageTextSelection(
+                child: PerfCurveChart(
+      points: [
+        _p(DateTime(2026, 6, 1), 100),
+        _p(DateTime(2026, 6, 15), 110),
+        _p(DateTime(2026, 6, 30), 120),
+      ],
+      benchmarkPoints: [
+        _p(DateTime(2026, 6, 1), 1000),
+        _p(DateTime(2026, 6, 30), 1050),
+      ],
+      benchmarkName: '沪深300',
+    )))));
+    await t.pumpAndSettle();
+
+    final PageSelectionController controller =
+        PageSelectionScope.of(t.element(find.byType(PerfCurveChart)));
+    final Rect chart = t.getRect(find.byType(PerfCurveChart));
+    expect(find.descendant(of: find.byType(PerfCurveChart), matching: find.byType(Text)),
+        findsWidgets, reason: '夹具前提:图里有文字');
+    expect(
+        controller.registry.pieces.where((SelectionPiece piece) =>
+            piece.selectable.boundingBoxes.any((Rect r) {
+              final Rect g =
+                  MatrixUtils.transformRect(piece.selectable.getTransformTo(null), r);
+              return chart.contains(g.topLeft) && chart.contains(g.bottomRight);
+            })),
+        isEmpty,
+        reason: '图里的文字不参与选字');
   });
 }

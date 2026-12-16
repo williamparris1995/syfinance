@@ -25,8 +25,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/llm/llm_settings.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
-import 'package:yucai_client/core/widgets/current_route_selection_area.dart';
 import 'package:yucai_client/report/domain/mda/mda_narrator.dart';
 import 'package:yucai_client/report/domain/report_document.dart';
 import 'package:yucai_client/report/export/report_export_service.dart';
@@ -348,7 +349,8 @@ class _FinancialReportPageState extends State<FinancialReportPage> {
       backgroundColor: context.yucai.bg,
       // 反馈1a 修复:报告正文(反馈⑥ 拖选主面①)在此 scope 内可选可复制;
       // isCurrent 门取舍见组件头注(current_route_selection_area.dart)。
-      body: CurrentRouteSelectionArea(
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
         child: BlocConsumer<FinancialReportBloc, FinancialReportState>(
           listener: (_, state) => _onState(state),
           builder: (context, state) => _body(context, state),
@@ -377,78 +379,81 @@ class _FinancialReportPageState extends State<FinancialReportPage> {
           controller: _scroll,
           padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xl),
-          child: Center(
-            child: ConstrainedBox(
-              // 视觉对齐批次:1120 → 980(原型 ≈976 内容列,任务区间 976-1000;
-              // shell 内页内容区收窄对齐其他报表页阅读密度)。
-              constraints: const BoxConstraints(maxWidth: 980),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PageHead(
-                    yearly: _yearly,
-                    period: _period,
-                    generating: state is FinancialReportLoading,
-                    showGenerate: state is FinancialReportInitial ||
-                        state is FinancialReportError,
-                    canExport: doc != null,
-                    exporting: _exporting,
-                    llmListenable: _llmSettings?.listenable,
-                    onScopeChanged: (yearly) {
-                      // F46:月/年口径切换 → 解读小节清空(ADR-1;评审 R5
-                      // 收拢复用)。
-                      _resetAnalyst();
-                      setState(() => _yearly = yearly);
-                      // 反馈②(二轮):口径切换同翻期,自动重新生成。
-                      _generate();
-                    },
-                    onPrev: _prevPeriod,
-                    onNext: _nextPeriod,
-                    onGenerate: _generate,
-                    onExportFormat: _export,
-                    onNarrate: _narrate,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  _GenZone(
-                    state: state,
-                    onGenerate: _generate,
-                    detail: _progressDetailVisible,
-                  ),
-                  // 报告体淡入(原型 .report-body.show:gen-zone 收起后入场)。
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    child: doc == null
-                        ? const SizedBox.shrink()
-                        : KeyedSubtree(
-                            key: ValueKey('reportBody-${doc.generatedAt}'),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (var i = 0; i < chapters.length; i++)
-                                  Container(
-                                    key: _chapterKeys[i],
-                                    margin: const EdgeInsets.only(
-                                        bottom: AppSpacing.lg),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        _ChapterHead(
-                                          no: (i + 1)
-                                              .toString()
-                                              .padLeft(2, '0'),
-                                          title: chapters[i].title,
-                                        ),
-                                        const SizedBox(height: AppSpacing.sm),
-                                        chapters[i].child,
-                                      ],
+          // F82:全页面文字选中与复制(design L10):滚动区里面套登记处。
+          child: SelectionTrackerScope(
+            child: Center(
+              child: ConstrainedBox(
+                // 视觉对齐批次:1120 → 980(原型 ≈976 内容列,任务区间 976-1000;
+                // shell 内页内容区收窄对齐其他报表页阅读密度)。
+                constraints: const BoxConstraints(maxWidth: 980),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _PageHead(
+                      yearly: _yearly,
+                      period: _period,
+                      generating: state is FinancialReportLoading,
+                      showGenerate: state is FinancialReportInitial ||
+                          state is FinancialReportError,
+                      canExport: doc != null,
+                      exporting: _exporting,
+                      llmListenable: _llmSettings?.listenable,
+                      onScopeChanged: (yearly) {
+                        // F46:月/年口径切换 → 解读小节清空(ADR-1;评审 R5
+                        // 收拢复用)。
+                        _resetAnalyst();
+                        setState(() => _yearly = yearly);
+                        // 反馈②(二轮):口径切换同翻期,自动重新生成。
+                        _generate();
+                      },
+                      onPrev: _prevPeriod,
+                      onNext: _nextPeriod,
+                      onGenerate: _generate,
+                      onExportFormat: _export,
+                      onNarrate: _narrate,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _GenZone(
+                      state: state,
+                      onGenerate: _generate,
+                      detail: _progressDetailVisible,
+                    ),
+                    // 报告体淡入(原型 .report-body.show:gen-zone 收起后入场)。
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 300),
+                      child: doc == null
+                          ? const SizedBox.shrink()
+                          : KeyedSubtree(
+                              key: ValueKey('reportBody-${doc.generatedAt}'),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var i = 0; i < chapters.length; i++)
+                                    Container(
+                                      key: _chapterKeys[i],
+                                      margin: const EdgeInsets.only(
+                                          bottom: AppSpacing.lg),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          _ChapterHead(
+                                            no: (i + 1)
+                                                .toString()
+                                                .padLeft(2, '0'),
+                                            title: chapters[i].title,
+                                          ),
+                                          const SizedBox(height: AppSpacing.sm),
+                                          chapters[i].child,
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                  ),
-                ],
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -459,11 +464,15 @@ class _FinancialReportPageState extends State<FinancialReportPage> {
             right: 14,
             top: 0,
             bottom: 0,
-            child: Center(
-              child: SectionDotNav(
-                labels: [for (final c in chapters) c.title],
-                active: _activeChapter,
-                onTap: _scrollTo,
+            // F82:章节导航浮在滚动区上面,标签平时透明、只在悬停和当前章时
+            // 才看得见;不参与选字(FR-18)。
+            child: SelectionContainer.disabled(
+              child: Center(
+                child: SectionDotNav(
+                  labels: [for (final c in chapters) c.title],
+                  active: _activeChapter,
+                  onTap: _scrollTo,
+                ),
               ),
             ),
           ),

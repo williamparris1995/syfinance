@@ -12,6 +12,7 @@ import 'package:mocktail/mocktail.dart';
 
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/core/theme/app_design.dart' show YucaiTheme;
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/txn_range.dart';
@@ -376,7 +377,7 @@ void main() {
 
       // 拖一下(列表比一屏短,拖动照样发滚动结束通知)→ 加载下一页;这一页
       // 是最后一页 → 页脚换成「已全部加载 · 共 120 笔」。
-      await t.drag(find.byType(ListView), const Offset(0, -200));
+      await t.drag(find.byType(TrackedListView), const Offset(0, -200));
       for (var i = 0; i < 6; i++) {
         await t.pump(const Duration(milliseconds: 100));
       }

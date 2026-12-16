@@ -56,6 +56,7 @@ import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockAccountRepo extends Mock implements AccountRepository {}
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
@@ -112,6 +113,17 @@ Account _loanAccount() => _account(
       loanMonthlyCents: 900000,
       loanNextPaymentDate: DateTime(2026, 7, 1),
     );
+
+// F82:近期交易的两笔跟着当前月走(本月的交易数才是确定的 2);
+// 全选用例里的期望值也从这里取日期,写死月份的话跨过一个月就红。
+DateTime _recentTxnDate(int day) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, day);
+}
+
+// 与页面同一个写法:交易日期 月-日,各补足两位。
+String _md(DateTime d) =>
+    '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 Transaction _txn(String id, DateTime date, {int amount = 5000}) {
   return Transaction(
@@ -181,11 +193,10 @@ void main() {
     // Issue ② 后 4th 卡「交易数」按当前 scope(默认 month)过滤 —— 夹具
     // 用当月日期保证 count=2 确定性(固定旧日期会随时间腐烂,正是本测试
     // 此前 drift 的原因)。
-    final now = DateTime.now();
     when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
         ListTransactionsResult(transactions: [
-              _txn('t1', DateTime(now.year, now.month, 19)),
-              _txn('t2', DateTime(now.year, now.month, 18)),
+              _txn('t1', _recentTxnDate(19)),
+              _txn('t2', _recentTxnDate(18)),
             ], nextPageToken: '')));
     // 反馈⑦:记一笔 push 出来的 TransactionFormPage 打开时拉描述建议;
     // 空表 stub(表单照常,无建议下拉)。
@@ -472,7 +483,7 @@ void main() {
     expect(winH - rect.bottom, 28, reason: 'dock 距视口底缘 28');
     // 滚动容器 bottom padding ≥ 370(C' 满配 6 钮簇高 333 + 底距 28 + 冗余,
     // F59 design「~330+28+冗余≈370」逐页钉)防末屏遮挡。
-    final list = tester.widget<ListView>(find.byType(ListView).first);
+    final list = tester.widget<ListView>(find.bySubtype<ListView>().first);
     expect((list.padding as EdgeInsets).bottom, greaterThanOrEqualTo(370),
         reason: 'FR-3: 页面底部留白 ≥ 370px');
   });
@@ -2174,7 +2185,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.drag(find.bySubtype<ListView>().first, const Offset(0, -1200));
     await tester.pumpAndSettle();
 
     expect(find.text('还款计划'), findsNothing,
@@ -2504,7 +2515,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.drag(find.bySubtype<ListView>().first, const Offset(0, -1200));
     await tester.pumpAndSettle();
 
     expect(find.text('账单周期'), findsNothing);
@@ -2817,7 +2828,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.drag(find.bySubtype<ListView>().first, const Offset(0, -1200));
     await tester.pumpAndSettle();
 
     expect(find.text('现金分期'), findsNothing,
@@ -2885,4 +2896,59 @@ void main() {
       );
     },
   );
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (tester) async {
+    await pumpPage(tester);
+    await expectPageBodySelectable(tester, '可用余额');
+  });
+
+  testWidgets('F82 近期交易上拖选后右键:菜单里写「全选」(FR-11)', (tester) async {
+    // 近期交易在首屏下面:缺省窗口(600 高)里「交易 t1」落在窗口之外、点不中,
+    // 页面上第一个滚动区也不是它所在的那一个。把窗口拉高,让它直接在屏上。
+    tester.view.physicalSize = const Size(1200, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpPage(tester);
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    final Finder row = find.text('交易 t1').hitTestable();
+    expect(row, findsOneWidget, reason: '夹具前提:近期交易的那一行在屏上、点得中');
+    await dragSelectText(tester, row);
+    await rightClickAt(
+        tester, pointOnSelected(pageControllerOf(tester), '交易 t1'));
+
+    expect(find.text('全选'), findsOneWidget);
+    expect(find.textContaining('全选已加载'), findsNothing,
+        reason: '近期交易带翻页,全选只管当前这一页');
+  });
+  // 缺省窗口里,页面是按需构建的列表:近期交易、收支统计、账户信息在首屏下面,
+  // 按全选之前还没建出来。全选期间全部建出来、都进选区(FR-10)。同一视觉行上的
+  // 文字用制表符接在后面;近期交易的一行里,名称与下面的小字之间是一个空格。
+  testWidgets('F82 全选:首屏下面的近期交易、统计、账户信息都进选区(FR-10)', (tester) async {
+    await pumpPage(tester);
+    expect(find.text('交易 t1'), findsNothing, reason: '夹具前提:近期交易还没建出来');
+    expect(find.text('账户信息'), findsNothing, reason: '夹具前提:账户信息还没建出来');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await selectAllAndCopy(tester);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '账户类型\t币种',
+      '储蓄 · 活期\tCNY 人民币',
+      '本月收入\t本月支出',
+      '¥1,234.56\t¥789.00',
+      '近期交易\t本页 2 笔\t查看本账户本月交易',
+      '交易 t1 #a2 · 现金 ${_md(_recentTxnDate(19))}\t¥50.00',
+      '交易 t2 #a2 · 现金 ${_md(_recentTxnDate(18))}\t¥50.00',
+      '收支统计\t日\t月\t年',
+      '收入类\t¥1,234.56 · 61%',
+      '账户信息',
+    ]));
+  });
 }

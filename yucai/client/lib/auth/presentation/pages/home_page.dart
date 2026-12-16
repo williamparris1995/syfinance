@@ -16,6 +16,9 @@ import 'package:yucai_client/budget/domain/repositories/budget_repository.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/debt_detail_widgets.dart';
 import 'package:yucai_client/core/widgets/hero_shell.dart';
@@ -227,119 +230,125 @@ class _HomePageState extends State<HomePage> {
 
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocBuilder<AccountBloc, AccountState>(
-        builder: (context, state) {
-          final accounts = _accountsOf(state);
-          final breakdown = _assetBreakdown(accounts);
-          // 投资卡与净资产卡同口径:余额 + 持仓浮盈(nw.assets − 资产账户余额
-          // 即浮盈;user-acceptance 修复:此前显示成本,与净资产 18,950 对不上)。
-          return FutureBuilder<NetWorthView>(
-            future: _netWorthFuture,
-            builder: (context, snap) {
-              final nw = snap.data;
-              final liabTotal = nw?.totalLiabilitiesCents ?? 0;
-              final netWorth = nw?.netWorthCents ?? 0;
-              final currency = nw?.currency ?? 'CNY';
+      body: PageTextSelection(
+        // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+        child: BlocBuilder<AccountBloc, AccountState>(
+          builder: (context, state) {
+            final accounts = _accountsOf(state);
+            final breakdown = _assetBreakdown(accounts);
+            // 投资卡与净资产卡同口径:余额 + 持仓浮盈(nw.assets − 资产账户余额
+            // 即浮盈;user-acceptance 修复:此前显示成本,与净资产 18,950 对不上)。
+            return FutureBuilder<NetWorthView>(
+              future: _netWorthFuture,
+              builder: (context, snap) {
+                final nw = snap.data;
+                final liabTotal = nw?.totalLiabilitiesCents ?? 0;
+                final netWorth = nw?.netWorthCents ?? 0;
+                final currency = nw?.currency ?? 'CNY';
 
-              return SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg,
-                    AppSpacing.lg, AppSpacing.xl),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1120),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _Header(
-                            greeting: _greeting(now.hour),
-                            name: name,
-                            date: dateStr),
-                        const SizedBox(height: AppSpacing.lg),
-                        _NetWorthCard(
-                          netWorth: netWorth,
-                          currency: currency,
-                          accountCount: accounts.length,
-                          loading: !snap.hasData && snap.connectionState !=
-                              ConnectionState.done,
-                          error: snap.hasError,
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(AppSpacing.lg, AppSpacing.lg,
+                      AppSpacing.lg, AppSpacing.xl),
+                  // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+                  child: SelectionTrackerScope(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1120),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _Header(
+                                greeting: _greeting(now.hour),
+                                name: name,
+                                date: dateStr),
+                            const SizedBox(height: AppSpacing.lg),
+                            _NetWorthCard(
+                              netWorth: netWorth,
+                              currency: currency,
+                              accountCount: accounts.length,
+                              loading: !snap.hasData && snap.connectionState !=
+                                  ConnectionState.done,
+                              error: snap.hasError,
+                            ),
+                            // ── 3 摘要卡(本月收支 / 预算 / 目标)照 OD 原型
+                            // yucai-dashboard-home-a2fc。降级:loading/fail/无数据 →
+                            // SizedBox.shrink 隐藏;收支卡例外 —— summary Right(含零值)
+                            // 仍渲染 ¥0(本月无收支是有意义状态),只有 Left(RPC fail)隐藏。
+                            // 每卡 FutureBuilder 用 EdgeInsets.only(top: md) 自带
+                            // 上间距 —— 卡隐藏时零高度,_NetWorthCard 与 _SummaryRow
+                            // 之间仍有 SizedBox(md) 兜底。
+                            FutureBuilder<MonthlySummary?>(
+                              future: _summaryFuture,
+                              builder: (ctx, snap) => snap.data != null
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(
+                                          top: AppSpacing.sm + 4), // OD .flow gap=16(M3)
+                                      child: _IncomeExpenseCard(
+                                        summary: snap.data!,
+                                        currency: currency,
+                                        format: _formatCents,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            FutureBuilder<BudgetView?>(
+                              future: _budgetFuture,
+                              builder: (ctx, snap) => (snap.hasData &&
+                                      snap.data != null)
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(
+                                          top: AppSpacing.sm + 4), // OD 16(M3)
+                                      child: _BudgetCard(
+                                        budget: snap.data!,
+                                        currency: currency,
+                                        format: _formatCents,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            FutureBuilder<List<GoalView>>(
+                              future: _goalsFuture,
+                              builder: (ctx, snap) => (snap.hasData &&
+                                      snap.data!.isNotEmpty)
+                                  ? Padding(
+                                      padding: const EdgeInsets.only(
+                                          top: AppSpacing.sm + 4), // OD 16(M3)
+                                      child: _GoalCard(
+                                        goals: snap.data!,
+                                        currency: currency,
+                                        format: _formatCents,
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            _SummaryRow(
+                              liquidTotal: breakdown.liquid,
+                              // 投资卡=账户余额口径(成本);与净资产卡(含浮盈)的
+                              // 口径差归 UI polish 线(R7-D 验收记录已注)。
+                              investTotal: breakdown.invest,
+                              fixedTotal: breakdown.fixed,
+                              liabTotal: liabTotal,
+                              format: (c, {bool signed = false}) =>
+                                  _formatCents(c, currency, signed: signed),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            const _QuickActions(),
+                            const SizedBox(height: AppSpacing.md),
+                            _SplitLayout(
+                              format: (c, {bool signed = false}) =>
+                                  _formatCents(c, currency, signed: signed),
+                            ),
+                          ],
                         ),
-                        // ── 3 摘要卡(本月收支 / 预算 / 目标)照 OD 原型
-                        // yucai-dashboard-home-a2fc。降级:loading/fail/无数据 →
-                        // SizedBox.shrink 隐藏;收支卡例外 —— summary Right(含零值)
-                        // 仍渲染 ¥0(本月无收支是有意义状态),只有 Left(RPC fail)隐藏。
-                        // 每卡 FutureBuilder 用 EdgeInsets.only(top: md) 自带
-                        // 上间距 —— 卡隐藏时零高度,_NetWorthCard 与 _SummaryRow
-                        // 之间仍有 SizedBox(md) 兜底。
-                        FutureBuilder<MonthlySummary?>(
-                          future: _summaryFuture,
-                          builder: (ctx, snap) => snap.data != null
-                              ? Padding(
-                                  padding: const EdgeInsets.only(
-                                      top: AppSpacing.sm + 4), // OD .flow gap=16(M3)
-                                  child: _IncomeExpenseCard(
-                                    summary: snap.data!,
-                                    currency: currency,
-                                    format: _formatCents,
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                        FutureBuilder<BudgetView?>(
-                          future: _budgetFuture,
-                          builder: (ctx, snap) => (snap.hasData &&
-                                  snap.data != null)
-                              ? Padding(
-                                  padding: const EdgeInsets.only(
-                                      top: AppSpacing.sm + 4), // OD 16(M3)
-                                  child: _BudgetCard(
-                                    budget: snap.data!,
-                                    currency: currency,
-                                    format: _formatCents,
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                        FutureBuilder<List<GoalView>>(
-                          future: _goalsFuture,
-                          builder: (ctx, snap) => (snap.hasData &&
-                                  snap.data!.isNotEmpty)
-                              ? Padding(
-                                  padding: const EdgeInsets.only(
-                                      top: AppSpacing.sm + 4), // OD 16(M3)
-                                  child: _GoalCard(
-                                    goals: snap.data!,
-                                    currency: currency,
-                                    format: _formatCents,
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        _SummaryRow(
-                          liquidTotal: breakdown.liquid,
-                          // 投资卡=账户余额口径(成本);与净资产卡(含浮盈)的
-                          // 口径差归 UI polish 线(R7-D 验收记录已注)。
-                          investTotal: breakdown.invest,
-                          fixedTotal: breakdown.fixed,
-                          liabTotal: liabTotal,
-                          format: (c, {bool signed = false}) =>
-                              _formatCents(c, currency, signed: signed),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        const _QuickActions(),
-                        const SizedBox(height: AppSpacing.md),
-                        _SplitLayout(
-                          format: (c, {bool signed = false}) =>
-                              _formatCents(c, currency, signed: signed),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
-          );
-        },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -410,28 +419,31 @@ class _NetWorthCard extends StatelessWidget {
     // 币符在渐变 mask 之外恒 muted(review P1:整块 RichText 进 ShaderMask 会
     // 把币符也染成渐变金,违背 prototype .cur=muted);Row 基线对齐替代
     // RichText 天然基线。
-    final Widget number = Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Text('$symbol ',
-            style: TextStyle(
-                fontSize: 21,
-                color: context.yucai.muted,
-                fontFamily: AppTypography.displayFamily,
-                fontFamilyFallback: AppTypography.displayFallback)),
-        HeroGradientText(
-          child: Text(valueText,
+    // F82:货币符与金额是同一个数,复制时接成一格(CopyRun)。
+    final Widget number = CopyRun(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text('$symbol ',
               style: TextStyle(
-                fontSize: 42,
-                fontWeight: FontWeight.w600,
-                color: context.yucai.fg,
-                letterSpacing: -0.6,
-                fontFamily: AppTypography.displayFamily,
-                fontFamilyFallback: AppTypography.displayFallback,
-              )),
-        ),
-      ],
+                  fontSize: 21,
+                  color: context.yucai.muted,
+                  fontFamily: AppTypography.displayFamily,
+                  fontFamilyFallback: AppTypography.displayFallback)),
+          HeroGradientText(
+            child: Text(valueText,
+                style: TextStyle(
+                  fontSize: 42,
+                  fontWeight: FontWeight.w600,
+                  color: context.yucai.fg,
+                  letterSpacing: -0.6,
+                  fontFamily: AppTypography.displayFamily,
+                  fontFamilyFallback: AppTypography.displayFallback,
+                )),
+          ),
+        ],
+      ),
     );
     // 数字排版(21 cur + 42 value/600/-0.6)不变,仅色随主题:暗 = 渐变金
     // (ADR-2 ShaderMask),亮 = fg 直出。
@@ -864,9 +876,10 @@ class _ProgAmt extends StatelessWidget {
         ? ' / ${format(plannedCents, currency)} · ${trailingPct!.round()}%'
         : ' / ${format(plannedCents, currency)}';
 
-    return RichText(
-      maxLines: 1,
-      text: TextSpan(
+    // F82:用 Text.rich,不用裸 RichText——只有 Text 会把自己登记进选区,
+    // 这一行金额才选得中、复制得到(FR-1)。
+    return Text.rich(
+      TextSpan(
         style: DefaultTextStyle.of(context).style,
         children: [
           TextSpan(
@@ -897,6 +910,7 @@ class _ProgAmt extends StatelessWidget {
           ),
         ],
       ),
+      maxLines: 1,
     );
   }
 
@@ -958,7 +972,11 @@ class _SummaryRow extends StatelessWidget {
         mainAxisSpacing: AppSpacing.sm,
         crossAxisSpacing: AppSpacing.sm,
         childAspectRatio: cols == 4 ? 1.5 : 1.7,
-        children: [for (final d in cards) _SummaryCard(data: d)],
+        // F82:网格是滚动区,每一格套一层登记处。
+        children: [
+          for (final d in cards)
+            SelectionTrackerScope(child: _SummaryCard(data: d)),
+        ],
       );
     });
   }
@@ -978,34 +996,37 @@ class _SummaryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: context.yucai.surface,
-        border: Border.all(color: context.yucai.border),
-        borderRadius: AppRadius.lgBorder,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(data.label,
-              style: TextStyle(color: context.yucai.muted, fontSize: 12)),
-          const SizedBox(height: 8),
-          Text(
-            data.value,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w600,
-              color: data.valueColor,
-              letterSpacing: -0.3,
-              fontFamily: AppTypography.displayFamily,
-              fontFamilyFallback: AppTypography.displayFallback,
+    // F82:一张卡、一个小行是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: context.yucai.surface,
+          border: Border.all(color: context.yucai.border),
+          borderRadius: AppRadius.lgBorder,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(data.label,
+                style: TextStyle(color: context.yucai.muted, fontSize: 12)),
+            const SizedBox(height: 8),
+            Text(
+              data.value,
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w600,
+                color: data.valueColor,
+                letterSpacing: -0.3,
+                fontFamily: AppTypography.displayFamily,
+                fontFamilyFallback: AppTypography.displayFallback,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(data.sub,
-              style: TextStyle(color: context.yucai.muted, fontSize: 12)),
-        ],
+            const SizedBox(height: 4),
+            Text(data.sub,
+                style: TextStyle(color: context.yucai.muted, fontSize: 12)),
+          ],
+        ),
       ),
     );
   }
@@ -1035,12 +1056,15 @@ class _QuickActions extends StatelessWidget {
         mainAxisSpacing: AppSpacing.sm,
         crossAxisSpacing: AppSpacing.sm,
         childAspectRatio: 2.0,
+        // F82:网格是滚动区,每一格套一层登记处。
         children: [
           for (final a in actions)
-            _QuickTile(
-              icon: a.$1,
-              label: a.$2,
-              onTap: () => context.go(a.$3),
+            SelectionTrackerScope(
+              child: _QuickTile(
+                icon: a.$1,
+                label: a.$2,
+                onTap: () => context.go(a.$3),
+              ),
             ),
         ],
       );
@@ -1063,43 +1087,46 @@ class _QuickTileState extends State<_QuickTile> {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.onTap,
-      child: MouseRegion(
-        cursor:
-            widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 140),
-          transform: _hover
-              ? Matrix4.translationValues(0, -1, 0)
-              : Matrix4.identity(),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: context.yucai.surface,
-            border: Border.all(
-                color: _hover ? context.yucai.accent : context.yucai.border),
-            borderRadius: AppRadius.lgBorder,
-          ),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: context.yucai.accentSoft,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
+    // F82:一张卡、一个小行是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: MouseRegion(
+          cursor:
+              widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
+          onEnter: (_) => setState(() => _hover = true),
+          onExit: (_) => setState(() => _hover = false),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            transform: _hover
+                ? Matrix4.translationValues(0, -1, 0)
+                : Matrix4.identity(),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: context.yucai.surface,
+              border: Border.all(
+                  color: _hover ? context.yucai.accent : context.yucai.border),
+              borderRadius: AppRadius.lgBorder,
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: context.yucai.accentSoft,
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                  ),
+                  child:
+                      Icon(widget.icon, size: 18, color: context.yucai.accent),
                 ),
-                child:
-                    Icon(widget.icon, size: 18, color: context.yucai.accent),
-              ),
-              const SizedBox(height: 8),
-              Text(widget.label,
-                  style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w500)),
-            ],
+                const SizedBox(height: 8),
+                Text(widget.label,
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w500)),
+              ],
+            ),
           ),
         ),
       ),
@@ -1299,35 +1326,41 @@ class _TxnMiniRow extends StatelessWidget {
     final amount = txn.totalDebitCents;
     final d = txn.transactionDate;
     final dateStr = '${d.month}/${d.day}';
-    return InkWell(
-      onTap: () => context.go('/transactions/${txn.id}'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(desc,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w500)),
-                  const SizedBox(height: 2),
-                  Text(dateStr,
-                      style: TextStyle(
-                          fontSize: 11, color: context.yucai.muted)),
-                ],
+    // F82:一张卡、一个小行是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: InkWell(
+        onTap: () => context.go('/transactions/${txn.id}'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                // F82:描述与日期上下叠着,是一个格。
+                child: CopyCell(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(desc,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w500)),
+                      const SizedBox(height: 2),
+                      Text(dateStr,
+                          style: TextStyle(
+                              fontSize: 11, color: context.yucai.muted)),
+                    ],
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Text(format(amount),
-                style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures)),
-          ],
+              const SizedBox(width: 8),
+              Text(format(amount),
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures)),
+            ],
+          ),
         ),
       ),
     );
@@ -1458,33 +1491,39 @@ class _DebtMiniRow extends StatelessWidget {
     final name = debt.counterparty.isEmpty ? '未命名债务' : debt.counterparty;
     final d = debt.nextPaymentDate;
     final dateStr = d != null ? '${d.month}/${d.day}' : '—';
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w500)),
-                const SizedBox(height: 2),
-                Text('到期 $dateStr',
-                    style: TextStyle(
-                        fontSize: 11, color: context.yucai.muted)),
-              ],
+    // F82:一张卡、一个小行是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              // F82:名字与到期日上下叠着,是一个格。
+              child: CopyCell(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 2),
+                    Text('到期 $dateStr',
+                        style: TextStyle(
+                            fontSize: 11, color: context.yucai.muted)),
+                  ],
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Text(format(debt.nextPaymentAmountCents),
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: AppTypography.tabularFigures)),
-        ],
+            const SizedBox(width: 8),
+            Text(format(debt.nextPaymentAmountCents),
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: AppTypography.tabularFigures)),
+          ],
+        ),
       ),
     );
   }

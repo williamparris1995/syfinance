@@ -5,7 +5,7 @@
 // 断言四件事:
 // 1. 组件层:右键(secondary tap down)在指针处唤出菜单,项文案/图标
 //    齐;点项回调触发、菜单收起;左键 tap 不弹菜单(translucent 不进
-//    主键竞技场)。F81:按落点换一组菜单项(itemsOverrideFor)。
+//    主键竞技场)。
 // 2. 交易行面:右键 → 四项文案;「复制备注」落剪贴板(SystemChannels
 //    platform mock,先例 app_chrome_test);「编辑」跳 /transactions/:id/edit
 //    路由;「删除」先弹确认对话框,确认走 repo.delete(getIt 缝)并回拉
@@ -49,6 +49,19 @@ import 'package:yucai_client/transaction/presentation/pages/transactions_page.da
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 class _FakeAccountRepo extends Mock implements AccountRepository {}
 class _FakeTagRepo extends Mock implements TagRepository {}
+
+/// 右键菜单宿主的替身(F82 ADR-7):只记下登记上来的挂载区。
+class _FakeHost implements ContextMenuRegionHost {
+  final List<ContextMenuRegionEntry> entries = <ContextMenuRegionEntry>[];
+
+  @override
+  void registerMenuRegion(ContextMenuRegionEntry entry) =>
+      entries.add(entry);
+
+  @override
+  void unregisterMenuRegion(ContextMenuRegionEntry entry) =>
+      entries.remove(entry);
+}
 
 Transaction _txn(String id, String desc) => Transaction(
       id: id,
@@ -189,112 +202,152 @@ void main() {
     expect(find.text('记一笔'), findsNothing);
   });
 
-  // ─────────── F81 ADR-10:按落点换一组菜单项(itemsOverrideFor) ───────────
-  testWidgets('组件:itemsOverrideFor 返回非空弹这一组;返回 null 或空弹 items',
+  // ─────────── F82 ADR-7:外面有宿主时登记给宿主、不挂手势 ───────────
+
+  testWidgets('组件:有宿主 — 把自己登记给宿主,范围是这一块的全局矩形,菜单项就是 items;销毁时撤销',
       (tester) async {
-    var defaultHit = 0;
-    var overrideHit = 0;
-    List<MenuItemData>? answer;
-    final asked = <Offset>[];
-    await tester.pumpWidget(_host(
-      Scaffold(
-        body: Center(
-          child: ContextMenuRegion(
-            items: [
-              MenuItemData(
-                  label: '默认项',
-                  icon: LucideIcons.info,
-                  onTap: () => defaultHit++),
-            ],
-            itemsOverrideFor: (position) {
-              asked.add(position);
-              return answer;
-            },
-            child: const Padding(
-                padding: EdgeInsets.all(24), child: Text('目标面')),
+    final host = _FakeHost();
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: ContextMenuRegionHostScope(
+        host: host,
+        child: const Scaffold(
+          body: Center(
+            child: ContextMenuRegion(
+              items: <MenuItemData>[
+                MenuItemData(label: '账户详情', icon: LucideIcons.info),
+                MenuItemData(label: '记一笔', icon: LucideIcons.plus),
+              ],
+              child: Padding(
+                  padding: EdgeInsets.all(24), child: Text('目标面')),
+            ),
           ),
         ),
       ),
     ));
+    await tester.pump();
+    expect(host.entries, hasLength(1));
+    // 范围是这一块(连同内边距)在窗口里的矩形,不只是文字的那一块。
+    final ContextMenuRegionEntry entry = host.entries.single;
+    expect(entry.rect(), tester.getRect(find.byType(Padding).first));
+    expect(entry.rect(), tester.getRect(find.text('目标面')).inflate(24));
+    // 任何落点上菜单项都是 items。
+    expect(
+      entry.itemsAt(const Offset(3, 4)).map((MenuItemData i) => i.label),
+      <String>['账户详情', '记一笔'],
+    );
 
-    // 返回非空:弹它给的那组,不给的那组不出现;回调拿到的是落点。
-    answer = [
-      MenuItemData(
-          label: '替换项', icon: LucideIcons.info, onTap: () => overrideHit++),
-    ];
-    final target = tester.getCenter(find.text('目标面'));
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('替换项'), findsOneWidget);
-    expect(find.text('默认项'), findsNothing);
-    expect(asked, [target]);
-    await tester.tap(find.text('替换项').last);
-    await tester.pumpAndSettle();
-    expect(overrideHit, 1, reason: '点的是替换组里的项,执行它自己的回调');
-    expect(defaultHit, 0);
-
-    // 返回 null:弹 items。
-    answer = null;
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('默认项'), findsOneWidget);
-    expect(find.text('替换项'), findsNothing);
-    await tester.tap(find.text('默认项').last);
-    await tester.pumpAndSettle();
-    expect(defaultHit, 1);
-
-    // 返回空列表:弹 items。
-    answer = [];
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('默认项'), findsOneWidget);
-    await tester.tap(find.text('默认项').last);
-    await tester.pumpAndSettle();
-    expect(defaultHit, 2);
+    // 销毁时撤销。
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(host.entries, isEmpty);
   });
 
-  testWidgets('组件:items 为空但给了 itemsOverrideFor:仍然挂手势,弹回调给的那组',
+  testWidgets('组件:有宿主 — 行内不再挂手势,右键不自己弹菜单;没有宿主时照旧自己弹',
       (tester) async {
-    var hit = 0;
-    await tester.pumpWidget(_host(
-      Scaffold(
-        body: Center(
-          child: ContextMenuRegion(
-            items: const [],
-            itemsOverrideFor: (_) => [
-              MenuItemData(
-                  label: '替换项', icon: LucideIcons.info, onTap: () => hit++),
-            ],
-            child: const Padding(
-                padding: EdgeInsets.all(24), child: Text('目标面')),
-          ),
-        ),
+    final host = _FakeHost();
+    const Widget region = ContextMenuRegion(
+      items: <MenuItemData>[
+        MenuItemData(label: '账户详情', icon: LucideIcons.info),
+      ],
+      child: Text('目标面'),
+    );
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: ContextMenuRegionHostScope(
+        host: host,
+        child: const Scaffold(body: Center(child: region)),
       ),
     ));
-
-    await _rightClick(tester, find.text('目标面'));
-    expect(find.text('替换项'), findsOneWidget);
-    await tester.tap(find.text('替换项').last);
-    await tester.pumpAndSettle();
-    expect(hit, 1);
-  });
-
-  testWidgets('组件:items 为空、回调给的也是空:右键什么都不弹', (tester) async {
-    await tester.pumpWidget(_host(
-      Scaffold(
-        body: Center(
-          child: ContextMenuRegion(
-            items: const [],
-            itemsOverrideFor: (_) => const [],
-            child: const Padding(
-                padding: EdgeInsets.all(24), child: Text('目标面')),
-          ),
-        ),
-      ),
-    ));
-
+    await tester.pump();
+    expect(host.entries, hasLength(1));
+    expect(
+      find.descendant(
+          of: find.byType(ContextMenuRegion),
+          matching: find.byType(GestureDetector)),
+      findsNothing,
+      reason: '有宿主时行内不挂手势,右键由宿主裁决',
+    );
     await _rightClick(tester, find.text('目标面'));
     expect(find.byType(PopupMenuItem<String>), findsNothing);
-    // 也没有弹出一张空菜单(没有压进新的路由)。
-    expect(tester.state<NavigatorState>(find.byType(Navigator).first).canPop(),
-        isFalse);
+
+    // 没有宿主(比如对话框里):照旧自己弹。
+    await tester.pumpWidget(_host(const Scaffold(body: Center(child: region))));
+    await tester.pump();
+    await _rightClick(tester, find.text('目标面'));
+    expect(find.text('账户详情'), findsOneWidget);
+  });
+
+  testWidgets('组件:有宿主 — 菜单项从空变成有,登记跟着来;从有变成空,撤销',
+      (tester) async {
+    final host = _FakeHost();
+    List<MenuItemData> items = const <MenuItemData>[];
+    late StateSetter rebuild;
+    await tester.pumpWidget(MaterialApp(
+      theme: AppTheme.light(),
+      home: ContextMenuRegionHostScope(
+        host: host,
+        child: Scaffold(
+          body: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) {
+              rebuild = setState;
+              return Center(
+                child: ContextMenuRegion(items: items, child: const Text('目标面')),
+              );
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.pump();
+    expect(host.entries, isEmpty, reason: '没有菜单项的面不登记');
+
+    items = const <MenuItemData>[
+      MenuItemData(label: '账户详情', icon: LucideIcons.info),
+    ];
+    rebuild(() {});
+    await tester.pump();
+    expect(host.entries, hasLength(1));
+
+    items = const <MenuItemData>[];
+    rebuild(() {});
+    await tester.pump();
+    expect(host.entries, isEmpty);
+  });
+
+  testWidgets('组件:showContextMenuAt 在给定的位置弹出菜单,点项回调生效',
+      (tester) async {
+    var hit = 0;
+    await tester.pumpWidget(_host(Builder(
+      builder: (BuildContext context) => Scaffold(
+        body: TextButton(
+          onPressed: () => showContextMenuAt(
+            context,
+            const Offset(300, 200),
+            <MenuItemData>[
+              MenuItemData(
+                  label: '账户详情', icon: LucideIcons.info, onTap: () => hit++),
+            ],
+          ),
+          child: const Text('打开'),
+        ),
+      ),
+    )));
+    await tester.tap(find.text('打开'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('账户详情'), findsOneWidget);
+    // 菜单面的左上角就是给的位置(菜单从那里往右下展开)。
+    final Finder menuSurface = find.ancestor(
+      of: find.text('账户详情'),
+      matching: find.byType(Material),
+    ).first;
+    expect(tester.getTopLeft(menuSurface), const Offset(300, 200));
+
+    await tester.tap(find.text('账户详情').last);
+    await tester.pumpAndSettle();
+    expect(hit, 1);
+    expect(find.text('账户详情'), findsNothing);
   });
 
   testWidgets('交易行面:右键四项;复制备注落剪贴板;编辑跳 edit 路由', (tester) async {

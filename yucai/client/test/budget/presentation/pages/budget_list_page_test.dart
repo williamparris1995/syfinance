@@ -24,11 +24,14 @@ import 'package:mocktail/mocktail.dart';
 import 'package:yucai_client/budget/domain/entities/budget_entity.dart';
 import 'package:yucai_client/budget/domain/repositories/budget_repository.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_bloc.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/budget/presentation/bloc/budget_event.dart';
 import 'package:yucai_client/budget/presentation/pages/budget_list_page.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockRepo extends Mock implements BudgetRepository {}
 
@@ -312,4 +315,51 @@ void main() {
 
   // 「新建预算」入口移至全局 _TopBar(app_shell 路由感知创建按钮 /budgets/new);
   // page 单测无法验证 topbar 创建导航(需 app_shell/router test)。
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(budgets));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '日常开销');
+  });
+
+  testWidgets('F82 全选复制:每张预算卡占一行,卡片自己的内容在同一行(FR-5)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(budgets));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(
+        copiedLineStartingWith('日常开销'),
+        '日常开销 2026-12\t25%\t¥2,500.00 预算 ¥10,000.00\t剩余 ¥7,500.00');
+    expect(copiedLineStartingWith('娱乐消费'), startsWith('娱乐消费 2026-12\t120%\t'));
+    expect(lastCopied!.split('\n').where((String l) => l.startsWith('娱乐消费')),
+        hasLength(1), reason: '两张卡各占一行');
+  });
+
+  testWidgets('F82 没有行菜单的页面上拖选后右键:出选区菜单,有「复制」和「全选」(FR-7)',
+      (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(budgets));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+
+    await dragSelectText(t, find.text('日常开销'));
+    await rightClickAt(t, pointOnSelected(c, '日常开销'));
+
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('全选'), findsOneWidget);
+  });
 }

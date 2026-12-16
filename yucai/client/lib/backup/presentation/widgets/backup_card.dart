@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/backup/domain/entities/backup_entity.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 
@@ -21,53 +22,56 @@ class BackupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DataCard(
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  backup.filename,
-                  style: TextStyle(
-                    color: context.yucai.fg,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    backup.filename,
+                    style: TextStyle(
+                      color: context.yucai.fg,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                if (backup.auto || backup.encrypted) ...[
+                  if (backup.auto || backup.encrypted) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (backup.auto) _chip(context, '自动'),
+                        if (backup.encrypted) _chip(context, '加密'),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      if (backup.auto) _chip(context, '自动'),
-                      if (backup.encrypted) _chip(context, '加密'),
-                    ],
+                  Text(
+                    '${backup.sizeDisplay} · ${_fmtDate(backup.createdAt)}',
+                    style: TextStyle(color: context.yucai.muted, fontSize: 12),
                   ),
                 ],
-                const SizedBox(height: 6),
-                Text(
-                  '${backup.sizeDisplay} · ${_fmtDate(backup.createdAt)}',
-                  style: TextStyle(color: context.yucai.muted, fontSize: 12),
-                ),
-              ],
+              ),
             ),
-          ),
-          IconButton(
-            tooltip: '恢复',
-            icon: Icon(LucideIcons.rotateCcw,
-                size: 18, color: context.yucai.muted),
-            onPressed: onRestore,
-          ),
-          IconButton(
-            tooltip: '删除',
-            icon: Icon(LucideIcons.trash2,
-                size: 18, color: context.yucai.muted),
-            onPressed: onDelete,
-          ),
-        ],
+            IconButton(
+              tooltip: '恢复',
+              icon: Icon(LucideIcons.rotateCcw,
+                  size: 18, color: context.yucai.muted),
+              onPressed: onRestore,
+            ),
+            IconButton(
+              tooltip: '删除',
+              icon: Icon(LucideIcons.trash2,
+                  size: 18, color: context.yucai.muted),
+              onPressed: onDelete,
+            ),
+          ],
+        ),
       ),
     );
   }

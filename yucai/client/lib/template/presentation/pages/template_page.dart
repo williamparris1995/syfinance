@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/utils/date_format.dart';
 import 'package:yucai_client/template/domain/entities/template_entity.dart';
@@ -124,43 +126,46 @@ class _TemplatePageState extends State<TemplatePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocListener<TemplateBloc, TemplateState>(
-        listenWhen: (p, c) => c is TemplateActionSuccess,
-        listener: (ctx, s) {
-          if (s is TemplateActionSuccess) {
-            ScaffoldMessenger.of(ctx)
-                .showSnackBar(SnackBar(content: Text(s.message)));
-          }
-        },
-        child: SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
-                child: Row(
-                  children: [
-                    // F59 FR-7:返回箭头退役 —— 回退统一走全局顶栏面包屑
-                    // page 级(app_shell location 覆盖「交易 › 周期模板」)。
-                    Expanded(
-                      child: Text('周期模板',
-                          style: TextStyle(
-                              color: context.yucai.fg,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              fontFamily: AppTypography.displayFamily,
-                              fontFamilyFallback: AppTypography.displayFallback)),
-                    ),
-                    FilledButton.icon(
-                        onPressed: _showCreateDialog,
-                        icon: const Icon(LucideIcons.plus, size: 18),
-                        label: const Text('新建模板')),
-                  ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocListener<TemplateBloc, TemplateState>(
+          listenWhen: (p, c) => c is TemplateActionSuccess,
+          listener: (ctx, s) {
+            if (s is TemplateActionSuccess) {
+              ScaffoldMessenger.of(ctx)
+                  .showSnackBar(SnackBar(content: Text(s.message)));
+            }
+          },
+          child: SafeArea(
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.md, AppSpacing.sm, AppSpacing.md, AppSpacing.sm),
+                  child: Row(
+                    children: [
+                      // F59 FR-7:返回箭头退役 —— 回退统一走全局顶栏面包屑
+                      // page 级(app_shell location 覆盖「交易 › 周期模板」)。
+                      Expanded(
+                        child: Text('周期模板',
+                            style: TextStyle(
+                                color: context.yucai.fg,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                fontFamily: AppTypography.displayFamily,
+                                fontFamilyFallback: AppTypography.displayFallback)),
+                      ),
+                      FilledButton.icon(
+                          onPressed: _showCreateDialog,
+                          icon: const Icon(LucideIcons.plus, size: 18),
+                          label: const Text('新建模板')),
+                    ],
+                  ),
                 ),
-              ),
-              Divider(height: 1, color: context.yucai.border),
-              Expanded(child: _body()),
-            ],
+                Divider(height: 1, color: context.yucai.border),
+                Expanded(child: _body()),
+              ],
+            ),
           ),
         ),
       ),
@@ -217,7 +222,7 @@ class _TemplatePageState extends State<TemplatePage> {
         }
         return Stack(
           children: [
-            ListView.separated(
+            TrackedListView.separated(
               padding: const EdgeInsets.all(AppSpacing.md),
               itemCount: list.length,
               separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),

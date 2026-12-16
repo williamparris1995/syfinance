@@ -91,35 +91,39 @@ class _SearchFieldState extends State<SearchField> {
   @override
   Widget build(BuildContext context) {
     final hasText = _controller.text.isNotEmpty;
-    return TextField(
-      controller: _controller,
-      // search 动作键(移动端「搜索」/桌面回车)→ onSubmitted 提交。
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        prefixIcon:
-            Icon(LucideIcons.search, size: 16, color: context.yucai.muted),
-        hintText: widget.hintText,
-        isDense: true,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        suffixIcon: hasText
-            ? IconButton(
-                tooltip: '清除搜索',
-                icon: Icon(LucideIcons.x, size: 15, color: context.yucai.muted),
-                onPressed: _clear,
-              )
-            : null,
-        border: OutlineInputBorder(
-          borderRadius: AppRadius.smBorder,
-          borderSide: BorderSide(color: context.yucai.border),
+    // F82:输入框不参与页身的选字(ADR-15):占位提示留在输入框里,全选时
+    // 不会把它也选走。
+    return SelectionContainer.disabled(
+        child: TextField(
+        controller: _controller,
+        // search 动作键(移动端「搜索」/桌面回车)→ onSubmitted 提交。
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          prefixIcon:
+              Icon(LucideIcons.search, size: 16, color: context.yucai.muted),
+          hintText: widget.hintText,
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          suffixIcon: hasText
+              ? IconButton(
+                  tooltip: '清除搜索',
+                  icon: Icon(LucideIcons.x, size: 15, color: context.yucai.muted),
+                  onPressed: _clear,
+                )
+              : null,
+          border: OutlineInputBorder(
+            borderRadius: AppRadius.smBorder,
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: AppRadius.smBorder,
+            borderSide: BorderSide(color: context.yucai.border),
+          ),
         ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: AppRadius.smBorder,
-          borderSide: BorderSide(color: context.yucai.border),
-        ),
+        // 提交制:回车/搜索键离散提交(照搬 TxnSearchField,防逐键提交丢焦点)。
+        onSubmitted: widget.onCommit,
       ),
-      // 提交制:回车/搜索键离散提交(照搬 TxnSearchField,防逐键提交丢焦点)。
-      onSubmitted: widget.onCommit,
     );
   }
 }

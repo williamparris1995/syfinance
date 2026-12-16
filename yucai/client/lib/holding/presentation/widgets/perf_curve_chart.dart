@@ -124,24 +124,27 @@ class PerfCurveChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _head(context),
-        if (_hasBenchmark) ...[
-          const SizedBox(height: 8),
-          _legend(context),
-        ],
-        const SizedBox(height: 12),
-        SizedBox(
-          height: height,
-          child: points.length < 2 ? _empty(context) : _chart(context),
-        ),
-        if (foot != null) ...[
+    // F82:不参与页身的选字(spec 的 FR-18)。
+    return SelectionContainer.disabled(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _head(context),
+          if (_hasBenchmark) ...[
+            const SizedBox(height: 8),
+            _legend(context),
+          ],
           const SizedBox(height: 12),
-          _foot(context),
+          SizedBox(
+            height: height,
+            child: points.length < 2 ? _empty(context) : _chart(context),
+          ),
+          if (foot != null) ...[
+            const SizedBox(height: 12),
+            _foot(context),
+          ],
         ],
-      ],
+      ),
     );
   }
 
