@@ -1013,7 +1013,7 @@ func TestTagWriter_CurrentState_MissingAndPresent(t *testing.T) {
 
 // --- holding_ledger (F17-T2, ADR-4 台账查证裁决=实施) ---
 //
-// 台账查证结论(2026-09-06,task-brief-f17-2 第 5 节):server 侧台账存储
+// 台账查证结论(2026-09-06,task-brief-f17-2 第 5 节;该简报已于 2026-12-16 移出仓库、见 git 历史):server 侧台账存储
 // 现成 —— ent HoldingTransaction 表(holding/ent/schema/holding_transaction.go,
 // append-only trade ledger)+ TradeRepository.Save 写入路径(holding Service
 // 的 BuyHolding/SellHolding/RecordDividend/RecordSplit 直接 RPC 在线写)+
