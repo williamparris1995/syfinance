@@ -1074,8 +1074,9 @@ void main() {
     await expectPageBodySelectable(t, '年利率');
   });
   // 全选:概要、信息格、统计格、收款计划、借款信息都进选区(FR-10)。头像上的
-  // 首字、标题旁的徽章是装饰,不在复制出来的文字里(FR-6 的第二个场景)。
-  testWidgets('F82 全选:整页都进选区,头像字和徽章不在其中(FR-10)', (t) async {
+  // 首字是装饰,不在复制出来的文字里(FR-6 的第二个场景);标题旁的徽章是这笔债务
+  // 的类型,进复制结果(用户 2026-12-16 裁定:与列表页一致)。
+  testWidgets('F82 全选:整页都进选区,头像字不在其中、徽章在(FR-10)', (t) async {
     t.view.physicalSize = desktop;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -1091,7 +1092,6 @@ void main() {
 
     final List<String> lines = (lastCopied ?? '').split('\n');
     expect(lines, containsAll(<String>[
-      '李四 · 商业借款',
       '年利率\t月供',
       '8.00%\t¥8,333.33',
       '借出本金\t已收合计\t待收合计\t累计利息收入\t逾期应收',
@@ -1106,7 +1106,10 @@ void main() {
     expect(copiedLineStartingWith('5\t${_ymd(_e5Date)}'),
         startsWith('5\t${_ymd(_e5Date)}\t¥8,303.00\t¥395.00\t¥8,698.00\t待收\t确认收款'));
     expect(lines, isNot(contains('李')), reason: '头像上的首字不进复制');
-    expect(lines, isNot(contains('商业借款')), reason: '徽章上的字不进复制');
+    // 标题那一行以「李四 · 商业借款」开头(徽章接在它后面);徽章上的字自己是一格。
+    expect(copiedLineStartingWith('李四 · 商业借款'), startsWith('李四 · 商业借款'));
+    expect((lastCopied ?? '').split(RegExp(r'[\t\n]')), contains('商业借款'),
+        reason: '徽章上的字自己是一格,进复制');
   });
 
   // 手机宽度是按需构建的列表:按全选之前,首屏下面的期次卡、借款信息卡还没建
@@ -1139,8 +1142,9 @@ void main() {
     ]));
   });
 
-  // 头像上的首字、标题旁的徽章是装饰:拖过它们,不出选区(FR-6 的第二个场景)。
-  testWidgets('F82 头像上的首字和徽章拖不出选区(FR-6)', (t) async {
+  // 头像上的首字是装饰:拖过它,不出选区(FR-6 的第二个场景)。标题旁的徽章是
+  // 这笔债务的类型:拖得出、复制得到(用户 2026-12-16 裁定,与列表页一致)。
+  testWidgets('F82 头像上的首字拖不出选区,徽章拖得出(FR-6)', (t) async {
     t.view.physicalSize = desktop;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
@@ -1163,7 +1167,9 @@ void main() {
 
     await dragAcross(letter);
     expect(pageControllerOf(t).hasSelection, isFalse, reason: '头像上的首字不参与选字');
+    await markClipboard();
     await dragAcross(badge);
-    expect(pageControllerOf(t).hasSelection, isFalse, reason: '徽章上的字不参与选字');
+    await pressCtrlC(t);
+    expect(lastCopied, '商业借款', reason: '徽章上的字是债务的类型,拖选得到、复制得到');
   });
 }

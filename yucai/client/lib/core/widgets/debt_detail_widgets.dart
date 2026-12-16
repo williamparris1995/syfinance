@@ -452,15 +452,14 @@ class DebtDetailHero extends StatelessWidget {
                   color: Color(0xFFD9B97E), shape: BoxShape.circle),
             ),
             const SizedBox(width: 5),
-            // F82:徽章上的字是装饰,不参与选字。
-            SelectionContainer.disabled(
-              child: Text(label,
-                  style: const TextStyle(
-                      color: Color(0xFFD9B97E),
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.2)),
-            ),
+            // F82:徽章上的字是这笔债务的类型,参与选字(用户 2026-12-16 裁定,
+            // 与列表页的 DebtTypeBadge 一致);头像上的首字才是装饰。
+            Text(label,
+                style: const TextStyle(
+                    color: Color(0xFFD9B97E),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.2)),
           ],
         ),
       );
