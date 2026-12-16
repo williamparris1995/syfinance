@@ -64,7 +64,7 @@ class _PageTextSelectionState extends State<PageTextSelection> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // 页面级组件的外面原本处理 Esc 的动作:选区菜单没开着时交还给它。
+    // 页面级组件的外面原本处理 Esc 的动作:两种情形都不归这里管时交还给它。
     _dismissAction.outer = Actions.maybeFind<DismissIntent>(context);
   }
 
@@ -515,9 +515,14 @@ class _SelectAllAction extends _PageAction<SelectAllTextIntent> {
   void run() => unawaited(controller.selectAll());
 }
 
-/// 选区菜单开着的时候接管 Esc:菜单不抢焦点,Esc 得从页身里走到这一层才关得
-/// 了菜单。菜单没开着时不改变原来的行为,交还给页面级组件外面原本处理 Esc
-/// 的动作。
+/// 页面级组件接管 Esc 的两种情形:选区菜单开着——菜单不抢焦点,Esc 得从页身里
+/// 走到这一层才关得了菜单;或者页身上有选区、没有菜单开着——清掉选区,这一次
+/// Esc 不往外传(用户 2026-12-16 裁定;浏览器、编辑器里 Esc 都清选区)。两种都
+/// 没有时不改变原来的行为,交还给页面级组件外面原本处理 Esc 的动作:框架找动作
+/// 只认离焦点最近的一个,不管它能不能用,外面的那个得自己接过来。
+///
+/// 抽屉、对话框这类弹层一开就把焦点拿走,选区组件失焦时框架已经清掉选区,所以
+/// 它们开着时 Esc 一按下就交还外面——关抽屉还是一下。
 class _DismissSelectionMenuAction extends Action<DismissIntent> {
   _DismissSelectionMenuAction(this.controller);
 
@@ -528,12 +533,18 @@ class _DismissSelectionMenuAction extends Action<DismissIntent> {
 
   @override
   bool isEnabled(DismissIntent intent) =>
-      controller.selectionMenuOpen || (outer?.isEnabled(intent) ?? false);
+      controller.selectionMenuOpen ||
+      controller.hasSelection ||
+      (outer?.isEnabled(intent) ?? false);
 
   @override
   Object? invoke(DismissIntent intent, [BuildContext? context]) {
     if (controller.selectionMenuOpen) {
       controller.dismissSelectionMenu();
+      return null;
+    }
+    if (controller.hasSelection) {
+      controller.selection?.clearSelection();
       return null;
     }
     return outer?.invoke(intent);

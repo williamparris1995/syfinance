@@ -163,6 +163,20 @@ class _SlowPageRoute<T> extends MaterialPageRoute<T> {
   Duration get reverseTransitionDuration => const Duration(seconds: 30);
 }
 
+/// 记下自己被调用几次的 Esc 动作,代表页面级组件外面原本处理 Esc 的东西。
+class _RecordingDismissAction extends Action<DismissIntent> {
+  int calls = 0;
+
+  @override
+  bool isEnabled(DismissIntent intent) => true;
+
+  @override
+  Object? invoke(DismissIntent intent, [BuildContext? context]) {
+    calls++;
+    return null;
+  }
+}
+
 /// 列表页:[count] 行带行菜单的示例交易行,行高 39,可视范围高 200。
 Future<ScrollController> pumpListPage(WidgetTester t, {required int count}) async {
   installClipboardMock(t);
@@ -460,11 +474,15 @@ void main() {
     expect(pageControllerOf(t).selectionMenuOpen, isFalse);
 
     // 选区菜单没开着:页面上开着一个抽屉,Esc 关它是 Scaffold 原有的行为;焦点在
-    // 页身里时 Esc 先走到页面级组件的这一层。
+    // 页身里时 Esc 先走到页面级组件的这一层。抽屉一开就把焦点拿走,选区组件失焦
+    // 时框架已经清掉选区——「有选区时 Esc 先清选区」(下一用例)在这里轮不到。
+    final PageSelectionController controller = pageControllerOf(t);
+    expect(controller.hasSelection, isTrue, reason: '前提:关掉选区菜单之后选区还在');
     scaffold.currentState!.openDrawer();
     await t.pumpAndSettle();
     expect(find.byType(Drawer), findsOneWidget);
-    final PageSelectionController controller = pageControllerOf(t);
+    expect(controller.focusNode.hasFocus, isFalse, reason: '前提:焦点在抽屉里');
+    expect(controller.hasSelection, isFalse, reason: '选区组件失焦,框架把选区清掉了');
     controller.focusNode.requestFocus();
     await t.pump();
     expect(primaryFocus, controller.focusNode);
@@ -518,8 +536,46 @@ void main() {
     expect(primaryFocus, pageControllerOf(t).focusNode);
   });
 
-  testWidgets('Esc 只在选区菜单开着时由页面接管:行菜单照常响应 Esc,没有菜单时什么都不发生', (t) async {
-    // 没有菜单:Esc 什么都不做,不抛异常。
+  testWidgets('页面上有选区、没有菜单开着:Esc 清掉选区,这一次不往外传;再按一下才轮到外面', (t) async {
+    // 页面级组件的外面挂一个记数的 Esc 动作,代表页面路由、抽屉那些原本处理 Esc
+    // 的东西。用户 2026-12-16 裁定:浏览器、编辑器里 Esc 都清选区。
+    final _RecordingDismissAction outer = _RecordingDismissAction();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Actions(
+          actions: <Type, Action<Intent>>{DismissIntent: outer},
+          child: PageTextSelection(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: sampleRows(withMenus: false),
+            ),
+          ),
+        ),
+      ),
+    ));
+    // 路由稳定下来之后过渡门才挂选区组件:挂上去之后再出一帧。
+    await t.pump();
+    await selectLunch(t);
+    final PageSelectionController controller = pageControllerOf(t);
+    expect(controller.hasSelection, isTrue, reason: '前提:页身上有选区');
+    expect(controller.selectionMenuOpen, isFalse);
+
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(controller.hasSelection, isFalse, reason: 'Esc 清掉选区');
+    expect(outer.calls, 0, reason: '这一次 Esc 不往外传');
+
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await t.pumpAndSettle();
+    expect(outer.calls, 1, reason: '没有选区了,Esc 交给外面');
+    expect(menuItemCount(t), 0);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('没有选区、没有菜单时 Esc 什么都不发生;行菜单照常响应 Esc', (t) async {
+    // 没有选区、没有菜单:Esc 什么都不做,不抛异常。
     await pumpRightClickPage(t);
     pageControllerOf(t).focusNode.requestFocus();
     await t.pump();
