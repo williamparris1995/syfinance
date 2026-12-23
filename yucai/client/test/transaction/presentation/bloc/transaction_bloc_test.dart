@@ -94,7 +94,7 @@ void main() {
   );
 
   blocTest<TransactionBloc, TransactionState>(
-    'LoadTransactions with type=expense forwards typeFilter expense (F81 FR-16)',
+    'LoadTransactions with type=expense forwards typeFilter expense (F81 FR-3)',
     build: () {
       when(() => txnRepo.list(any())).thenAnswer((_) async => _ok([_txn('t1')], ''));
       return TransactionBloc(txnRepo);
@@ -110,7 +110,7 @@ void main() {
     verify: (bloc) {
       final captured = verify(() => txnRepo.list(captureAny())).captured.single
           as ListTransactionsParams;
-      // F81 FR-16:类型一一对应(支出 → expense,不再归成 compound)。
+      // F81 FR-3:类型一一对应(支出 → expense,不再归成 compound)。
       expect(captured.typeFilter, TxnFlavour.expense);
       expect((bloc.state as TransactionsLoaded).filter.type,
           TxnTypeFilter.expense);

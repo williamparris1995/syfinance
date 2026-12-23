@@ -19,7 +19,7 @@ import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 /// injectable config, mirroring [TransactionFormBloc].
 ///
 /// **Type filter**: the type segment maps one-to-one onto [TxnFlavour]
-/// (F81 FR-16: 全部 → no filter, 收入 → income, 支出 → expense, 转账 →
+/// (F81 FR-3: 全部 → no filter, 收入 → income, 支出 → expense, 转账 →
 /// transfer). The list always reads the local data source, which classifies by
 /// account types; the server gains nothing from it.
 ///
@@ -365,7 +365,7 @@ class TransactionBloc extends Bloc<TransactionEvent, TransactionState> {
     return null;
   }
 
-  /// 类型分段 → 领域归类,一一对应(F81 FR-16):全部 → null(不筛),收入 →
+  /// 类型分段 → 领域归类,一一对应(F81 FR-3):全部 → null(不筛),收入 →
   /// income,支出 → expense,转账 → transfer。归类由本机数据源按账户类型
   /// 判断,与行显示用的是同一个函数。
   TxnFlavour? _flavourOf(TxnTypeFilter t) {

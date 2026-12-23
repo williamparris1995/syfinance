@@ -2,7 +2,7 @@
 ///
 /// 链路:DS 预置多笔已知交易(跨类型:支出/收入/转账;跨账户;跨月)→
 /// 交易页筛选器点选:
-///   ① 类型分段(全部/支出/收入/转账)→ 列表按类型变化(F81 FR-16:一一对应);
+///   ① 类型分段(全部/支出/收入/转账)→ 列表按类型变化(F81 FR-3:一一对应);
 ///   ② 范围钮(F81 FR-11:页面缺省是本月;切上月 → 按月隔离);账户下拉(筛某账户)
 ///      → 按账户过滤;重置恢复(回到本月);
 ///   ③ 搜索框(F7 FR-2,回车提交制)→ 只剩匹配;清除钮 → 恢复;
@@ -12,7 +12,7 @@
 ///
 /// F81 起列表一律读本机,类型按账户类型判断:支出 = 借支出账户、收入 = 贷收入
 /// 账户、转账 = 两端都是资产且平衡。旧的「粗分类:两笔平衡分录一律归转账」
-/// 已随 FR-16 消失,筛① 按一一对应断言。
+/// 已随 FR-3 消失,筛① 按一一对应断言。
 ///
 /// Windows 桌面注意:请单独运行本文件(多集成文件同跑会有设备启动竞争,第二个文件 loading 失败)。
 /// 运行:`flutter test integration_test/ui_list_filter_test.dart -d windows --dart-define=YUCAI_DB_FILE=yucai_test.db`
@@ -138,7 +138,7 @@ void main() {
   // 构建,按行的断言一律走 rowsInOrder(滚一遍收集)。
   Future<void> pumpApp(WidgetTester t) => pumpAppInTallWindow(t);
 
-  testWidgets('筛①类型分段:一一对应(F81 FR-16;支出/收入/转账各归各)', (t) async {
+  testWidgets('筛①类型分段:一一对应(F81 FR-3;支出/收入/转账各归各)', (t) async {
     await pumpApp(t);
     await goPage(t, '交易记录');
 

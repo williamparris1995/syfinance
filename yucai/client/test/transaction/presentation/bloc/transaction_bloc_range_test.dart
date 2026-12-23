@@ -1,4 +1,4 @@
-// F81 时间范围与合计进列表状态(bloc 层,spec FR-1、FR-7、FR-8、FR-16、FR-18)。
+// F81 时间范围与合计进列表状态(bloc 层,spec FR-1、FR-3、FR-7、FR-8、FR-16、FR-18)。
 //
 // 契约(照 transaction_bloc_list_query_test.dart 既有模式):
 //   - _params 映射:filter.range 按「现在」换算成 dateFrom/dateTo(闭区间);
@@ -150,7 +150,7 @@ void main() {
     );
   });
 
-  group('类型一一对应(FR-1、FR-16)', () {
+  group('类型一一对应(FR-1、FR-3)', () {
     for (final (type, flavour) in const [
       (TxnTypeFilter.all, null),
       (TxnTypeFilter.income, TxnFlavour.income),
