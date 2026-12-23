@@ -42,6 +42,10 @@ import '../../../core/selection/selection_test_support.dart';
 
 class _FakeAccountRepo extends Mock implements AccountRepository {}
 
+/// 交易时间框里的「现在」钮(F81 收尾裁定⑪)。
+final _nowButton = find.descendant(
+    of: find.byType(TimePickerInput), matching: find.text('现在'));
+
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 
 class _FakeTagRepo extends Mock implements TagRepository {}
@@ -938,9 +942,11 @@ void main() {
     });
   });
 
-  // ───────── 复制交易:日期与时间默认取当前(dev 反馈 2026-12-11) ─────────
+  // ───── 复制交易:沿用原交易的日期与时间;时间框里的「现在」钮 ─────
+  // F81 收尾裁定⑪(2026-12-23):复制不再把日期、时间改成当前(推翻
+  // 2026-12-11 的开发反馈与规格 FR-19 原文);要当前时间,点时间框里的「现在」。
   group('复制交易', () {
-    // 源交易的日期与时间都明显不是「现在」:复制后不应原样带出。
+    // 源交易的日期与时间都明显不是「现在」:复制后应原样带出。
     final source = Transaction(
       id: 'src-1',
       transactionDate: DateTime(2020, 1, 2),
@@ -956,6 +962,20 @@ void main() {
         '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
     String hhmm(DateTime d) =>
         '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+    /// 表单里现在显示的日期文字与时间文字。
+    ({String date, String time}) shownOf(WidgetTester tester) {
+      // 字段里除值文字外还有标签文字(InputDecorator 的 labelText),按格式取。
+      String fieldText(Type field, RegExp pattern) => tester
+          .widgetList<Text>(find.descendant(
+              of: find.byType(field), matching: find.byType(Text)))
+          .map((t) => t.data ?? '')
+          .singleWhere(pattern.hasMatch);
+      return (
+        date: fieldText(DatePickerInput, RegExp(r'^\d{4}-\d{2}-\d{2}$')),
+        time: fieldText(TimePickerInput, RegExp(r'^\d{2}:\d{2}$')),
+      );
+    }
 
     /// 以复制([isCopy] 为真)或编辑模式挂起表单,返回挂好后表单里显示的
     /// 日期文字与时间文字。
@@ -977,34 +997,59 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      // 字段里除值文字外还有标签文字(InputDecorator 的 labelText),按格式取。
-      String fieldText(Type field, RegExp pattern) => tester
-          .widgetList<Text>(find.descendant(
-              of: find.byType(field), matching: find.byType(Text)))
-          .map((t) => t.data ?? '')
-          .singleWhere(pattern.hasMatch);
-      return (
-        date: fieldText(DatePickerInput, RegExp(r'^\d{4}-\d{2}-\d{2}$')),
-        time: fieldText(TimePickerInput, RegExp(r'^\d{2}:\d{2}$')),
-      );
+      return shownOf(tester);
     }
 
-    testWidgets('复制:日期与时间默认取当前,不沿用源交易', (tester) async {
-      final before = DateTime.now();
+    testWidgets('复制:日期与时间沿用原交易,不取当前', (tester) async {
       final shown = await pumpExisting(tester, isCopy: true);
-      final after = DateTime.now();
 
-      // 表单是在 before 与 after 之间挂起来的;恰好跨过零点或分钟进位时,
-      // 两个值都算对。
-      expect({ymd(before), ymd(after)}, contains(shown.date),
-          reason: '复制:日期是今天,不是源交易的日期');
-      expect({hhmm(before), hhmm(after)}, contains(shown.time),
-          reason: '复制:时间是当前,不是源交易的时间');
+      expect(shown.date, '2020-01-02', reason: '日期与原交易相同');
+      expect(shown.time, '08:05', reason: '时间与原交易相同');
+      // 裁定③的「取当前」小字随之撤掉。
+      expect(find.text('取当前'), findsNothing);
     });
 
-    testWidgets('复制:不改直接保存,提交的是当前日期与时间', (tester) async {
-      final before = DateTime.now();
+    testWidgets('复制:不改直接保存,提交的是原交易的日期与时间', (tester) async {
       await pumpExisting(tester, isCopy: true);
+      when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
+          dartz.Right(Transaction(
+              id: 'copy-1',
+              transactionDate: DateTime(2020, 1, 2),
+              entries: const [])));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final captured =
+          verify(() => txnRepo.recordExpense(captureAny())).captured;
+      final p = captured.single as RecordExpenseParams;
+      expect(ymd(p.transactionDate), '2020-01-02',
+          reason: '提交的日期与原交易相同');
+      final submitted = DateTime.parse(p.transactionTime).toLocal();
+      expect(hhmm(submitted), '08:05', reason: '提交的时间与原交易相同');
+      // 复制走新建,不是更新。
+      verifyNever(() => txnRepo.update(any()));
+    });
+
+    // 「现在」钮(F81 收尾裁定⑪):一键把日期、时间都设成当前。
+    testWidgets('复制:点时间框里的「现在」,日期、时间都变成当前;保存提交的也是当前',
+        (tester) async {
+      await pumpExisting(tester, isCopy: true);
+      final before = DateTime.now();
+      await tester.tap(_nowButton);
+      await tester.pumpAndSettle();
+      final after = DateTime.now();
+
+      final shown = shownOf(tester);
+      // 表单是在 before 与 after 之间改的;恰好跨过零点或分钟进位时,两个值都算对。
+      expect({ymd(before), ymd(after)}, contains(shown.date),
+          reason: '日期变成今天');
+      expect({hhmm(before), hhmm(after)}, contains(shown.time),
+          reason: '时间变成当前');
+      // 点的是钮,不是在开时间选择器。
+      expect(find.byType(TimePickerDialog), findsNothing);
+
       when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
           dartz.Right(Transaction(
               id: 'copy-1',
@@ -1014,18 +1059,58 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
-      final after = DateTime.now();
 
-      final captured =
-          verify(() => txnRepo.recordExpense(captureAny())).captured;
-      final p = captured.single as RecordExpenseParams;
+      final p = verify(() => txnRepo.recordExpense(captureAny()))
+          .captured
+          .single as RecordExpenseParams;
       expect({ymd(before), ymd(after)}, contains(ymd(p.transactionDate)),
           reason: '提交的日期是今天');
+      // 与在日期框里选日期同口径:归一化成 UTC 零点(F38)。
+      expect(p.transactionDate.isUtc, isTrue, reason: '提交的日期是 UTC 的');
+      expect((p.transactionDate.hour, p.transactionDate.minute), (0, 0),
+          reason: '提交的日期是零点');
       final submitted = DateTime.parse(p.transactionTime).toLocal();
       expect({hhmm(before), hhmm(after)}, contains(hhmm(submitted)),
-          reason: '提交的时间是当前,不是源交易的时间');
-      // 复制走新建,不是更新。
-      verifyNever(() => txnRepo.update(any()));
+          reason: '提交的时间是当前');
+    });
+
+    // 原交易没有时间:日期照原交易,时间框没有可沿用的,仍是当前时刻(编辑一直如此)。
+    testWidgets('复制:原交易没有时间时,日期沿用原交易、时间是当前时刻', (tester) async {
+      when(() => tagRepo.getTransactionTags('src-1')).thenAnswer(
+          (_) async => const dartz.Right(<Tag>[]));
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bloc = TransactionFormBloc(txnRepo, accountRepo)
+        ..add(const LoadAccountsRequested());
+      final before = DateTime.now();
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(1440, 1000)),
+          child: MaterialApp(
+            home: TransactionFormPage(
+                bloc: bloc,
+                existing: Transaction(
+                  id: 'src-1',
+                  transactionDate: DateTime(2020, 1, 2),
+                  description: '往年的午饭',
+                  entries: const [
+                    TransactionEntry(
+                        accountId: 'food', debitCents: 3500, creditCents: 0),
+                    TransactionEntry(
+                        accountId: 'cash', debitCents: 0, creditCents: 3500),
+                  ],
+                ),
+                isCopy: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final after = DateTime.now();
+
+      final shown = shownOf(tester);
+      expect(shown.date, '2020-01-02', reason: '日期与原交易相同');
+      expect({hhmm(before), hhmm(after)}, contains(shown.time),
+          reason: '原交易没有时间,时间框是当前时刻');
     });
 
     // F81 FR-19(整功能评审 G1-Sp-5):复制出来的表单里金额、描述、账户、
@@ -1106,42 +1191,26 @@ void main() {
       expect(shown.time, '08:05');
     });
 
-    // F81 收尾裁定③(2026-12-23):复制表单里「交易日期」「交易时间」标签旁
-    // 各标一枚小字「取当前」(原型 v26 的 components.md 登记;设计 ADR-11 原写
-    // 「表单不用改」)。复制出来的表单和新建表单标题相同,不标的话看不出日期
-    // 为什么是今天。
-    testWidgets('复制:「交易日期」「交易时间」标签旁各有一枚「取当前」小字', (tester) async {
-      await pumpExisting(tester, isCopy: true);
-      for (final field in [DatePickerInput, TimePickerInput]) {
-        expect(
-          find.descendant(of: find.byType(field), matching: find.text('取当前')),
-          findsOneWidget,
-          reason: '$field 的标签旁有「取当前」',
-        );
-      }
-      expect(find.text('取当前'), findsNWidgets(2));
-      // 标签文字照旧。
-      expect(
-        find.descendant(
-            of: find.byType(DatePickerInput), matching: find.text('交易日期')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-            of: find.byType(TimePickerInput), matching: find.text('交易时间')),
-        findsOneWidget,
-      );
-    });
+    testWidgets('编辑:点「现在」把原交易的日期、时间改成当前', (tester) async {
+      expect((await pumpExisting(tester, isCopy: false)).date, '2020-01-02');
+      final before = DateTime.now();
+      await tester.tap(_nowButton);
+      await tester.pumpAndSettle();
+      final after = DateTime.now();
 
-    testWidgets('编辑:标签旁没有「取当前」(只有复制表单带)', (tester) async {
-      await pumpExisting(tester, isCopy: false);
-      expect(find.text('取当前'), findsNothing);
+      final shown = shownOf(tester);
+      expect({ymd(before), ymd(after)}, contains(shown.date),
+          reason: '日期变成今天');
+      expect({hhmm(before), hhmm(after)}, contains(shown.time),
+          reason: '时间变成当前');
+      expect(find.byType(TimePickerDialog), findsNothing);
     });
   });
 
-  testWidgets('新建:标签旁没有「取当前」(只有复制表单带)', (tester) async {
+  // 「现在」钮新建表单也带(同一个表单、同一个控件;新建的初值本来就是当前)。
+  testWidgets('新建:时间框里有一枚「现在」钮', (tester) async {
     await pumpPage(tester, 1440);
-    expect(find.text('取当前'), findsNothing);
+    expect(_nowButton, findsOneWidget);
   });
   // ───────────────────── F82: 表单页不参与选字 ─────────────────────
 

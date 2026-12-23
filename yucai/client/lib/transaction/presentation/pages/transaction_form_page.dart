@@ -174,6 +174,10 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
   List<Template> _linkableTemplates = const [];
   DateTime _date = DateTime.now();
   TimeOfDay _time = TimeOfDay.now();
+
+  /// 日期框的 state:时间框里的「现在」钮要从外面把日期改成今天(日期框是
+  /// FormField,经它的 state 改值才会跟着显示)。
+  final _dateFieldKey = GlobalKey<FormFieldState<DateTime>>();
   String? _assetAccountId;
   String? _categoryAccountId; // 支出→expense 账户；收入→income 账户
   String? _toAccountId; // 转账：转入账户
@@ -205,13 +209,13 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
       _existingVersion = ex.version;
       _amountCtrl.text = (ex.totalDebitCents / 100).toStringAsFixed(2);
       _payeeCtrl.text = ex.description;
-      // 日期与时间:编辑沿用原交易;复制取当前(字段初始值就是当前日期时间,
-      // 复制一笔通常是「照着再记一笔现在发生的」),不覆盖。
-      if (!widget.isCopy) {
-        _date = ex.transactionDate;
-        if (ex.transactionTime != null) {
-          _time = TimeOfDay.fromDateTime(ex.transactionTime!);
-        }
+      // 日期与时间:编辑、复制都沿用原交易(F81 收尾裁定⑪,2026-12-23)。复制
+      // 原先取当前(2026-12-11 的开发反馈),用户在开发版上看过之后改成沿用,
+      // 要当前时间就点时间框里的「现在」钮。原交易没有时间时,时间框仍是
+      // 当前时刻(与编辑一样)。
+      _date = ex.transactionDate;
+      if (ex.transactionTime != null) {
+        _time = TimeOfDay.fromDateTime(ex.transactionTime!);
       }
       // dev 反馈:编辑不带入历史备注。取值口径 = 详情页 meta-list「备注」
       // 行(首条非空 entry note)——详情看到什么,编辑就带出什么;且必须带出:
@@ -1162,12 +1166,19 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
     );
   }
 
+  /// 时间框里的「现在」钮(F81 收尾裁定⑪):日期、时间一起设成当前。时间由
+  /// 本页持有;日期框是 FormField,经它的 state 改值。
+  void _setNow() {
+    final now = DateTime.now();
+    setState(() => _time = TimeOfDay.fromDateTime(now));
+    // 与在日期框里选日期同口径:归一化成 UTC 零点(F38)。
+    _dateFieldKey.currentState
+        ?.didChange(DateTime.utc(now.year, now.month, now.day));
+  }
+
   /// card2 字段：field-grid(日期 | 时间) + 商户 + 备注 textarea + 标签 chip-row。
   /// [suggestions]:描述(交易对象/商户)字段的「最近使用」历史建议(反馈⑦)。
   Widget _detailsFields(List<String> suggestions) {
-    // 复制交易的日期、时间取当前(上面 initState 里的口径),标签旁标出来
-    // (F81 收尾裁定③);新建、编辑不带。
-    final copyTag = widget.isCopy ? '取当前' : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1177,8 +1188,8 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
           children: [
             Expanded(
               child: DatePickerInput(
+                key: _dateFieldKey,
                 label: '交易日期',
-                labelTag: copyTag,
                 initialValue: _date,
                 onSaved: (v) => _date = v ?? DateTime.now(),
               ),
@@ -1187,9 +1198,9 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
             Expanded(
               child: TimePickerInput(
                 label: '交易时间',
-                labelTag: copyTag,
                 initialTime: _time,
                 onChanged: (t) => setState(() => _time = t),
+                onNow: _setNow,
               ),
             ),
           ],
