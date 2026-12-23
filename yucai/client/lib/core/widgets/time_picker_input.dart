@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/theme/app_design.dart';
+import 'package:yucai_client/core/widgets/field_label_tag.dart';
 
 /// 时间选择输入框（Task 5）：点击弹出 [showTimePicker]。
 ///
@@ -16,11 +17,15 @@ class TimePickerInput extends StatelessWidget {
   const TimePickerInput({
     super.key,
     required this.label,
+    this.labelTag,
     required this.initialTime,
     this.onChanged,
   });
 
   final String label;
+
+  /// 标签旁的小字标注（见 [FieldLabelTag]）；不传时标签与原来一样。
+  final String? labelTag;
 
   /// 当前展示的时间。父级持有真正的状态（默认 `TimeOfDay.now()`）。
   final TimeOfDay initialTime;
@@ -39,7 +44,12 @@ class TimePickerInput extends StatelessWidget {
   Widget build(BuildContext context) {
     return InputDecorator(
       decoration: InputDecoration(
-        labelText: label,
+        // labelText 与 label 不能同时给：带 labelTag 时标签换成
+        // 「标签文字 + 小字」。
+        labelText: labelTag == null ? label : null,
+        label: labelTag == null
+            ? null
+            : FieldLabelTag(label: label, tag: labelTag!),
         suffixIcon: const Icon(LucideIcons.clock, size: 18),
       ),
       child: InkWell(

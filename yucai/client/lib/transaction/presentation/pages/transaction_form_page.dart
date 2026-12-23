@@ -1165,6 +1165,9 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
   /// card2 字段：field-grid(日期 | 时间) + 商户 + 备注 textarea + 标签 chip-row。
   /// [suggestions]:描述(交易对象/商户)字段的「最近使用」历史建议(反馈⑦)。
   Widget _detailsFields(List<String> suggestions) {
+    // 复制交易的日期、时间取当前(上面 initState 里的口径),标签旁标出来
+    // (F81 收尾裁定③);新建、编辑不带。
+    final copyTag = widget.isCopy ? '取当前' : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1175,6 +1178,7 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
             Expanded(
               child: DatePickerInput(
                 label: '交易日期',
+                labelTag: copyTag,
                 initialValue: _date,
                 onSaved: (v) => _date = v ?? DateTime.now(),
               ),
@@ -1183,6 +1187,7 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
             Expanded(
               child: TimePickerInput(
                 label: '交易时间',
+                labelTag: copyTag,
                 initialTime: _time,
                 onChanged: (t) => setState(() => _time = t),
               ),

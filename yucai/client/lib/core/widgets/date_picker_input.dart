@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/theme/app_design.dart';
+import 'package:yucai_client/core/widgets/field_label_tag.dart';
 
 /// 日期选择输入框：FormField<DateTime>，点击弹出 showDatePicker。
 /// 对应 Task 12 设计规范 —— 参考 AmountInput 的 FormField 风格。
+/// [labelTag]：标签旁的小字标注（见 [FieldLabelTag]），不传时与原来一样。
 class DatePickerInput extends FormField<DateTime> {
   DatePickerInput({
     super.key,
     required String label,
+    String? labelTag,
     super.initialValue,
     super.onSaved,
     super.validator,
@@ -16,7 +19,12 @@ class DatePickerInput extends FormField<DateTime> {
           builder: (state) {
             return InputDecorator(
               decoration: InputDecoration(
-                labelText: label,
+                // labelText 与 label 不能同时给：带 labelTag 时标签换成
+                // 「标签文字 + 小字」。
+                labelText: labelTag == null ? label : null,
+                label: labelTag == null
+                    ? null
+                    : FieldLabelTag(label: label, tag: labelTag),
                 errorText: state.errorText,
                 suffixIcon:
                     const Icon(LucideIcons.calendar, size: 18),

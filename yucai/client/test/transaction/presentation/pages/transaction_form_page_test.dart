@@ -1105,6 +1105,43 @@ void main() {
       expect(shown.date, '2020-01-02');
       expect(shown.time, '08:05');
     });
+
+    // F81 收尾裁定③(2026-12-23):复制表单里「交易日期」「交易时间」标签旁
+    // 各标一枚小字「取当前」(原型 v26 的 components.md 登记;设计 ADR-11 原写
+    // 「表单不用改」)。复制出来的表单和新建表单标题相同,不标的话看不出日期
+    // 为什么是今天。
+    testWidgets('复制:「交易日期」「交易时间」标签旁各有一枚「取当前」小字', (tester) async {
+      await pumpExisting(tester, isCopy: true);
+      for (final field in [DatePickerInput, TimePickerInput]) {
+        expect(
+          find.descendant(of: find.byType(field), matching: find.text('取当前')),
+          findsOneWidget,
+          reason: '$field 的标签旁有「取当前」',
+        );
+      }
+      expect(find.text('取当前'), findsNWidgets(2));
+      // 标签文字照旧。
+      expect(
+        find.descendant(
+            of: find.byType(DatePickerInput), matching: find.text('交易日期')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+            of: find.byType(TimePickerInput), matching: find.text('交易时间')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('编辑:标签旁没有「取当前」(只有复制表单带)', (tester) async {
+      await pumpExisting(tester, isCopy: false);
+      expect(find.text('取当前'), findsNothing);
+    });
+  });
+
+  testWidgets('新建:标签旁没有「取当前」(只有复制表单带)', (tester) async {
+    await pumpPage(tester, 1440);
+    expect(find.text('取当前'), findsNothing);
   });
   // ───────────────────── F82: 表单页不参与选字 ─────────────────────
 
