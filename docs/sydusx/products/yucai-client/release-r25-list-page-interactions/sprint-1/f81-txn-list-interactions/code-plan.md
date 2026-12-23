@@ -247,6 +247,8 @@ test('日历日的笔数', () async { /* 12-10 两笔、12-09 一笔 → countBy
 test('合计跟随搜索词与类型(FR-8)', () async { /* 搜索「打车」→ 收入 0、支出 12650、净额 −12650;类型选转账 → 收入、支出、净额都是 0 */ });
 test('withTotals 为 false:totals 是 null', () async { /* 同一批数据带与不带 withTotals,transactions、nextPageToken、totalCount 逐项相同 */ });
 test('NFR-3:一万笔交易,改排序、选月份、输入搜索词都在 1 秒内', () async {
+  // (2026-12-23 更正:这条测试只量数据层查询那一段;状态层、页面重建、布局、绘帧
+  // 没有量,规格 NFR-3「列表在 1 秒内更新」的整页耗时没有测过,见 code-ledger.md 的 A-Sp-2)
   // 两万条分录、一万笔头行经数据访问类批量写入(24 个月);
   // 三组参数(金额降序、某年 10 月、搜索「打车」)各带 withTotals 跑三次,取最快的一次,断言 < 1 秒;打印九个耗时
 }, timeout: const Timeout(Duration(minutes: 5)));
@@ -485,13 +487,14 @@ TransactionsLoaded、TransactionsLoadingMore:  final int totalCount; final TxnTo
 - 筛选行:「月份」下拉换成 `TxnRangeButton`;标签下拉不再自己隐藏(删掉 `TxnTagPicker` 里的自隐藏和筛选行上的那一道判断)。报表页在自己那一层照旧用 `tagFilterAvailable()` 判断,不受影响。
 - 页面:删掉 `_requestSummary`、`_monthOptions`、`_currentMonthLabel`;汇总卡与手机汇总条的数字改取状态里的 `totals`(收入、支出、净额、日均四个数;汇总卡组件的标题和小字任务 9 再改);页头副标题这一步先写成「范围标签 · 共 N 笔」,N 暂取已加载的条数(任务 9 换成总数)。路由层 `/transactions` 的缺省筛选改成 `TxnFilterState.listPageDefault`(从侧栏进入、本次运行第一次打开 → 本月)。
 - 手机页头(ADR-17):去掉「上一月 / 下一月」箭头与 `_shift`;那一行写「范围标签 · 共 N 笔」;汇总条三格标题是「收入」「支出」「净额」;展开区保留,行名从「日均支出」改成「日均」。
-- 手机筛选抽屉:「月份」一段换成 `TxnRangeSections`(改的是抽屉里的草稿);重置把范围回到 `listPageDefault` 的范围;「应用」照旧。
+- 手机筛选抽屉:「月份」一段换成 `TxnRangeSections`(改的是抽屉里的草稿);重置把范围回到 `listPageDefault` 的范围;「应用」照旧。(2026-12-23 更正:抽屉里不再画这枚「应用」钮——照原型手机稿与设计 L10,选好日期范围直接进草稿,底部的「应用筛选」统一应用,见 code-ledger.md 的「收口」⑨)
 
 **Tests**
 
 ```dart
 // transaction_bloc_range_test.dart
-test('范围换算成日期区间;类型一一对应(FR-1、FR-16)', () async {
+test('范围换算成日期区间;类型一一对应(FR-1、FR-3)', () async {
+  // (2026-12-23 更正:类型一一对应是 FR-3,原写 FR-16)
   // 捕获 list 收到的参数:范围是本月、类型是支出 → typeFilter == TxnFlavour.expense;dateFrom 是本月 1 日,dateTo 是本月月末
   // 收入 → income;转账 → transfer;全部 → null;范围是全部时间 → dateFrom、dateTo 都是 null
 });
@@ -648,8 +651,8 @@ testWidgets('「复制交易」:带着这一笔打开新建表单(FR-19)', (t) a
 3. `packages/design_kit` 里 `flutter test` 全绿,不少于 21 条。
 4. `git diff main -- yucai/server` 为空;`git diff main -- yucai/client/lib/core/localdb/app_database.dart yucai/client/lib/core/localdb/app_database.g.dart yucai/client/lib/transaction/data/transaction_remote_ds.dart` 为空。
 5. 真壳端到端,逐个文件跑(先确认用户的开发版应用没在运行):`app_pages_test`、`full_audit_test`、`ui_list_unify_test`、`ui_list_filter_test`、`ui_record_form_test`、`ui_copy_tz_test`、`ui_tag_page_test`、`text_selection_drag_e2e_test`、`link_tag_report_test`、`link_bind_merge_e2e_test`、`link_offline_sync_e2e_test`。另走两条真壳路径并截图:「拖选 → 右键 → 复制 → 粘贴到搜索框」「行上右键 → 复制交易 → 保存」。
-6. NFR-3:抄下任务 2 那条测试打印的九个耗时。
-7. NFR-2:收口时照 F76、F79 的先例做——备份真库、启动开发版应用、核对交易笔数与金额合计不变(合并后的步骤,不在本任务里)。
+6. NFR-3:抄下任务 2 那条测试打印的九个耗时。(2026-12-23 更正:九个耗时是数据层查询的,不是整页的,见任务 2 那条测试下的注明。)
+7. NFR-2:收口时照 F76、F79 的先例做——备份真库、启动开发版应用、核对交易笔数与金额合计不变(合并后的步骤,不在本任务里)。(2026-12-23 更正:这一步只比笔数与金额合计,规格 NFR-2 的场景要的是数量、金额、日期三项、在用户库的副本上比;副本上的核对 2026-12-13 已经做过——新构建启动一次,33 张表逐表比行数和整表哈希,见 code-ledger.md 的「收口」;真库上的这一步是合并后的抽查。)
 8. 「绑定态验收在库的副本上做通」要用户的登录与服务端,由用户在合并前手动做(收口步骤)。本任务只备好:库副本三件套(`yucai.db`、`-wal`、`-shm`)、`YUCAI_DB_FILE` 指向副本的启动命令、五步清单(登录、记一笔、改这一笔、删这一笔、按标签筛选)。
 
 **逐场景核对**——spec 的 70 个场景各走一遍,完成消息里一行一条(跑了什么、看到什么):
@@ -724,5 +727,5 @@ testWidgets('「复制交易」:带着这一笔打开新建表单(FR-19)', (t) a
 | FR-24 | 面包屑 | 任务 9「从账户详情页进入交易记录页:面包屑是「财务 › 交易记录」」 |
 | NFR-1 | 质量门核对 | 本任务第 1 至 5 步的实测输出 |
 | NFR-1 | 绑定态验收在库的副本上做通 | 用户在合并前手动做(收口步骤,见第 8 步) |
-| NFR-2 | 升级前后对照 | 任务 5「回填只动目标行」+ 本任务第 4 步 + 收口时的真库核对 |
+| NFR-2 | 升级前后对照 | 任务 5「回填只动目标行」+ 本任务第 4 步 + 用户库副本上的升级核对(2026-12-13 已做)+ 收口时真库上的抽查(2026-12-23 更正:规格场景比的是数量、金额、日期三项,副本上做过了;真库那一步只比笔数与金额合计) |
 | NFR-3 | 一万笔交易 | 任务 2「NFR-3」+ 本任务第 6 步 |
