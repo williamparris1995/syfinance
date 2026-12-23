@@ -43,6 +43,14 @@ import '../../../core/selection/selection_test_support.dart';
 class _FakeAccountRepo extends Mock implements AccountRepository {}
 
 /// 交易时间框里的「现在」钮(F81 收尾裁定⑪)。
+/// 时间框里 HH:MM 的值、日期框里 yyyy-MM-dd 的值(各一处)。
+final _timeValue = find.descendant(
+    of: find.byType(TimePickerInput),
+    matching: find.textContaining(RegExp(r'^\d{2}:\d{2}$')));
+final _dateValue = find.descendant(
+    of: find.byType(DatePickerInput),
+    matching: find.textContaining(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
+
 final _nowButton = find.descendant(
     of: find.byType(TimePickerInput), matching: find.text('现在'));
 
@@ -276,6 +284,36 @@ void main() {
     // preview + hint
     expect(find.text('复式分录预览'), findsOneWidget);
     expect(find.text('录入提示'), findsOneWidget);
+  });
+
+  testWidgets('窄屏(390):交易日期、交易时间上下排,值和「现在」钮都不折行', (tester) async {
+    await pumpPage(tester, 390);
+    final dateBox = tester.getRect(find.byType(DatePickerInput));
+    final timeBox = tester.getRect(find.byType(TimePickerInput));
+    // 原型 .frow 在窄屏是单列:时间框排在日期框下面,同宽、同一条左边。
+    expect(timeBox.top, greaterThanOrEqualTo(dateBox.bottom),
+        reason: '时间框排在日期框下面');
+    expect(timeBox.left, moreOrLessEquals(dateBox.left, epsilon: 0.5),
+        reason: '与日期框同一条左边');
+    expect(timeBox.width, moreOrLessEquals(dateBox.width, epsilon: 0.5),
+        reason: '与日期框同宽');
+    // 并排时每个框只有 160 来像素:时间值被「现在」钮挤成两行,日期值也折行。
+    expect(tester.getSize(_timeValue).height, lessThan(30),
+        reason: '时间值不折行');
+    expect(tester.getSize(_nowButton).height, lessThan(40),
+        reason: '「现在」钮不折行');
+    expect(tester.getSize(_dateValue).height, lessThan(30),
+        reason: '日期值不折行');
+  });
+
+  testWidgets('宽屏(1440):交易日期、交易时间并排', (tester) async {
+    await pumpPage(tester, 1440);
+    final dateBox = tester.getRect(find.byType(DatePickerInput));
+    final timeBox = tester.getRect(find.byType(TimePickerInput));
+    expect(timeBox.left, greaterThan(dateBox.right),
+        reason: '时间框在日期框右边');
+    expect(timeBox.top, moreOrLessEquals(dateBox.top, epsilon: 0.5),
+        reason: '两框顶边齐平');
   });
 
   testWidgets('mobile & tablet are single-column (form above preview)', (tester) async {

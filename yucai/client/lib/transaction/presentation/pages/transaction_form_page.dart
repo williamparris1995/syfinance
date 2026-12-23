@@ -1182,29 +1182,42 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 交易日期 | 交易时间（field-grid 2-col，mono）
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: DatePickerInput(
-                key: _dateFieldKey,
-                label: '交易日期',
-                initialValue: _date,
-                onSaved: (v) => _date = v ?? DateTime.now(),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: TimePickerInput(
-                label: '交易时间',
-                initialTime: _time,
-                onChanged: (t) => setState(() => _time = t),
-                onNow: _setNow,
-              ),
-            ),
-          ],
-        ),
+        // 交易日期 | 交易时间（field-grid 2-col，mono）。窄的时候上下排:
+        // 并排放不下完整的日期和时间框里的「现在」钮(390 宽实测值被折成
+        // 两行);原型的 .frow 在窄屏也是单列。440 是两个框并排各留 212
+        // 像素(值、钮、图标都放得下)的界线。
+        LayoutBuilder(builder: (context, constraints) {
+          final dateField = DatePickerInput(
+            key: _dateFieldKey,
+            label: '交易日期',
+            initialValue: _date,
+            onSaved: (v) => _date = v ?? DateTime.now(),
+          );
+          final timeField = TimePickerInput(
+            label: '交易时间',
+            initialTime: _time,
+            onChanged: (t) => setState(() => _time = t),
+            onNow: _setNow,
+          );
+          if (constraints.maxWidth < 440) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                dateField,
+                const SizedBox(height: AppSpacing.md),
+                timeField,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: dateField),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: timeField),
+            ],
+          );
+        }),
         const SizedBox(height: AppSpacing.md),
         // 交易对象 / 商户(反馈⑦:输入时下拉「最近使用」历史建议,点击/回车填入)
         DescriptionSuggestionsField(
