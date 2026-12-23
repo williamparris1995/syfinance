@@ -18,7 +18,6 @@ class TimePickerInput extends StatelessWidget {
     required this.label,
     required this.initialTime,
     this.onChanged,
-    this.onNow,
   });
 
   final String label;
@@ -28,11 +27,6 @@ class TimePickerInput extends StatelessWidget {
 
   /// 用户选了新时间（取消选择器不触发）。
   final ValueChanged<TimeOfDay>? onChanged;
-
-  /// 「现在」钮（F81 收尾裁定⑪）：传了就在框里、时间值右边画一枚「现在」
-  /// 钮，点了调它（表单借此把日期、时间一起设成当前；点钮不开时间选择器）。
-  /// 不传时与原来一样。
-  final VoidCallback? onNow;
 
   String _format(BuildContext context, TimeOfDay t) {
     final h = t.hour.toString().padLeft(2, '0');
@@ -46,9 +40,6 @@ class TimePickerInput extends StatelessWidget {
     return InputDecorator(
       decoration: InputDecoration(
         labelText: label,
-        // 「现在」钮放在后缀位(suffix):与时间值同一行,不占后缀图标那一格;
-        // 它不在点开选择器的 InkWell 里,点钮不会弹出选择器。
-        suffix: onNow == null ? null : _NowButton(onPressed: onNow!),
         suffixIcon: const Icon(LucideIcons.clock, size: 18),
       ),
       child: InkWell(
@@ -64,37 +55,6 @@ class TimePickerInput extends StatelessWidget {
           _format(context, initialTime),
           style: TextStyle(color: context.yucai.fg),
         ),
-      ),
-    );
-  }
-}
-
-/// 时间框里的「现在」钮：小号文字钮、强调色，与框里的值同高。
-class _NowButton extends StatelessWidget {
-  const _NowButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = context.yucai;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Tooltip(
-      message: '设为当前日期和时间',
-      child: TextButton(
-        onPressed: onPressed,
-        style: TextButton.styleFrom(
-          // 浅色用 accentDeep、深色用 accent(与强调色小字同一套取色)。
-          foregroundColor: isDark ? t.accent : t.accentDeep,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          minimumSize: const Size(0, 28),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          visualDensity: VisualDensity.standard,
-          // 字号从主题的 labelLarge 起(带着正文的字体族)。
-          textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-              fontSize: 12, fontWeight: FontWeight.w600),
-        ),
-        child: const Text('现在'),
       ),
     );
   }

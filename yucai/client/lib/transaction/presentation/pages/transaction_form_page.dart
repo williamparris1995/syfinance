@@ -917,6 +917,12 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
             child: _NumberedSection(
               number: 2,
               title: '交易详情',
+              // 「现在」钮在标题行的右端、两个输入框外面(F81 收尾裁定⑫:
+              // 用户裁定不放输入框里面);样式照金额下面那排快捷钮。
+              trailing: Tooltip(
+                message: '把日期和时间设成当前',
+                child: _QuickChip(label: '现在', onTap: _setNow),
+              ),
               child: _detailsFields(suggestions),
             ),
           ),
@@ -1166,8 +1172,8 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
     );
   }
 
-  /// 时间框里的「现在」钮(F81 收尾裁定⑪):日期、时间一起设成当前。时间由
-  /// 本页持有;日期框是 FormField,经它的 state 改值。
+  /// 「现在」钮(F81 收尾裁定⑪,位置由裁定⑫定):日期、时间一起设成当前。
+  /// 时间由本页持有;日期框是 FormField,经它的 state 改值。
   void _setNow() {
     final now = DateTime.now();
     setState(() => _time = TimeOfDay.fromDateTime(now));
@@ -1197,7 +1203,6 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
             label: '交易时间',
             initialTime: _time,
             onChanged: (t) => setState(() => _time = t),
-            onNow: _setNow,
           );
           if (constraints.maxWidth < 440) {
             return Column(
@@ -1760,6 +1765,27 @@ class _HeroAmount extends StatelessWidget {
   /// F4-P2:方法补 context 穿线。
   Widget _chip(BuildContext context, String label, VoidCallback? onTap,
       {bool isClear = false}) {
+    return _QuickChip(label: label, onTap: onTap, isClear: isClear);
+  }
+}
+
+/// 表单里的快捷小钮(OD .chip:白底、边框、8 像素圆角):金额下面的
+/// +50 / 清零,和「交易详情」标题行的「现在」。
+class _QuickChip extends StatelessWidget {
+  const _QuickChip({
+    required this.label,
+    required this.onTap,
+    this.isClear = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+
+  /// 「清零」那枚用次要文字色。
+  final bool isClear;
+
+  @override
+  Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -1793,11 +1819,15 @@ class _NumberedSection extends StatelessWidget {
     required this.number,
     required this.title,
     required this.child,
+    this.trailing,
   });
 
   final int number;
   final String title;
   final Widget child;
+
+  /// 标题行右端的一枚操作(如「交易详情」的「现在」钮),与标题同一行。
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -1828,6 +1858,7 @@ class _NumberedSection extends StatelessWidget {
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                     letterSpacing: 1)),
+            if (trailing != null) ...[const Spacer(), trailing!],
           ],
         ),
         const SizedBox(height: 14),

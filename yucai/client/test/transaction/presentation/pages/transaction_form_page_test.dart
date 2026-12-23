@@ -42,7 +42,6 @@ import '../../../core/selection/selection_test_support.dart';
 
 class _FakeAccountRepo extends Mock implements AccountRepository {}
 
-/// 交易时间框里的「现在」钮(F81 收尾裁定⑪)。
 /// 时间框里 HH:MM 的值、日期框里 yyyy-MM-dd 的值(各一处)。
 final _timeValue = find.descendant(
     of: find.byType(TimePickerInput),
@@ -51,8 +50,9 @@ final _dateValue = find.descendant(
     of: find.byType(DatePickerInput),
     matching: find.textContaining(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
 
-final _nowButton = find.descendant(
-    of: find.byType(TimePickerInput), matching: find.text('现在'));
+/// 「现在」钮(F81 收尾裁定⑫):「交易详情」分组标题行右端的一枚快捷钮,
+/// 在两个输入框外面。
+final _nowButton = find.text('现在');
 
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 
@@ -1071,7 +1071,7 @@ void main() {
     });
 
     // 「现在」钮(F81 收尾裁定⑪):一键把日期、时间都设成当前。
-    testWidgets('复制:点时间框里的「现在」,日期、时间都变成当前;保存提交的也是当前',
+    testWidgets('复制:点「现在」钮,日期、时间都变成当前;保存提交的也是当前',
         (tester) async {
       await pumpExisting(tester, isCopy: true);
       final before = DateTime.now();
@@ -1245,10 +1245,45 @@ void main() {
     });
   });
 
-  // 「现在」钮新建表单也带(同一个表单、同一个控件;新建的初值本来就是当前)。
-  testWidgets('新建:时间框里有一枚「现在」钮', (tester) async {
-    await pumpPage(tester, 1440);
+  // 「现在」钮的位置(F81 收尾裁定⑫,2026-12-23 用户裁定):不放输入框里面,
+  // 放在「交易详情」分组标题行的右端;新建、编辑、复制是同一个表单,都带。
+  // 用户看过行业做法的调研和五个候选的真应用对比图之后选的这个位置。
+  void expectNowButtonInHeader(WidgetTester tester) {
     expect(_nowButton, findsOneWidget);
+    final button = tester.getRect(_nowButton);
+    final title = tester.getRect(find.text('交易详情'));
+    final dateBox = tester.getRect(find.byType(DatePickerInput));
+    expect(button.center.dy, moreOrLessEquals(title.center.dy, epsilon: 3),
+        reason: '与「交易详情」标题同一行');
+    expect(button.left, greaterThan(title.right), reason: '在标题右边');
+    expect(button.bottom, lessThanOrEqualTo(dateBox.top),
+        reason: '在日期框上方:不在输入框里');
+    final timeBox = tester.getRect(find.byType(TimePickerInput));
+    // 整枚钮(连边框)的范围:钮外套着提示,按提示文字找。
+    final chip = tester.getRect(find.byTooltip('把日期和时间设成当前'));
+    expect(chip.right, moreOrLessEquals(timeBox.right, epsilon: 1),
+        reason: '贴着这一行内容的最右边');
+    expect(chip.contains(button.center), isTrue, reason: '文字在钮里面');
+    expect(
+        find.descendant(
+            of: find.byType(TimePickerInput), matching: find.text('现在')),
+        findsNothing,
+        reason: '时间框里没有「现在」');
+    expect(
+        find.descendant(
+            of: find.byType(DatePickerInput), matching: find.text('现在')),
+        findsNothing,
+        reason: '日期框里没有「现在」');
+  }
+
+  testWidgets('新建:「现在」钮在「交易详情」标题行的右端,不在输入框里', (tester) async {
+    await pumpPage(tester, 1440);
+    expectNowButtonInHeader(tester);
+  });
+
+  testWidgets('窄屏(390):「现在」钮同样在「交易详情」标题行的右端', (tester) async {
+    await pumpPage(tester, 390);
+    expectNowButtonInHeader(tester);
   });
   // ───────────────────── F82: 表单页不参与选字 ─────────────────────
 
