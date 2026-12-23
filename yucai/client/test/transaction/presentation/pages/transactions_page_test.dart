@@ -932,6 +932,83 @@ void main() {
     expect(find.text('两端都算在内'), findsOneWidget);
   });
 
+  // F81 收尾裁定⑤(2026-12-23):手机筛选抽屉里的月份格照原型排成 4 列 × 3 行
+  // (格子更宽、好点);桌面范围钮的面板照旧是 6 列 × 2 行,见
+  // txn_range_button_test.dart。
+  testWidgets('手机筛选抽屉:月份格 4 列 × 3 行(F81 收尾裁定⑤)', (t) async {
+    await pumpPage(t, const Size(375, 900));
+    await t.tap(find.byTooltip('筛选'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('选择月份'), 200,
+        scrollable: _sheetScrollable);
+
+    Rect cell(int month) => t.getRect(find.byKey(ValueKey('txn-range-month-$month')));
+    final lefts = <double>{for (var m = 1; m <= 12; m++) cell(m).left};
+    final tops = <double>{for (var m = 1; m <= 12; m++) cell(m).top};
+    expect(lefts.length, 4, reason: '一行四个月');
+    expect(tops.length, 3, reason: '三行');
+
+    // 排法照原型:1 月在左上,4 月在第一行末,5 月在 1 月正下方,12 月在右下。
+    expect(cell(4).top, cell(1).top, reason: '1 到 4 月在同一行');
+    expect(cell(5).left, cell(1).left, reason: '5 月换行,回到第一列');
+    expect(cell(5).top, greaterThan(cell(1).top));
+    expect(cell(12).left, cell(4).left, reason: '12 月在第四列');
+    expect(cell(12).top, greaterThan(cell(8).top), reason: '12 月在第三行');
+  });
+
+  // F81 收尾裁定⑨(2026-12-23):手机筛选抽屉里不画「应用」钮(原型手机稿没有
+  // 它,桌面面板才有)。选日期直接改抽屉里的时间范围,底部「应用筛选」统一应用
+  // ——原先选好的日期要先点抽屉里那枚「应用」才进草稿,直接点「应用筛选」会
+  // 丢掉。
+  testWidgets('手机筛选抽屉:没有「应用」钮,选好的日期由「应用筛选」应用(F81 收尾裁定⑨)',
+      (t) async {
+    final calls = <ListTransactionsParams>[];
+    when(() => txnRepo.list(any())).thenAnswer((invocation) async {
+      calls.add(invocation.positionalArguments.single as ListTransactionsParams);
+      return dartz.Right(ListTransactionsResult(
+          transactions: [_txn('t1', DateTime(2026, 6, 19))],
+          nextPageToken: '',
+          totalCount: 1));
+    });
+
+    final now = DateTime.now();
+    final endBox = find.byKey(const ValueKey('txn-range-end'));
+    await pumpPage(t, const Size(375, 900));
+    await t.tap(find.byTooltip('筛选'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(endBox, 200, scrollable: _sheetScrollable);
+    expect(find.byKey(const ValueKey('txn-range-apply')), findsNothing,
+        reason: '抽屉里没有「应用」钮');
+    expect(find.text('应用'), findsNothing);
+
+    // 结束日期改成这个月的 15 号(日历格子上面补的日期不早于 23 号、下面
+    // 补的不晚于 14 号,15 号只会有一格)。
+    await t.tap(endBox);
+    await t.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    await t.tap(find.text('15'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsNothing);
+    expect(calls, hasLength(1), reason: '选日期只动抽屉里的草稿');
+    final picked = DateTime(now.year, now.month, 15);
+    final ymd =
+        '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day}';
+    expect(find.text(ymd), findsOneWidget, reason: '结束框里是新选的日期');
+
+    await t.scrollUntilVisible(find.text('应用筛选'), 200,
+        scrollable: _sheetScrollable);
+    await t.tap(find.text('应用筛选'));
+    await t.pumpAndSettle();
+
+    expect(calls, hasLength(2));
+    expect(calls.last.dateFrom, DateTime(now.year, now.month, 1),
+        reason: '开始还是框里的本月 1 号');
+    expect(calls.last.dateTo, picked, reason: '应用的是选好的结束日期');
+    expect(find.text('应用筛选'), findsNothing, reason: '应用后抽屉关闭');
+  });
+
   // ─────────── Task 2 推迟的端到端 test: filterBtn tap → 筛选 sheet 弹 → 应用筛选 → 关 ───────────
   //
   // Task 2 reviewer 提醒:Task 2 仅单元 pump MobileFilterSheet;_MobileAppBar.filterBtn →

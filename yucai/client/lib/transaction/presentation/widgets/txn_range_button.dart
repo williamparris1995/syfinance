@@ -183,12 +183,15 @@ class TxnRangeSections extends StatefulWidget {
     required this.onChanged,
     this.now = DateTime.now,
     this.padding = const EdgeInsets.all(14),
+    this.monthColumns = 6,
+    this.applyOnPick = false,
   });
 
   /// 当前范围;决定哪一枚胶囊、哪个月份格是选中态。
   final TxnRange value;
 
-  /// 点快捷项、点月份格、点「应用」都会带上选定的范围调它。
+  /// 点快捷项、点月份格、点「应用」都会带上选定的范围调它;传 [applyOnPick]
+  /// 时选日期也会。
   final ValueChanged<TxnRange> onChanged;
 
   final DateTime Function() now;
@@ -197,13 +200,40 @@ class TxnRangeSections extends StatefulWidget {
   /// 传零。
   final EdgeInsets padding;
 
+  /// 月份格的列数(十二个月按行排,排满一行换行)。范围钮的面板照原型
+  /// v26 的桌面稿是 6 列 × 2 行;手机的筛选抽屉照原型的手机稿传 4,
+  /// 排成 4 列 × 3 行,格子更宽、好点(F81 收尾裁定⑤)。
+  final int monthColumns;
+
+  /// 自定义起止选好就上报、不画「应用」钮。手机筛选抽屉传 true:原型手机稿的
+  /// 这一段没有「应用」钮,抽屉里每选一个日期,范围就换成两个框里的这段起止,
+  /// 底部的「应用筛选」统一应用(F81 收尾裁定⑨)。范围钮的面板不传:面板里点
+  /// 任何一项面板就关,要等两个日期都选齐,所以留着「应用」钮。
+  final bool applyOnPick;
+
   @override
   State<TxnRangeSections> createState() => _TxnRangeSectionsState();
 }
 
 class _TxnRangeSectionsState extends State<TxnRangeSections> {
-  /// 月份那一段停在的年份。
-  late int _year = widget.value.asMonth?.year ?? widget.now().year;
+  /// 月份格里高亮的那个月:范围是「某年某月」就是它;「本月」「上月」这两个
+  /// 快捷项正好是一个自然月,也对上(照原型 v26;F81 收尾裁定⑥——原先只有
+  /// 点过月份格才描边,选着「本月」时十二个格子都是白板)。其余范围没有。
+  ({int year, int month})? get _highlightedMonth {
+    final asMonth = widget.value.asMonth;
+    if (asMonth != null) return asMonth;
+    final preset = widget.value.asPreset;
+    if (preset != TxnRangePreset.thisMonth &&
+        preset != TxnRangePreset.lastMonth) {
+      return null;
+    }
+    final from = widget.value.resolve(widget.now()).from!;
+    return (year: from.year, month: from.month);
+  }
+
+  /// 月份那一段停在的年份:高亮那个月所在的年;没有高亮的月份时停在「现在」
+  /// 那一年。
+  late int _year = _highlightedMonth?.year ?? widget.now().year;
 
   /// 自定义那一段的起止草稿。
   late ({DateTime? from, DateTime? to}) _draft = _draftOf(widget.value);
@@ -218,8 +248,9 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
   void didUpdateWidget(TxnRangeSections oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.value != oldWidget.value) {
-      // 范围换成某年某月时年份跟过去;换成别的取值时停在用户正在看的那一年。
-      _year = widget.value.asMonth?.year ?? _year;
+      // 范围换成有高亮月份的取值(某年某月、「本月」、「上月」)时年份跟过去;
+      // 换成别的取值时停在用户正在看的那一年。
+      _year = _highlightedMonth?.year ?? _year;
       _draft = _draftOf(widget.value);
     }
   }
@@ -244,11 +275,15 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
       ),
     );
     if (picked == null || !mounted) return;
-    setState(() {
-      _draft = isStart
-          ? (from: picked, to: _draft.to)
-          : (from: _draft.from, to: picked);
-    });
+    final next = isStart
+        ? (from: picked, to: _draft.to)
+        : (from: _draft.from, to: picked);
+    setState(() => _draft = next);
+    // 抽屉里没有「应用」钮(applyOnPick):选好就上报。两个框始终都有日期(初值
+    // 取当前范围的起止),所以每选一次上报的都是一段完整的起止。
+    if (widget.applyOnPick && next.from != null && next.to != null) {
+      widget.onChanged(TxnRange.custom(next.from!, next.to!));
+    }
   }
 
   @override
@@ -274,7 +309,7 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
           const SizedBox(height: 2),
           _yearRow(),
           GridView.count(
-            crossAxisCount: 6,
+            crossAxisCount: widget.monthColumns,
             shrinkWrap: true,
             mainAxisExtent: 34,
             mainAxisSpacing: 6,
@@ -370,27 +405,28 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
     );
   }
 
-  /// 当前月:强调色描边。
+  /// 月份格,样式照原型 v26(F81 收尾裁定⑥):没选中是次级底色、无描边、
+  /// 次要文字色;高亮的那个月是强调色淡底、强调色描边、强调色文字——与快捷项
+  /// 胶囊同一套。聚焦时 [_FocusInk] 自己补上强调色描边。
   Widget _monthCell(int month) {
     final t = context.yucai;
-    final selected = TxnRange.month(_year, month) == widget.value;
+    final selected = _highlightedMonth == (year: _year, month: month);
     return _FocusInk(
       key: ValueKey('txn-range-month-$month'),
       borderRadius: BorderRadius.circular(8),
       onTap: () => widget.onChanged(TxnRange.month(_year, month)),
       decoration: BoxDecoration(
+        color: selected ? t.accentSoft : t.surfaceAlt,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: selected ? t.accent : t.border,
-          width: selected ? 1.5 : 1,
-        ),
+        border: selected ? Border.all(color: t.accent, width: 1.5) : null,
       ),
       child: Center(
         child: Text(
           '$month 月',
           style: TextStyle(
             fontSize: 12,
-            color: selected ? t.accentDeep : t.fg,
+            color: selected ? t.accentDeep : t.muted,
+            fontWeight: selected ? FontWeight.w600 : null,
           ),
         ),
       ),
@@ -420,26 +456,29 @@ class _TxnRangeSectionsState extends State<TxnRangeSections> {
             onTap: () => _pickDate(isStart: false),
           ),
         ),
-        const SizedBox(width: 8),
-        // 两个日期都有才能点;起止选反时 TxnRange.custom 自己对调。
-        // 主按钮照原型:与日期框同高,不吃主题给主按钮的大内边距;密度写死,
-        // 桌面与手机上一样高。字号从主题的 labelLarge 起(带着正文的字体族;
-        // FilledButton 主题里的 textStyle 不带字体族)。
-        FilledButton(
-          key: const ValueKey('txn-range-apply'),
-          onPressed: canApply
-              ? () => widget.onChanged(TxnRange.custom(_draft.from!, _draft.to!))
-              : null,
-          style: FilledButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            minimumSize: const Size(0, 34),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.standard,
-            textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontSize: 13, fontWeight: FontWeight.w600),
+        // 抽屉里不画这枚钮(applyOnPick):选好就上报,底部的「应用筛选」统一应用。
+        if (!widget.applyOnPick) ...[
+          const SizedBox(width: 8),
+          // 两个日期都有才能点;起止选反时 TxnRange.custom 自己对调。
+          // 主按钮照原型:与日期框同高,不吃主题给主按钮的大内边距;密度写死,
+          // 桌面与手机上一样高。字号从主题的 labelLarge 起(带着正文的字体族;
+          // FilledButton 主题里的 textStyle 不带字体族)。
+          FilledButton(
+            key: const ValueKey('txn-range-apply'),
+            onPressed: canApply
+                ? () => widget.onChanged(TxnRange.custom(_draft.from!, _draft.to!))
+                : null,
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: const Size(0, 34),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.standard,
+              textStyle: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  fontSize: 13, fontWeight: FontWeight.w600),
+            ),
+            child: const Text('应用'),
           ),
-          child: const Text('应用'),
-        ),
+        ],
       ],
     );
   }

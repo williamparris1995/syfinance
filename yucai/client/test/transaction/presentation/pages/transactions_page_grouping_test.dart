@@ -58,13 +58,12 @@ Finder _inSummary(String text) =>
 
 /// 月节头的底色:节头文字外面最近的那一层容器。
 Color? _bandColor(WidgetTester t, String headerText) =>
-    (t
-            .widget<Container>(find
-                .ancestor(of: find.text(headerText), matching: find.byType(Container))
-                .first)
-            .decoration
-        as BoxDecoration)
-        .color;
+    (t.widget<Container>(_band(headerText)).decoration as BoxDecoration).color;
+
+/// 月节头的色带:节头文字外面最近的那一层容器。
+Finder _band(String headerText) => find
+    .ancestor(of: find.text(headerText), matching: find.byType(Container))
+    .first;
 
 /// 挂页面:真 bloc + 仓库替身。[answer] 按收到的参数回一页;返回仓库收到的
 /// 每一次查询参数。画布按 [size] 设真实尺寸(只改 MediaQuery 的话真实画布
@@ -214,6 +213,43 @@ void main() {
       expect(find.text('12 月 12 日 · 6 笔'), findsOneWidget);
       expect(find.textContaining('周'), findsNothing);
       expect(_bandColor(t, '2026 年 12 月 · 8 笔'), YucaiTheme.light().accentSoft);
+    });
+
+    // F81 收尾裁定⑦⑧(2026-12-23):月节头的高度照原型 v26(整条最少 36,加
+    // 两条线 38;原先沿用旧节头的内边距,49);手机上照原型是通栏的色带、文字
+    // 靠左(原先列表项外面有一层居中,色带按文字宽度收缩,成了居中的一小块)。
+    testWidgets('桌面:月节头连上下两条线约 38 高,撑满列表宽度(F81 收尾裁定⑦)',
+        (t) async {
+      await pumpList(
+        t,
+        size: _desktop,
+        answer: (_) => ListTransactionsResult(
+            transactions: _decRows(), nextPageToken: '', totalCount: 8, totals: _decTotals),
+      );
+
+      final band = t.getRect(_band('2026 年 12 月'));
+      expect(band.height, closeTo(38, 1.5), reason: '文字约 19,上下各留 8,加两条线');
+      // 2026-12-12 是周六。
+      final day = t.getRect(find.text('12 月 12 日 · 周六 · 6 笔'));
+      expect(band.left, lessThanOrEqualTo(day.left));
+      expect(band.right, greaterThanOrEqualTo(day.right));
+    });
+
+    testWidgets('手机:月节头是通栏的色带,文字靠左(F81 收尾裁定⑧)', (t) async {
+      await pumpList(
+        t,
+        size: _mobile,
+        answer: (_) => ListTransactionsResult(
+            transactions: _decRows(), nextPageToken: '', totalCount: 8, totals: _decTotals),
+      );
+
+      const title = '2026 年 12 月 · 8 笔';
+      final band = t.getRect(_band(title));
+      final text = t.getRect(find.text(title));
+      // 原先色带按文字宽度收缩(约 262),外面那层居中让它成了一小块。
+      expect(band.width, greaterThan(_mobile.width * 0.85), reason: '通栏');
+      expect(text.left - band.left, lessThan(24), reason: '文字靠左');
+      expect(band.height, closeTo(38, 1.5), reason: '高度与桌面同一种画法');
     });
 
     testWidgets('月小计的数字;还款不计入', (t) async {

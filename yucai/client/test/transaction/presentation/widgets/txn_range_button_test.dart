@@ -61,13 +61,29 @@ Future<void> _pickDate(WidgetTester t, String boxKey, String day) async {
   expect(find.byType(DatePickerDialog), findsNothing);
 }
 
-/// 某个月份格的描边。
-BorderSide _monthBorder(WidgetTester t, int month) {
-  final decoration = t
-      .widget<Ink>(find.descendant(
-          of: _key('txn-range-month-$month'), matching: find.byType(Ink)))
-      .decoration as BoxDecoration;
-  return (decoration.border as Border).top;
+/// 某个月份格的整个装饰(底色与描边;没选中的格子没有描边)。
+BoxDecoration _monthDecoration(WidgetTester t, int month) => t
+    .widget<Ink>(find.descendant(
+        of: _key('txn-range-month-$month'), matching: find.byType(Ink)))
+    .decoration as BoxDecoration;
+
+/// 某个月份格的描边(只对选中的格子有意义)。
+BorderSide _monthBorder(WidgetTester t, int month) =>
+    (_monthDecoration(t, month).border as Border).top;
+
+/// 某个月份格的文字。
+Text _monthText(WidgetTester t, int month) => t.widget<Text>(find.descendant(
+    of: _key('txn-range-month-$month'), matching: find.byType(Text)));
+
+/// 十二个月份格排成几列、几行(左沿归一类是列,上沿归一类是行)。
+({int columns, int rows}) _monthGrid(WidgetTester t) {
+  final lefts = <double>{}, tops = <double>{};
+  for (var m = 1; m <= 12; m++) {
+    final r = t.getRect(_key('txn-range-month-$m'));
+    lefts.add(r.left);
+    tops.add(r.top);
+  }
+  return (columns: lefts.length, rows: tops.length);
 }
 
 /// 某一枚快捷项胶囊的整个装饰。底色与描边画在 Ink 上(InkWell 的悬停、
@@ -364,7 +380,202 @@ void main() {
     expect(find.text('2025'), findsOneWidget);
     final accent = YucaiTheme.light().accent;
     expect(_monthBorder(t, 3).color, accent);
-    expect(_monthBorder(t, 3).width, greaterThan(_monthBorder(t, 4).width));
-    expect(_monthBorder(t, 4).color, YucaiTheme.light().border);
+    // 没选中的格子没有描边(次级底色、无描边,见下面的月份格样式用例)。
+    expect(_monthDecoration(t, 4).border, isNull);
+  });
+
+  // F81 收尾裁定⑥(2026-12-23):月份格照原型 v26——没选中是次级底色、无描边、
+  // 次要文字色;选中的那个月是强调色淡底、强调色描边、强调色文字(与快捷项
+  // 胶囊同一套);范围是「本月」「上月」时,对应那个月的格子也高亮(原先只有
+  // 点过月份格才描边,选着「本月」时十二个格子都是白板)。
+  testWidgets('范围是「本月」时:当前月的格子高亮,其余是次级底色、无描边、灰字',
+      (t) async {
+    await _pump(t, const TxnRange.preset(TxnRangePreset.thisMonth), (_) {});
+    await _open(t);
+    final theme = YucaiTheme.light();
+
+    expect(_monthDecoration(t, 12).color, theme.accentSoft);
+    expect(_monthBorder(t, 12).color, theme.accent);
+    expect(_monthText(t, 12).style?.color, theme.accentDeep);
+
+    for (final m in [1, 5, 11]) {
+      expect(_monthDecoration(t, m).color, theme.surfaceAlt, reason: '$m 月:次级底色');
+      expect(_monthDecoration(t, m).border, isNull, reason: '$m 月:无描边');
+      expect(_monthText(t, m).style?.color, theme.muted, reason: '$m 月:灰字');
+    }
+  });
+
+  testWidgets('范围是「上月」时:上个月的格子高亮;「今年」「全部时间」没有格子高亮',
+      (t) async {
+    await _pump(t, const TxnRange.preset(TxnRangePreset.lastMonth), (_) {});
+    await _open(t);
+    expect(_monthBorder(t, 11).color, YucaiTheme.light().accent);
+    expect(_monthDecoration(t, 12).border, isNull);
+
+    for (final range in [
+      const TxnRange.preset(TxnRangePreset.thisYear),
+      TxnRange.allTime,
+    ]) {
+      // 先丢掉上一棵树:面板开着的时候换范围,面板里的内容不会重建(真机上
+      // 选了就收起,不存在这种状态)。
+      await t.pumpWidget(const SizedBox());
+      await _pump(t, range, (_) {});
+      await _open(t);
+      for (var m = 1; m <= 12; m++) {
+        expect(_monthDecoration(t, m).border, isNull, reason: '$range:$m 月不高亮');
+      }
+    }
+  });
+
+  testWidgets('一月里选「上月」:高亮的是上一年的 12 月,年份停在那一年', (t) async {
+    t.view.physicalSize = const Size(390, 900);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TxnRangeSections(
+          value: const TxnRange.preset(TxnRangePreset.lastMonth),
+          now: () => DateTime(2027, 1, 15),
+          onChanged: (_) {},
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    expect(find.text('2026'), findsOneWidget, reason: '年份停在高亮那个月所在的一年');
+    expect(_monthBorder(t, 12).color, YucaiTheme.light().accent);
+    expect(_monthDecoration(t, 1).border, isNull);
+  });
+
+  testWidgets('选中的月份格:强调色淡底、强调色描边、强调色文字', (t) async {
+    await _pump(t, const TxnRange.month(2025, 3), (_) {});
+    await _open(t);
+    final theme = YucaiTheme.light();
+
+    expect(_monthDecoration(t, 3).color, theme.accentSoft);
+    expect(_monthBorder(t, 3).color, theme.accent);
+    expect(_monthBorder(t, 3).width, 1.5);
+    expect(_monthText(t, 3).style?.color, theme.accentDeep);
+  });
+
+  testWidgets('范围从别的月份换成「本月」时:年份跟到当前月,那个格子高亮', (t) async {
+    t.view.physicalSize = const Size(390, 900);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    var value = const TxnRange.month(2025, 3);
+    late StateSetter rebuild;
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) {
+            rebuild = setState;
+            return TxnRangeSections(
+              value: value,
+              now: () => _now,
+              onChanged: (_) {},
+            );
+          },
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+    expect(find.text('2025'), findsOneWidget);
+
+    rebuild(() => value = const TxnRange.preset(TxnRangePreset.thisMonth));
+    await t.pumpAndSettle();
+
+    expect(find.text('2026'), findsOneWidget, reason: '年份跟到高亮那个月所在的年');
+    expect(_monthBorder(t, 12).color, YucaiTheme.light().accent);
+    expect(_monthDecoration(t, 3).border, isNull, reason: '原来的 2025 年 3 月不再高亮');
+  });
+
+  // F81 收尾裁定⑤(2026-12-23):原型 v26 的月份格在桌面的范围面板里是
+  // 6 列 × 2 行,在手机的筛选抽屉里是 4 列 × 3 行。面板照旧 6 列;抽屉自己
+  // 传 monthColumns: 4(页面层的用例在 transactions_page_test.dart)。
+  testWidgets('面板里的月份格:6 列 × 2 行(原型桌面稿)', (t) async {
+    await _pump(t, const TxnRange.preset(TxnRangePreset.thisMonth), (_) {});
+    await _open(t);
+
+    expect(_monthGrid(t), (columns: 6, rows: 2));
+    expect(
+      t.getRect(_key('txn-range-month-7')).top,
+      greaterThan(t.getRect(_key('txn-range-month-1')).top),
+      reason: '7 月换到第二行',
+    );
+  });
+
+  testWidgets('TxnRangeSections 传 monthColumns: 4:月份格 4 列 × 3 行,一行四个月',
+      (t) async {
+    t.view.physicalSize = const Size(390, 900);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TxnRangeSections(
+          value: const TxnRange.preset(TxnRangePreset.thisMonth),
+          now: () => _now,
+          monthColumns: 4,
+          onChanged: (_) {},
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    expect(_monthGrid(t), (columns: 4, rows: 3));
+    Rect cell(int month) => t.getRect(_key('txn-range-month-$month'));
+    expect(cell(4).top, cell(1).top, reason: '1 到 4 月在同一行');
+    expect(cell(4).left, greaterThan(cell(1).left), reason: '从左往右排');
+    expect(cell(5).left, cell(1).left, reason: '5 月换行,回到第一列');
+    expect(cell(5).top, greaterThan(cell(1).top), reason: '5 月在第二行');
+    expect(cell(12).left, cell(4).left, reason: '12 月在第四列');
+    expect(cell(12).top, greaterThan(cell(8).top), reason: '12 月在第三行');
+  });
+
+  // F81 收尾裁定⑨(2026-12-23):手机的筛选抽屉照原型不画「应用」钮——每选一个
+  // 日期,就带着两个框里的这段起止上报(抽屉拿它改自己的草稿,底部的「应用筛选」
+  // 统一应用;页面层的用例在 transactions_page_test.dart)。桌面的范围面板不传
+  // 这个开关:面板里点任何一项面板就关,要等两个日期选齐,所以留着「应用」钮
+  // (上面的「自定义:点日期框弹出日期选择器,选完面板还在;点「应用」上报」)。
+  testWidgets('TxnRangeSections 传 applyOnPick:不画「应用」钮,每选一个日期就上报',
+      (t) async {
+    final changed = <TxnRange>[];
+    t.view.physicalSize = const Size(390, 900);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: TxnRangeSections(
+          value: const TxnRange.preset(TxnRangePreset.thisMonth),
+          now: () => _now,
+          applyOnPick: true,
+          onChanged: changed.add,
+        ),
+      ),
+    ));
+    await t.pumpAndSettle();
+
+    expect(_key('txn-range-apply'), findsNothing, reason: '没有「应用」钮');
+    expect(find.text('应用'), findsNothing);
+    // 两个日期框撑满整行:结束框的右边与月份格那一行的右边齐平,行尾不留
+    // 这枚钮的空位。
+    expect(t.getRect(_key('txn-range-end')).right,
+        t.getRect(_key('txn-range-month-6')).right);
+
+    // 结束改成 12-20:开始还是框里的 12-01。
+    await _pickDate(t, 'txn-range-end', '20');
+    expect(changed,
+        [TxnRange.custom(DateTime(2026, 12, 1), DateTime(2026, 12, 20))]);
+    expect(find.text('自定义起止'), findsOneWidget, reason: '选完部件还在');
+
+    // 开始改成 12-25,比结束晚:按对调后的区间上报(FR-17)。
+    await _pickDate(t, 'txn-range-start', '25');
+    expect(changed, [
+      TxnRange.custom(DateTime(2026, 12, 1), DateTime(2026, 12, 20)),
+      TxnRange.custom(DateTime(2026, 12, 20), DateTime(2026, 12, 25)),
+    ]);
   });
 }

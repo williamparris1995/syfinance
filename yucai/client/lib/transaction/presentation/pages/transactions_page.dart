@@ -1056,8 +1056,9 @@ class _MonthRow extends StatelessWidget {
         ]),
       );
     }
-    const padding = EdgeInsets.symmetric(
-        horizontal: AppSpacing.md, vertical: AppSpacing.sm + 2);
+    // 高度照原型 v26(整条最少 36,加两条线 38):文字 13.5、上下各留 8。原先
+    // 沿用旧节头的内边距(各 14),49(F81 收尾裁定⑦)。
+    const padding = EdgeInsets.symmetric(horizontal: AppSpacing.md, vertical: 8);
     final decoration = BoxDecoration(
       color: t.accentSoft,
       border: Border(
@@ -1066,9 +1067,16 @@ class _MonthRow extends StatelessWidget {
       ),
     );
     if (compact) {
-      // F82:节头打「一行」的标记。
+      // F82:节头打「一行」的标记。色带撑满宽度、文字靠左,与桌面同一种画法
+      // (照原型 v26 的手机稿;F81 收尾裁定⑧)——列表项外面有一层居中,不撑满
+      // 就成了居中的一小块。
       return CopyRow(
-        child: Container(padding: padding, decoration: decoration, child: right),
+        child: Container(
+          width: double.infinity,
+          padding: padding,
+          decoration: decoration,
+          child: right,
+        ),
       );
     }
     // F82:节头打「一行」的标记,右边的小计打「格」的标记。
@@ -1699,7 +1707,7 @@ class _RowOpMenu extends StatelessWidget {
 
 // 旧「分页页脚」(_PagerFooter + F7 FR-4 页条装配)已随 #2-B 无限滚动改版
 // 退役:分页条语义由滚动加载(距底自动追加)与列表页脚(_ListFooter:
-// spinner / 「已全部加载 · 共 N 条」)接管。共享 PagerBar 组件保留在
+// spinner / 「已全部加载 · 共 N 笔」)接管。共享 PagerBar 组件保留在
 // core/widgets,其它列表页(账户详情近期交易/持仓)仍在用。
 
 // ───────────────────────── 移动端：卡片堆叠 ─────────────────────────
@@ -2288,6 +2296,12 @@ class _MobileFilterSheetState extends State<MobileFilterSheet> {
                     TxnRangeSections(
                       value: _draft.range,
                       padding: EdgeInsets.zero,
+                      // 手机上月份格照原型排成 4 列 × 3 行(桌面面板是 6 列 ×
+                      // 2 行;F81 收尾裁定⑤)。
+                      monthColumns: 4,
+                      // 抽屉里不画「应用」钮(原型手机稿没有它):选好日期范围
+                      // 直接进草稿,底部的「应用筛选」统一应用(F81 收尾裁定⑨)。
+                      applyOnPick: true,
                       onChanged: (r) =>
                           setState(() => _draft = _draft.copyWith(range: r)),
                     ),
