@@ -6,6 +6,8 @@
 //   - 搜索、排序走 Load 事件(重置第 1 页);按金额排序平铺;
 //   - 往下滚接着取(FR-4):列表底沿离视口下沿 400 像素以内取下一批,每批
 //     50 笔;搜索、排序、数据刷新回到第一批;
+//   - 行上的操作(FR-6):宽表行右键四项,单击与「复制交易」走路由;删除之后
+//     本页重取列表、收支统计和账户(FR-7);卡片行只有单击。
 //   - 行按栏宽选形态。测试夹具里没有侧栏:窗口宽 900 以上左右排,栏宽 =
 //     (窗口宽 − 88) × 3 ÷ 5 − 42;900 以下上下排。所以 1440 宽栏宽 769(宽表行),
 //     1120 宽 577(卡片行、月节头带小计),1000 宽 505(卡片行、月节头不带小计),
@@ -16,10 +18,12 @@
 // 日期降序——午饭 12-21、地铁 12-19、工资 12-15、聚餐 11-28。
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
+import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:dartz/dartz.dart' as dartz;
@@ -35,6 +39,7 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/account/presentation/bloc/account_bloc.dart';
 import 'package:yucai_client/account/presentation/bloc/account_event.dart';
 import 'package:yucai_client/account/presentation/pages/account_detail_page.dart';
+import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/widgets/pager_bar.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
@@ -200,9 +205,15 @@ List<double> _ys(WidgetTester t, List<String> texts) => [
 /// 第 0 到 [total] - 1 笔:id 是 `t` 加三位序号,描述「交易 i」(不补零),
 /// 2026-06-30 起每天 4 笔往前排;借餐饮、贷演示储蓄卡。
 List<Transaction> _pagedRows(int total) => List.generate(
-    total,
-    (i) => _expense('t${i.toString().padLeft(3, '0')}', '交易 $i',
-        DateTime(2026, 6, 30 - i ~/ 4), _food, 1000));
+  total,
+  (i) => _expense(
+    't${i.toString().padLeft(3, '0')}',
+    '交易 $i',
+    DateTime(2026, 6, 30 - i ~/ 4),
+    _food,
+    1000,
+  ),
+);
 
 /// 按页交货的回答函数:偏移 = pageToken,按 pageSize 切,token 是下一批的偏移。
 ListTransactionsResult Function(ListTransactionsParams) _paged(int total) =>
@@ -210,12 +221,15 @@ ListTransactionsResult Function(ListTransactionsParams) _paged(int total) =>
       final offset = int.tryParse(p.pageToken ?? '') ?? 0;
       final last = offset + p.pageSize;
       final end = last < total ? last : total;
-      return _result(_pagedRows(total).sublist(offset, end),
-          token: end < total ? '$end' : '',
-          totalCount: total,
-          totals: TxnTotals(
-              byMonth: {'2026-06': TxnMonthTotals(count: total)},
-              countByDay: const {'2026-06-30': 4}));
+      return _result(
+        _pagedRows(total).sublist(offset, end),
+        token: end < total ? '$end' : '',
+        totalCount: total,
+        totals: TxnTotals(
+          byMonth: {'2026-06': TxnMonthTotals(count: total)},
+          countByDay: const {'2026-06-30': 4},
+        ),
+      );
     };
 
 /// 装着近期交易的整页滚动区。
@@ -237,10 +251,37 @@ Future<void> parkListEnd(WidgetTester t, double gap) async {
   await t.pumpAndSettle();
 }
 
+/// 在 [at] 快速右键(按下就抬起)。
+Future<void> _rightClick(WidgetTester t, Offset at) async {
+  final gesture = await t.startGesture(
+    at,
+    kind: PointerDeviceKind.mouse,
+    buttons: kSecondaryButton,
+  );
+  await gesture.up();
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 300));
+}
+
+/// 在 [at] 鼠标左键单击(按下就抬起,不拖动)。
+Future<void> _click(WidgetTester t, Offset at) async {
+  final gesture = await t.startGesture(
+    at,
+    kind: PointerDeviceKind.mouse,
+    buttons: kPrimaryButton,
+  );
+  await gesture.up();
+  await t.pumpAndSettle();
+}
+
 void main() {
   late _MockAccountRepo accountRepo;
   late _MockTxnRepo txnRepo;
   late List<ListTransactionsParams> listParams;
+  // 账户、收支统计各被取了几次(桩里记;同一个用例里第二次 verify 会找不到
+  // 已经核过的调用)。
+  late int accountGets;
+  late int summaryGets;
 
   setUpAll(() {
     registerFallbackValue(const ListTransactionsParams());
@@ -249,6 +290,8 @@ void main() {
 
   setUp(() {
     listParams = [];
+    accountGets = 0;
+    summaryGets = 0;
     accountRepo = _MockAccountRepo();
     txnRepo = _MockTxnRepo();
     // 详情页 initState 的 _loadAccounts 经 getIt 解析 AccountRepository;
@@ -267,6 +310,8 @@ void main() {
 
   /// 泵页:与路由层 `/accounts/:id` 同款 bloc 初始化(账户详情页自身不发
   /// 初始 list —— 由 provide 方发,页面只读状态 + 驱动筛选事件)。
+  /// [routed] 用 MaterialApp.router 代替 MaterialApp(home:),行上的操作
+  /// 才有路由可走;细节见 [pumpSuiteRouter]。
   Future<void> pumpSuite(
     WidgetTester t, {
     ListTransactionsResult Function(ListTransactionsParams p)? onList,
@@ -274,6 +319,8 @@ void main() {
     Account Function()? account,
     MonthlySummary Function()? summary,
     Future<void> Function(ListTransactionsParams p, int call)? hold,
+    bool routed = false,
+    void Function(Object? extra)? onNew,
   }) async {
     t.view.physicalSize = window;
     t.view.devicePixelRatio = 1.0;
@@ -294,11 +341,12 @@ void main() {
         scope: any(named: 'scope'),
         day: any(named: 'day'),
       ),
-    ).thenAnswer(
-      (_) async => dartz.Right(
+    ).thenAnswer((_) async {
+      summaryGets++;
+      return dartz.Right(
         summary?.call() ?? const MonthlySummary(year: 2026, month: 12),
-      ),
-    );
+      );
+    });
     final respond = onList ?? _sampleAnswer;
     when(() => txnRepo.list(any())).thenAnswer((inv) async {
       final p = inv.positionalArguments.first as ListTransactionsParams;
@@ -313,54 +361,108 @@ void main() {
     final deleteUc = _MockDelete();
     final getUc = _MockGet();
     final updateUc = _MockUpdate();
-    when(
-      () => getUc.call(any()),
-    ).thenAnswer((_) async => dartz.Right(account?.call() ?? _cash));
+    when(() => getUc.call(any())).thenAnswer((_) async {
+      accountGets++;
+      return dartz.Right(account?.call() ?? _cash);
+    });
     when(() => listUc.call()).thenAnswer((_) async => dartz.Right(_accounts));
 
-    await t.pumpWidget(
-      MaterialApp(
-        home: MultiBlocProvider(
-          providers: [
-            BlocProvider<AccountBloc>(
-              create: (_) {
-                final b = AccountBloc(
-                  listUc,
-                  createUc,
-                  deleteUc,
-                  getUc,
-                  updateUc,
-                );
-                b.add(const GetAccountRequested('a1'));
-                return b;
-              },
-            ),
-            BlocProvider<TransactionBloc>(
-              create: (_) {
-                final b = TransactionBloc(txnRepo);
-                b.add(
-                  const LoadTransactionsRequested(
-                    filter: TxnFilterState(accountId: 'a1'),
-                    pageSize: txnListPageSize,
-                  ),
-                );
-                b.add(
-                  LoadSummaryRequested(
-                    year: DateTime.now().year,
-                    month: DateTime.now().month,
-                    accountId: 'a1',
-                  ),
-                );
-                return b;
-              },
-            ),
-          ],
-          child: const AccountDetailPage(id: 'a1'),
+    final providers = MultiBlocProvider(
+      providers: [
+        BlocProvider<AccountBloc>(
+          create: (_) {
+            final b = AccountBloc(listUc, createUc, deleteUc, getUc, updateUc);
+            b.add(const GetAccountRequested('a1'));
+            return b;
+          },
         ),
-      ),
+        BlocProvider<TransactionBloc>(
+          create: (_) {
+            final b = TransactionBloc(txnRepo);
+            b.add(
+              const LoadTransactionsRequested(
+                filter: TxnFilterState(accountId: 'a1'),
+                pageSize: txnListPageSize,
+              ),
+            );
+            b.add(
+              LoadSummaryRequested(
+                year: DateTime.now().year,
+                month: DateTime.now().month,
+                accountId: 'a1',
+              ),
+            );
+            return b;
+          },
+        ),
+      ],
+      child: const AccountDetailPage(id: 'a1'),
+    );
+    await t.pumpWidget(
+      routed
+          ? MaterialApp.router(
+              routerConfig: GoRouter(
+                initialLocation: '/accounts/a1',
+                // 与真应用一样挂着账户分支的路由观察者:确认框关掉时
+                // 本页会重取一次账户(didPopNext)。
+                observers: [accountsRouteObserver],
+                routes: [
+                  GoRoute(path: '/accounts/:id', builder: (_, __) => providers),
+                  GoRoute(
+                    path: '/transactions',
+                    builder: (_, __) =>
+                        const Scaffold(body: Center(child: Text('交易记录页占位'))),
+                    routes: [
+                      GoRoute(
+                        path: 'new',
+                        builder: (_, state) {
+                          onNew?.call(state.extra);
+                          return const Scaffold(
+                            body: Center(child: Text('新建表单占位')),
+                          );
+                        },
+                      ),
+                      GoRoute(
+                        path: ':id',
+                        builder: (_, __) =>
+                            const Scaffold(body: Center(child: Text('详情占位'))),
+                        routes: [
+                          GoRoute(
+                            path: 'edit',
+                            builder: (_, __) => const Scaffold(
+                              body: Center(child: Text('编辑表单占位')),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          : MaterialApp(home: providers),
     );
     await t.pumpAndSettle();
   }
+
+  /// 行上的操作要走路由(详情、编辑、新建表单在别的分支上):窗口缺省
+  /// 1440 × 1100,这一栏 769 宽,是宽表行。
+  Future<void> pumpSuiteRouter(
+    WidgetTester t, {
+    ListTransactionsResult Function(ListTransactionsParams p)? onList,
+    Size window = const Size(1440, 1100),
+    Account Function()? account,
+    MonthlySummary Function()? summary,
+    void Function(Object? extra)? onNew,
+  }) => pumpSuite(
+    t,
+    onList: onList,
+    window: window,
+    account: account,
+    summary: summary,
+    onNew: onNew,
+    routed: true,
+  );
 
   List<ListTransactionsParams> listCalls() => List.of(listParams);
 
@@ -591,8 +693,9 @@ void main() {
     expect(find.text('金额升序'), findsOneWidget);
   });
 
-  testWidgets('往下滚自动加载:50 → 100 → 120,页脚跟着变;每批 50 笔,带着上一批的 token(FR-4)',
-      (t) async {
+  testWidgets('往下滚自动加载:50 → 100 → 120,页脚跟着变;每批 50 笔,带着上一批的 token(FR-4)', (
+    t,
+  ) async {
     await pumpSuite(t, onList: _paged(120));
     expect(find.byType(TxnCardRow), findsNWidgets(50));
     expect(find.text('已显示 50 笔 · 共 120 笔'), findsOneWidget);
@@ -613,8 +716,7 @@ void main() {
     expect(listCalls(), hasLength(3), reason: '没有了就不再取');
   });
 
-  testWidgets('跳过列表尾、停在账户信息那一屏不取数;往回滚近列表尾才接着取(FR-4)',
-      (t) async {
+  testWidgets('跳过列表尾、停在账户信息那一屏不取数;往回滚近列表尾才接着取(FR-4)', (t) async {
     await pumpSuite(t, onList: _paged(120));
     await parkListEnd(t, -600);
     expect(find.text('账户信息'), findsOneWidget);
@@ -623,8 +725,7 @@ void main() {
     expect(listCalls(), hasLength(2), reason: '刚滚过列表尾不到 400,接着取');
   });
 
-  testWidgets('拖着页面往下滚:列表尾到了视口下沿 400 像素以内就接着加载,不用拖到页脚(FR-4)',
-      (t) async {
+  testWidgets('拖着页面往下滚:列表尾到了视口下沿 400 像素以内就接着加载,不用拖到页脚(FR-4)', (t) async {
     await pumpSuite(t, window: const Size(1120, 1100), onList: _paged(60));
     var drags = 0;
     while (listCalls().length == 1 && drags < 40) {
@@ -648,9 +749,13 @@ void main() {
       await t.pump();
     }
 
-    await pumpSuite(t, onList: _paged(120), hold: (p, call) async {
-      if (call >= 2) await gate.future;
-    });
+    await pumpSuite(
+      t,
+      onList: _paged(120),
+      hold: (p, call) async {
+        if (call >= 2) await gate.future;
+      },
+    );
     await park(300);
     expect(listCalls(), hasLength(2));
     await park(250);
@@ -672,14 +777,17 @@ void main() {
   });
 
   testWidgets('加载了两批之后改搜索、列表变短:只多取一次,页脚写搜索后的数', (t) async {
-    await pumpSuite(t,
-        onList: (p) => p.searchText == '交易 11'
-            ? _result(
-                _pagedRows(120)
-                    .where((x) => x.description.startsWith('交易 11'))
-                    .toList(),
-                totalCount: 11)
-            : _paged(120)(p));
+    await pumpSuite(
+      t,
+      onList: (p) => p.searchText == '交易 11'
+          ? _result(
+              _pagedRows(
+                120,
+              ).where((x) => x.description.startsWith('交易 11')).toList(),
+              totalCount: 11,
+            )
+          : _paged(120)(p),
+    );
     await parkListEnd(t, 300);
     expect(find.byType(TxnCardRow), findsNWidgets(100));
     final before = listCalls().length;
@@ -689,8 +797,7 @@ void main() {
     expect(listCalls().length, before + 1);
   });
 
-  testWidgets('搜索、排序、数据刷新都按每批 50 笔要,刷新回到第一批(FR-4、FR-7)',
-      (t) async {
+  testWidgets('搜索、排序、数据刷新都按每批 50 笔要,刷新回到第一批(FR-4、FR-7)', (t) async {
     await pumpSuite(t, onList: _paged(120));
     await search(t, '交易');
     expect(listCalls().last.pageSize, txnListPageSize);
@@ -702,5 +809,148 @@ void main() {
     expect(listCalls().last.pageSize, txnListPageSize);
     expect(listCalls().last.pageToken, isNull);
     expect(find.byType(TxnCardRow), findsNWidgets(50));
+  });
+
+  testWidgets('宽表行右键:四项,自上而下是编辑、复制交易、复制备注、删除(FR-6)', (t) async {
+    await pumpSuiteRouter(t);
+    await _rightClick(t, t.getRect(find.text('午饭')).center);
+    for (final label in ['编辑', '复制交易', '复制备注', '删除']) {
+      expect(find.text(label), findsOneWidget, reason: '行菜单里有「$label」');
+    }
+    final ys = [
+      for (final l in ['编辑', '复制交易', '复制备注', '删除'])
+        t.getTopLeft(find.text(l)).dy,
+    ];
+    expect(ys, orderedEquals([...ys]..sort()));
+  });
+
+  testWidgets('「复制交易」:带着这一笔打开新建表单(FR-6)', (t) async {
+    Object? openedWith;
+    await pumpSuiteRouter(t, onNew: (extra) => openedWith = extra);
+    await _rightClick(t, t.getRect(find.text('午饭')).center);
+    await t.tap(find.text('复制交易'));
+    await t.pumpAndSettle();
+    expect(find.text('新建表单占位'), findsOneWidget);
+    expect(openedWith, same(_lunch));
+  });
+
+  testWidgets('宽表行单击打开这一笔的详情(FR-6)', (t) async {
+    await pumpSuiteRouter(t);
+    await _click(t, t.getRect(find.text('午饭')).center);
+    expect(find.text('详情占位'), findsOneWidget);
+  });
+
+  testWidgets('从菜单删除:这一行消失、页脚更新;列表、收支统计、账户重取,余额和本月支出跟着变(FR-6、FR-7)', (t) async {
+    var deleted = false;
+    // 页头的余额不带千分位(_fmt):「¥ 1000.00」;删掉午饭后多出 35.00。
+    var balance = 100000;
+    when(
+      () => txnRepo.delete(any()),
+    ).thenAnswer((_) async => const dartz.Right(null));
+    await pumpSuiteRouter(
+      t,
+      account: () => _cash.copyWith(currentBalanceCents: balance),
+      summary: () => MonthlySummary(
+        year: 2026,
+        month: 12,
+        incomeCents: 0,
+        expenseCents: deleted ? 6500 : 10000,
+        netCents: deleted ? -6500 : -10000,
+      ),
+      onList: (_) => deleted
+          ? _result(
+              [_subway, _salary, _dinner],
+              totalCount: 3,
+              totals: const TxnTotals(
+                byMonth: {
+                  '2026-12': TxnMonthTotals(
+                    count: 2,
+                    incomeCents: 1200000,
+                    expenseCents: 600,
+                  ),
+                  '2026-11': TxnMonthTotals(
+                    count: 1,
+                    incomeCents: 0,
+                    expenseCents: 4200,
+                  ),
+                },
+              ),
+            )
+          : _result(_sample, totalCount: 4, totals: _totals),
+    );
+    expect(
+      find.text('¥ 1000.00'),
+      findsOneWidget,
+      reason: '夹具前提:页头余额 1,000.00',
+    );
+    expect(find.text('¥100.00'), findsOneWidget, reason: '夹具前提:本月支出 100.00');
+    final lists = listCalls().length;
+    final getIds = accountGets;
+    final summaries = summaryGets;
+
+    await t.ensureVisible(find.text('午饭'));
+    await t.pumpAndSettle();
+    await _rightClick(t, t.getRect(find.text('午饭')).center);
+    await t.tap(find.text('删除'));
+    await t.pumpAndSettle();
+    expect(find.text('删除交易'), findsOneWidget, reason: '同一个确认框');
+    deleted = true;
+    balance = 103500;
+    await t.tap(find.widgetWithText(TextButton, '删除'));
+    await t.pumpAndSettle();
+
+    verify(() => txnRepo.delete('t-lunch')).called(1);
+    expect(find.text('午饭'), findsNothing);
+    expect(find.text('已全部加载 · 共 3 笔'), findsOneWidget);
+    // 页头在页面最上面(前面为了让那一行进视口滚过页面):滚回去看。
+    t.state<ScrollableState>(_bodyScrollable()).position.jumpTo(0);
+    await t.pumpAndSettle();
+    expect(find.text('¥ 1035.00'), findsOneWidget, reason: '页头余额跟着变');
+    expect(find.text('¥65.00'), findsOneWidget, reason: '本月支出 65.00');
+    expect(listCalls().length, lists + 1, reason: '列表重取一次');
+    expect(summaryGets, summaries + 1, reason: '收支统计重取');
+    // 确认框关掉时本页本来就会重取一次账户(路由观察者的 didPopNext),
+    // 所以这里只断言「重取过」,次数不小于一次。
+    expect(accountGets, greaterThan(getIds), reason: '账户重取');
+    // 删除成功的提示条自己有计时器:等它走完,用例结束时不留下计时中的东西。
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('删到一笔不剩:「近期交易」写「暂无交易」,没有表头带、节头和页脚(FR-8)', (t) async {
+    var deleted = false;
+    when(
+      () => txnRepo.delete(any()),
+    ).thenAnswer((_) async => const dartz.Right(null));
+    await pumpSuiteRouter(
+      t,
+      onList: (_) => deleted
+          ? _result(const [], totalCount: 0)
+          : _result([_lunch], totalCount: 1),
+    );
+    await _rightClick(t, t.getRect(find.text('午饭')).center);
+    await t.tap(find.text('删除'));
+    await t.pumpAndSettle();
+    deleted = true;
+    await t.tap(find.widgetWithText(TextButton, '删除'));
+    await t.pumpAndSettle();
+    expect(find.text('暂无交易'), findsOneWidget);
+    expect(find.byType(TxnTableHeaderBand), findsNothing);
+    expect(find.byType(TxnMonthBand), findsNothing);
+    expect(find.byType(TxnListFooter), findsNothing);
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('卡片行:右键不出菜单;鼠标单击打开这一笔的详情(FR-6)', (t) async {
+    // 这一栏 577 宽,是卡片行。
+    await pumpSuiteRouter(t, window: const Size(1120, 2400));
+    expect(find.byType(TxnCardRow), findsNWidgets(4), reason: '夹具前提:这一栏是卡片行');
+    await _rightClick(t, t.getRect(find.text('午饭')).center);
+    expect(find.text('删除'), findsNothing);
+    expect(find.text('编辑'), findsNothing);
+    expect(find.text('复制'), findsNothing, reason: '也没有选区菜单');
+    await _click(t, t.getRect(find.text('午饭')).center);
+    expect(find.text('详情占位'), findsOneWidget);
   });
 }

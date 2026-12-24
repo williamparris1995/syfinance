@@ -1940,6 +1940,10 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
                 accountNameOf: (id) =>
                     _accountsMap[id]?.name ?? txnFallbackAccountName(id),
                 onOpenDetail: (id) => context.go('/transactions/$id'),
+                // F84:行上删除成功之后发本页的数据刷新通知——列表(带着当前的
+                // 搜索与排序、回到第一批)、收支统计、账户和挂接持仓一并重拉,
+                // 与本页自己的写操作之后是同一条路(FR-7)。
+                onDeleted: _dataRefresh.bump,
               ),
             ),
         ],
