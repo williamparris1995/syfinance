@@ -4,6 +4,8 @@
 //   - 默认首屏:日期降序、按月按日分段,月节头写着整月的笔数与收支小计;取数是
 //     列表一次、收支统计一次(NFR-2);
 //   - 搜索、排序走 Load 事件(重置第 1 页);按金额排序平铺;
+//   - 往下滚接着取(FR-4):列表底沿离视口下沿 400 像素以内取下一批,每批
+//     50 笔;搜索、排序、数据刷新回到第一批;
 //   - 行按栏宽选形态。测试夹具里没有侧栏:窗口宽 900 以上左右排,栏宽 =
 //     (窗口宽 − 88) × 3 ÷ 5 − 42;900 以下上下排。所以 1440 宽栏宽 769(宽表行),
 //     1120 宽 577(卡片行、月节头带小计),1000 宽 505(卡片行、月节头不带小计),
@@ -12,6 +14,8 @@
 // harness 照 account_detail_page_test.dart(与路由层 `/accounts/:id` 的
 // MultiBlocProvider 同款初始化)。示例数据同 spec:演示储蓄卡(a1)上的四笔,
 // 日期降序——午饭 12-21、地铁 12-19、工资 12-15、聚餐 11-28。
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -193,6 +197,46 @@ List<double> _ys(WidgetTester t, List<String> texts) => [
   for (final s in texts) _y(t, s),
 ];
 
+/// 第 0 到 [total] - 1 笔:id 是 `t` 加三位序号,描述「交易 i」(不补零),
+/// 2026-06-30 起每天 4 笔往前排;借餐饮、贷演示储蓄卡。
+List<Transaction> _pagedRows(int total) => List.generate(
+    total,
+    (i) => _expense('t${i.toString().padLeft(3, '0')}', '交易 $i',
+        DateTime(2026, 6, 30 - i ~/ 4), _food, 1000));
+
+/// 按页交货的回答函数:偏移 = pageToken,按 pageSize 切,token 是下一批的偏移。
+ListTransactionsResult Function(ListTransactionsParams) _paged(int total) =>
+    (p) {
+      final offset = int.tryParse(p.pageToken ?? '') ?? 0;
+      final last = offset + p.pageSize;
+      final end = last < total ? last : total;
+      return _result(_pagedRows(total).sublist(offset, end),
+          token: end < total ? '$end' : '',
+          totalCount: total,
+          totals: TxnTotals(
+              byMonth: {'2026-06': TxnMonthTotals(count: total)},
+              countByDay: const {'2026-06-30': 4}));
+    };
+
+/// 装着近期交易的整页滚动区。
+Finder _bodyScrollable() => find
+    .ancestor(of: find.byType(TxnList), matching: find.byType(Scrollable))
+    .first;
+
+/// 列表底沿到视口下沿的距离(逻辑像素):正数 = 列表尾还在视口下面。按全局
+/// 坐标量,与页面里 `_gapToListEnd` 同一个口径(列表底沿 − 视口下沿)。
+double _gapNow(WidgetTester t) =>
+    t.getBottomLeft(find.byType(TxnList)).dy -
+    t.getBottomLeft(_bodyScrollable()).dy;
+
+/// 把页面滚到「列表底沿离视口下沿 [gap] 像素」的位置。一次跳到位:滚动途中
+/// 量到的是跳之前的位置,只靠停下后的那一次补量触发。
+Future<void> parkListEnd(WidgetTester t, double gap) async {
+  final pos = t.state<ScrollableState>(_bodyScrollable()).position;
+  pos.jumpTo(pos.pixels + (_gapNow(t) - gap));
+  await t.pumpAndSettle();
+}
+
 void main() {
   late _MockAccountRepo accountRepo;
   late _MockTxnRepo txnRepo;
@@ -229,6 +273,7 @@ void main() {
     Size window = const Size(1120, 2400),
     Account Function()? account,
     MonthlySummary Function()? summary,
+    Future<void> Function(ListTransactionsParams p, int call)? hold,
   }) async {
     t.view.physicalSize = window;
     t.view.devicePixelRatio = 1.0;
@@ -258,6 +303,8 @@ void main() {
     when(() => txnRepo.list(any())).thenAnswer((inv) async {
       final p = inv.positionalArguments.first as ListTransactionsParams;
       listParams.add(p);
+      // [hold]:第 [call] 次调用(1 起)先等它——把某一次查询挂在闸上。
+      if (hold != null) await hold(p, listParams.length);
       return dartz.Right(respond(p));
     });
 
@@ -294,6 +341,7 @@ void main() {
                 b.add(
                   const LoadTransactionsRequested(
                     filter: TxnFilterState(accountId: 'a1'),
+                    pageSize: txnListPageSize,
                   ),
                 );
                 b.add(
@@ -541,5 +589,118 @@ void main() {
     expect(listCalls().last.sortDir, TxnSortDir.asc);
     expect(listCalls().last.pageToken, isNull, reason: '排序变化重置第 1 页');
     expect(find.text('金额升序'), findsOneWidget);
+  });
+
+  testWidgets('往下滚自动加载:50 → 100 → 120,页脚跟着变;每批 50 笔,带着上一批的 token(FR-4)',
+      (t) async {
+    await pumpSuite(t, onList: _paged(120));
+    expect(find.byType(TxnCardRow), findsNWidgets(50));
+    expect(find.text('已显示 50 笔 · 共 120 笔'), findsOneWidget);
+    expect(find.text('6 月 30 日 · 4 笔'), findsOneWidget, reason: '日表头写着整月的数');
+    await parkListEnd(t, 450);
+    expect(listCalls(), hasLength(1), reason: '列表尾还在 400 以外,不取数');
+    await parkListEnd(t, 300);
+    expect(listCalls(), hasLength(2));
+    expect(listCalls().last.pageToken, '50');
+    expect(listCalls().last.pageSize, txnListPageSize);
+    expect(find.text('已显示 100 笔 · 共 120 笔'), findsOneWidget);
+    await parkListEnd(t, 300);
+    expect(listCalls(), hasLength(3));
+    expect(listCalls().last.pageToken, '100');
+    expect(find.text('已全部加载 · 共 120 笔'), findsOneWidget);
+    expect(find.byType(TxnCardRow), findsNWidgets(120));
+    await parkListEnd(t, 300);
+    expect(listCalls(), hasLength(3), reason: '没有了就不再取');
+  });
+
+  testWidgets('跳过列表尾、停在账户信息那一屏不取数;往回滚近列表尾才接着取(FR-4)',
+      (t) async {
+    await pumpSuite(t, onList: _paged(120));
+    await parkListEnd(t, -600);
+    expect(find.text('账户信息'), findsOneWidget);
+    expect(listCalls(), hasLength(1), reason: '一步跳过去、列表底沿已经在视口下沿 400 以上');
+    await parkListEnd(t, -300);
+    expect(listCalls(), hasLength(2), reason: '刚滚过列表尾不到 400,接着取');
+  });
+
+  testWidgets('拖着页面往下滚:列表尾到了视口下沿 400 像素以内就接着加载,不用拖到页脚(FR-4)',
+      (t) async {
+    await pumpSuite(t, window: const Size(1120, 1100), onList: _paged(60));
+    var drags = 0;
+    while (listCalls().length == 1 && drags < 40) {
+      await t.drag(find.byType(Scrollable).first, const Offset(0, -300));
+      await t.pumpAndSettle();
+      drags++;
+    }
+    expect(listCalls(), hasLength(2), reason: '滚了 $drags 次接上了下一批(真指针事件走一遍监听)');
+    expect(listCalls().last.pageToken, '50');
+    expect(find.text('已全部加载 · 共 60 笔'), findsOneWidget);
+  });
+
+  testWidgets('加载中不重复发', (t) async {
+    final gate = Completer<void>();
+    // 第二次起的 list 调用挂在闸上:加载途中怎么滚,页面都还在「加载中」
+    // (页脚的转圈一直动着,闸关着的时候不能 pumpAndSettle)。
+    Future<void> park(double gap) async {
+      final pos = t.state<ScrollableState>(_bodyScrollable()).position;
+      pos.jumpTo(pos.pixels + (_gapNow(t) - gap));
+      await t.pump();
+      await t.pump();
+    }
+
+    await pumpSuite(t, onList: _paged(120), hold: (p, call) async {
+      if (call >= 2) await gate.future;
+    });
+    await park(300);
+    expect(listCalls(), hasLength(2));
+    await park(250);
+    expect(listCalls(), hasLength(2), reason: '加载途中再滚,不重复取数');
+    gate.complete();
+    await t.pumpAndSettle();
+    expect(find.text('已显示 100 笔 · 共 120 笔'), findsOneWidget);
+  });
+
+  testWidgets('改排序回到第一批(FR-4)', (t) async {
+    await pumpSuite(t, onList: _paged(120));
+    await parkListEnd(t, 300);
+    expect(find.text('已显示 100 笔 · 共 120 笔'), findsOneWidget);
+    await pickSort(t, '金额降序');
+    expect(listCalls().last.pageToken, isNull);
+    expect(listCalls().last.pageSize, txnListPageSize);
+    expect(find.byType(TxnCardRow), findsNWidgets(50));
+    expect(find.text('已显示 50 笔 · 共 120 笔'), findsOneWidget);
+  });
+
+  testWidgets('加载了两批之后改搜索、列表变短:只多取一次,页脚写搜索后的数', (t) async {
+    await pumpSuite(t,
+        onList: (p) => p.searchText == '交易 11'
+            ? _result(
+                _pagedRows(120)
+                    .where((x) => x.description.startsWith('交易 11'))
+                    .toList(),
+                totalCount: 11)
+            : _paged(120)(p));
+    await parkListEnd(t, 300);
+    expect(find.byType(TxnCardRow), findsNWidgets(100));
+    final before = listCalls().length;
+    await search(t, '交易 11');
+    expect(find.text('已全部加载 · 共 11 笔'), findsOneWidget);
+    expect(find.byType(TxnCardRow), findsNWidgets(11));
+    expect(listCalls().length, before + 1);
+  });
+
+  testWidgets('搜索、排序、数据刷新都按每批 50 笔要,刷新回到第一批(FR-4、FR-7)',
+      (t) async {
+    await pumpSuite(t, onList: _paged(120));
+    await search(t, '交易');
+    expect(listCalls().last.pageSize, txnListPageSize);
+    await pickSort(t, '金额降序');
+    expect(listCalls().last.pageSize, txnListPageSize);
+    await parkListEnd(t, 300);
+    GetIt.instance<DataRefreshNotifier>().bump();
+    await t.pumpAndSettle();
+    expect(listCalls().last.pageSize, txnListPageSize);
+    expect(listCalls().last.pageToken, isNull);
+    expect(find.byType(TxnCardRow), findsNWidgets(50));
   });
 }

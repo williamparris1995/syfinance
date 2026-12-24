@@ -63,8 +63,7 @@ class TransactionsPage extends StatelessWidget {
   });
 
   /// 无限滚动首页/追加页大小（反馈#2-B 拍板 50）。路由层首查与本页内的
-  /// 筛选/回拉/滚动追加共用同一常量;account_detail 近期交易不经过本页,
-  /// 仍走事件默认 pageSize 100(F9 口径,见 TransactionBloc)。
+  /// 筛选/回拉/滚动追加共用同一常量;账户详情页的近期交易也用它(F84)。
   static const int listPageSize = txnListPageSize;
 
   /// 测试可注入预构造 bloc；生产路径留空，bloc 由路由层 BlocProvider 提供。

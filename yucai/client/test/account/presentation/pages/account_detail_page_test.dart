@@ -56,6 +56,7 @@ import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_list_rows.dart';
 import '../../../core/selection/selection_test_support.dart';
 
@@ -301,7 +302,8 @@ void main() {
               // account-scoped list + summary (Task 6.1 wiring the page does
               // on initState — emitted here so the harness mirrors it).
               b.add(const LoadTransactionsRequested(
-                  filter: TxnFilterState(accountId: 'a1')));
+                  filter: TxnFilterState(accountId: 'a1'),
+                  pageSize: txnListPageSize));
               b.add(LoadSummaryRequested(
                   year: DateTime.now().year,
                   month: DateTime.now().month,
@@ -650,7 +652,8 @@ void main() {
             create: (_) {
               final b = TransactionBloc(txnRepo);
               b.add(const LoadTransactionsRequested(
-                  filter: TxnFilterState(accountId: 'a1')));
+                  filter: TxnFilterState(accountId: 'a1'),
+                  pageSize: txnListPageSize));
               b.add(LoadSummaryRequested(
                   year: DateTime.now().year,
                   month: DateTime.now().month,
@@ -741,7 +744,8 @@ void main() {
                   create: (_) {
                     final b = TransactionBloc(txnRepo);
                     b.add(const LoadTransactionsRequested(
-                        filter: TxnFilterState(accountId: 'a1')));
+                        filter: TxnFilterState(accountId: 'a1'),
+                        pageSize: txnListPageSize));
                     b.add(LoadSummaryRequested(
                         year: DateTime.now().year,
                         month: DateTime.now().month,
@@ -2652,7 +2656,8 @@ void main() {
             create: (_) {
               final b = TransactionBloc(txnRepo);
               b.add(const LoadTransactionsRequested(
-                  filter: TxnFilterState(accountId: 'a1')));
+                  filter: TxnFilterState(accountId: 'a1'),
+                  pageSize: txnListPageSize));
               b.add(LoadSummaryRequested(
                   year: DateTime.now().year,
                   month: DateTime.now().month,
@@ -2775,7 +2780,8 @@ void main() {
                   create: (_) {
                     final b = TransactionBloc(txnRepo);
                     b.add(const LoadTransactionsRequested(
-                        filter: TxnFilterState(accountId: 'a1')));
+                        filter: TxnFilterState(accountId: 'a1'),
+                        pageSize: txnListPageSize));
                     b.add(LoadSummaryRequested(
                         year: DateTime.now().year,
                         month: DateTime.now().month,
