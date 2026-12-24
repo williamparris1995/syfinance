@@ -19,9 +19,10 @@ const int txnListPageSize = 50;
 const double txnLoadMoreEdge = 400;
 
 /// 栏宽(列表所在那一栏的宽度,逻辑像素)到这个数用宽表行,不到用卡片行
-/// (F84,design ADR-3)。宽表行固定的几列占 462;720 时「交易详情」那一列
-/// 约 190 个逻辑像素。交易记录页不走这条界线,照旧按窗口断点。
-const double txnWideRowMinWidth = 720;
+/// (F84,design ADR-3)。宽表行固定的几列占 462;760 时「交易详情」那一列
+/// 约 196 个逻辑像素——线原来在 720,那时只有约 156,长描述只显示七八个字,
+/// 2026-12-24 收尾裁定②提到 760。交易记录页不走这条界线,照旧按窗口断点。
+const double txnWideRowMinWidth = 760;
 
 /// 栏宽到这个数月节头才写笔数与收支小计,不到只写月份和笔数(F84)。
 const double txnMonthTotalsMinWidth = 560;

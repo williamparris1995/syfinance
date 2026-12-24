@@ -248,9 +248,11 @@ void main() {
   });
 
   group('TxnListShape.forWidth', () {
-    test('栏宽到 720 用宽表行,不到用卡片行', () {
-      expect(TxnListShape.forWidth(720).rowForm, TxnRowForm.wide);
-      expect(TxnListShape.forWidth(719.9).rowForm, TxnRowForm.card);
+    test('栏宽到 760 用宽表行,不到用卡片行;720 到 760 之间也是卡片行', () {
+      expect(TxnListShape.forWidth(760).rowForm, TxnRowForm.wide);
+      expect(TxnListShape.forWidth(759.9).rowForm, TxnRowForm.card);
+      // 收尾裁定②:线从 720 提到 760——720 宽时描述格只放得下约八个字。
+      expect(TxnListShape.forWidth(720).rowForm, TxnRowForm.card);
     });
 
     test('栏宽不到 560 月节头只写月份和笔数', () {
@@ -260,23 +262,32 @@ void main() {
   });
 
   group('TxnList(整块)', () {
-    testWidgets('栏宽 720:表头带、带星期的日表头、宽表行', (t) async {
-      await t.pumpWidget(_app(_list(width: 720), width: 720));
+    testWidgets('栏宽 760:表头带、带星期的日表头、宽表行', (t) async {
+      await t.pumpWidget(_app(_list(width: 760), width: 760));
       expect(find.byType(TxnTableHeaderBand), findsOneWidget);
       expect(find.byType(TxnWideRow), findsNWidgets(4));
       expect(find.byType(TxnCardRow), findsNothing);
       expect(find.text('12 月 21 日 · 周一 · 1 笔'), findsOneWidget);
       expect(find.text('已全部加载 · 共 4 笔'), findsOneWidget);
-      expect(t.takeException(), isNull, reason: '宽表行在 720 不溢出');
+      expect(t.takeException(), isNull, reason: '宽表行在 760 不溢出');
     });
 
-    testWidgets('栏宽 719:没有表头带;卡片行和不带星期的日表头', (t) async {
-      await t.pumpWidget(_app(_list(width: 719), width: 719));
+    testWidgets('栏宽 759:没有表头带;卡片行和不带星期的日表头', (t) async {
+      await t.pumpWidget(_app(_list(width: 759), width: 759));
       expect(find.byType(TxnTableHeaderBand), findsNothing);
       expect(find.byType(TxnCardRow), findsNWidgets(4));
       expect(find.byType(TxnDayBand), findsNothing);
       expect(find.text('12 月 21 日 · 1 笔'), findsOneWidget);
-      expect(t.takeException(), isNull, reason: '卡片行在 719 不溢出');
+      expect(t.takeException(), isNull, reason: '卡片行在 759 不溢出');
+    });
+
+    testWidgets('栏宽 740(线从 720 提到 760 之后的一段):卡片行,月节头带小计', (t) async {
+      await t.pumpWidget(_app(_list(width: 740), width: 740));
+      expect(find.byType(TxnTableHeaderBand), findsNothing);
+      expect(find.byType(TxnWideRow), findsNothing);
+      expect(find.byType(TxnCardRow), findsNWidgets(4));
+      expect(find.text('收入 12,000.00'), findsOneWidget);
+      expect(t.takeException(), isNull, reason: '卡片行在 740 不溢出');
     });
 
     testWidgets('月节头:栏宽到 560 写笔数和收支小计,不到只写月份和笔数', (t) async {
@@ -302,7 +313,7 @@ void main() {
 
     testWidgets('点一张卡片、点一行宽表,都回调这一笔的 id', (t) async {
       final opened = <String>[];
-      for (final width in [719.0, 720.0]) {
+      for (final width in [759.0, 760.0]) {
         await t.pumpWidget(
           _app(
             TxnList(

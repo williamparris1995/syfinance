@@ -727,7 +727,7 @@ void main() {
     }
   });
 
-  testWidgets('栏宽按卡片的外宽量:1080 宽月节头带小计,1320 宽是宽表行(FR-5)', (t) async {
+  testWidgets('栏宽按卡片的外宽量:1080 宽月节头带小计,1320 宽是卡片行,1400 宽是宽表行(FR-5)', (t) async {
     // 卡片 595 宽:到 560,月节头带小计。卡片里面只有 553——按里面的宽度量会
     // 算成紧凑的(设计实测的 1280 窗口就是这样:卡片 562、里面 520)。
     await pumpSuite(t, window: const Size(1080, 2400));
@@ -736,12 +736,20 @@ void main() {
     expect(find.text('2026 年 12 月 · 3 笔'), findsNothing);
     expect(t.takeException(), isNull, reason: '完整的月节头在 595 宽不溢出');
 
-    // 卡片 739 宽:到 720,宽表行(里面只有 697)。
+    // 卡片 739 宽:不到 760(收尾裁定②把线从 720 提上来),卡片行、月节头带小计。
     t.view.physicalSize = const Size(1320, 1100);
+    await t.pumpAndSettle();
+    expect(find.byType(TxnTableHeaderBand), findsNothing);
+    expect(find.byType(TxnCardRow), findsNWidgets(4));
+    expect(find.text('收入 12,000.00'), findsOneWidget);
+    expect(t.takeException(), isNull, reason: '卡片行在 739 宽不溢出');
+
+    // 卡片 787 宽:到 760,宽表行(里面只有 745)。
+    t.view.physicalSize = const Size(1400, 1100);
     await t.pumpAndSettle();
     expect(find.byType(TxnTableHeaderBand), findsOneWidget);
     expect(find.byType(TxnWideRow), findsNWidgets(4));
-    expect(t.takeException(), isNull, reason: '宽表行在 739 宽不溢出');
+    expect(t.takeException(), isNull, reason: '宽表行在 787 宽不溢出');
   });
 
   testWidgets('没有交易:只有搜索框、排序控件和「暂无交易」(FR-8)', (t) async {
