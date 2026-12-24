@@ -44,3 +44,9 @@
 
 - client i18n seam:当前不预留(YAGNI),阶段二全量改造([ADR-006](../../portfolio/adr/006-ui-chinese-direct.md))。
 - ~~离线能力缺失~~ 已消除:R6/R9/R10 落地本地优先([ADR-005](../../portfolio/adr/005-client-local-db-not-implemented.md) 转历史记录)。
+
+## Services
+
+| Service | Lives in | Provides | Consumes |
+|---|---|---|---|
+| yucai-client | yucai/client | — | `AccountService`、`AuthService`、`BackupService`、`BudgetService`、`CurrencyService`、`DebtService`、`FeedbackService`、`GoalService`、`HoldingService`、`NetWorthService`、`SyncService`、`TagService`、`TransactionTemplateService`、`TransactionService` |

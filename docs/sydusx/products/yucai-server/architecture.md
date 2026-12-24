@@ -63,3 +63,9 @@ Driven Adapter(ent repo)implements Domain port interfaces
 - 事务抽象后续(audit 03 follow-up:tx-port 跨 repo 绿地重构、多账户 SyncNow + harness struct)。
 - DDD/port A4 intra-module app→infra defer(audit 09)— ROI 低,软层违。
 - wire 手维护是债(audit 10 wire/schema 技债)— 工具链 tree-wide 坏。
+
+## Services
+
+| Service | Lives in | Provides | Consumes |
+|---|---|---|---|
+| yucai-server | yucai/server | [AccountService](/yucai/proto/account/v1/account.proto)、[AuthService](/yucai/proto/auth/v1/auth.proto)、[BackupService](/yucai/proto/backup/v1/backup.proto)、[BudgetService](/yucai/proto/budget/v1/budget.proto)、[CurrencyService](/yucai/proto/currency/v1/currency.proto)、[DebtService](/yucai/proto/debt/v1/debt.proto)、[FeedbackService](/yucai/proto/feedback/v1/feedback.proto)、[GoalService](/yucai/proto/goal/v1/goal.proto)、[HoldingService](/yucai/proto/holding/v1/holding.proto)、[NetWorthService](/yucai/proto/networth/v1/service.proto)、[SyncService](/yucai/proto/sync/v1/sync.proto)、[TagService](/yucai/proto/tag/v1/tag.proto)、[TransactionTemplateService](/yucai/proto/template/v1/template.proto)、[TransactionService](/yucai/proto/transaction/v1/transaction.proto) | — |
