@@ -9,10 +9,10 @@
 //   - 行上的操作(FR-6):宽表行右键四项,单击与「复制交易」走路由;删除之后
 //     本页重取列表、收支统计和账户(FR-7);卡片行只有单击。
 //   - 行按栏宽选形态。栏宽是「近期交易」卡片的外宽——与设计实测的 946 / 658 /
-//     562 同一把尺。测试夹具里没有侧栏:窗口宽 900 以上左右排,栏宽 =
-//     (窗口宽 − 88) × 3 ÷ 5;900 以下上下排。所以 1440 宽栏宽 811(宽表行),
+//     562 同一把尺。测试夹具里没有侧栏:窗口宽 900 以上(不含 900)左右排,栏宽 =
+//     (窗口宽 − 88) × 3 ÷ 5;900 及以下上下排。所以 1440 宽栏宽 811(宽表行),
 //     1120 宽 619(卡片行、月节头带小计),1000 宽 547(卡片行、月节头不带小计),
-//     390 宽 316。
+//     390 宽 358。
 //
 // harness 照 account_detail_page_test.dart(与路由层 `/accounts/:id` 的
 // MultiBlocProvider 同款初始化)。示例数据同 spec:演示储蓄卡(a1)上的四笔,
@@ -42,6 +42,7 @@ import 'package:yucai_client/account/presentation/bloc/account_event.dart';
 import 'package:yucai_client/account/presentation/pages/account_detail_page.dart';
 import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/core/data_refresh.dart';
+import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/core/widgets/pager_bar.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
@@ -174,7 +175,7 @@ const _totals = TxnTotals(
   },
 );
 
-/// 12 月 8 日到 28 日、每天 4 笔的 80 笔(日期降序)。
+/// 12 月 9 日到 28 日、每天 4 笔的 80 笔(日期降序;第 0 笔在最晚的 28 日)。
 final _eighty = List.generate(
   80,
   (i) => _expense('m$i', '交易 $i', DateTime(2026, 12, 28 - i ~/ 4), _food, 1000),
@@ -322,6 +323,10 @@ void main() {
     Future<void> Function(ListTransactionsParams p, int call)? hold,
     bool routed = false,
     void Function(Object? extra)? onNew,
+    dartz.Either<Failure, ListTransactionsResult> Function(
+      ListTransactionsParams p,
+    )?
+    onListEither,
   }) async {
     t.view.physicalSize = window;
     t.view.devicePixelRatio = 1.0;
@@ -354,7 +359,8 @@ void main() {
       listParams.add(p);
       // [hold]:第 [call] 次调用(1 起)先等它——把某一次查询挂在闸上。
       if (hold != null) await hold(p, listParams.length);
-      return dartz.Right(respond(p));
+      // [onListEither]:整份回答自己给(可以让某一次查询失败)。
+      return onListEither != null ? onListEither(p) : dartz.Right(respond(p));
     });
 
     final listUc = _MockList();
@@ -447,7 +453,7 @@ void main() {
   }
 
   /// 行上的操作要走路由(详情、编辑、新建表单在别的分支上):窗口缺省
-  /// 1440 × 1100,这一栏 769 宽,是宽表行。
+  /// 1440 × 1100,这一栏 811 宽,是宽表行。
   Future<void> pumpSuiteRouter(
     WidgetTester t, {
     ListTransactionsResult Function(ListTransactionsParams p)? onList,
@@ -573,6 +579,12 @@ void main() {
     expect(find.text('80 笔'), findsOneWidget);
     expect(find.text('支出 800.00'), findsOneWidget);
     expect(find.text('12 月 28 日 · 4 笔'), findsOneWidget);
+    // 16 日只加载到两笔(第 49、50 笔):日表头照样写整月的 4 笔。
+    expect(
+      find.text('12 月 16 日 · 4 笔'),
+      findsOneWidget,
+      reason: '笔数取合计,不从已加载的行里数',
+    );
     expect(find.byType(TxnCardRow), findsNWidgets(50));
     expect(find.text('已显示 50 笔 · 共 80 笔'), findsOneWidget);
   });
@@ -623,6 +635,59 @@ void main() {
     expect(ys, orderedEquals([...ys]..sort()));
   });
 
+  testWidgets('按金额排序(平铺、没有日表头):卡片行上写日期(整功能评审 B-Sp-2)', (t) async {
+    final lunchAt = _lunch.copyWith(
+      transactionTime: DateTime(2026, 12, 21, 12, 30),
+    );
+    List<Transaction> bySort(ListTransactionsParams p) =>
+        p.sortKey == TxnSortKey.amount
+        ? [_salary, _dinner, lunchAt, _subway]
+        : [lunchAt, _subway, _salary, _dinner];
+    await pumpSuite(
+      t,
+      onList: (p) => _result(bySort(p), totalCount: 4, totals: _totals),
+    );
+    // 按日期排序:日期在日表头里,行上只有时间。
+    expect(find.text('· 12:30'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TxnCardRow),
+        matching: find.textContaining('12-21'),
+      ),
+      findsNothing,
+    );
+    await pickSort(t, '金额降序');
+    expect(find.byType(TxnDayHeader), findsNothing);
+    expect(find.text('· 12-21 · 12:30'), findsOneWidget, reason: '有时间:日期和时间都写');
+    expect(find.text('· 12-15'), findsOneWidget, reason: '没有时间:只写日期');
+    expect(find.text('· 12-19'), findsOneWidget);
+    expect(find.text('· 11-28'), findsOneWidget);
+  });
+
+  testWidgets('外币账户:近期交易的金额跟着账户的币种,列表里没有写死的 ¥(整功能评审 A-Sp-1、B-Sp-1)', (t) async {
+    await pumpSuite(t, account: () => _cash.copyWith(currencyCode: 'USD'));
+    expect(find.text(r'$35.00'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TxnList),
+        matching: find.textContaining('¥'),
+      ),
+      findsNothing,
+    );
+    // 宽表行同样。
+    t.view.physicalSize = const Size(1440, 1100);
+    await t.pumpAndSettle();
+    expect(find.byType(TxnWideRow), findsNWidgets(4));
+    expect(find.text(r'$35.00'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TxnList),
+        matching: find.textContaining('¥'),
+      ),
+      findsNothing,
+    );
+  });
+
   testWidgets('行按栏宽走(FR-5):1440 宽是宽表行带表头带;1120 宽是卡片行;1000 宽月节头只写月份和笔数', (
     t,
   ) async {
@@ -644,7 +709,7 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('2026 年 12 月 · 3 笔'), findsOneWidget);
     expect(find.text('收入 12,000.00'), findsNothing);
-    expect(t.takeException(), isNull, reason: '卡片行与紧凑月节头在 505 宽不溢出');
+    expect(t.takeException(), isNull, reason: '卡片行与紧凑月节头在 547 宽不溢出');
   });
 
   testWidgets('手机宽度 390:卡片行占满一行、在收支统计上方,月节头只写月份和笔数(FR-5、FR-8)', (t) async {
@@ -686,6 +751,7 @@ void main() {
     expect(find.byType(TxnTableHeaderBand), findsNothing);
     expect(find.byType(TxnMonthBand), findsNothing);
     expect(find.byType(TxnSearchField), findsOneWidget);
+    expect(find.byType(TxnSortControl), findsOneWidget, reason: '排序控件照旧');
   });
 
   testWidgets('搜索:提交搜索词 → searchText 透传,列表跟着变,重置第 1 页', (t) async {
@@ -756,6 +822,26 @@ void main() {
     expect(find.text('已全部加载 · 共 60 笔'), findsOneWidget);
   });
 
+  testWidgets('拖着页面还没松手,滚近列表尾就接着取(滚动途中的那一次量)', (t) async {
+    await pumpSuite(t, window: const Size(1120, 1100), onList: _paged(60));
+    await parkListEnd(t, 450);
+    expect(listCalls(), hasLength(1), reason: '列表尾还在 400 以外');
+    final finger = await t.startGesture(
+      t.getCenter(find.byType(Scrollable).first),
+    );
+    try {
+      for (var i = 0; i < 20 && listCalls().length == 1; i++) {
+        await finger.moveBy(const Offset(0, -30));
+        await t.pump();
+      }
+      expect(listCalls(), hasLength(2), reason: '没松手就取了:靠的是滚动途中量的那一次');
+    } finally {
+      await finger.up();
+    }
+    await t.pumpAndSettle();
+    expect(find.text('已全部加载 · 共 60 笔'), findsOneWidget);
+  });
+
   testWidgets('加载中不重复发', (t) async {
     final gate = Completer<void>();
     // 第二次起的 list 调用挂在闸上:加载途中怎么滚,页面都还在「加载中」
@@ -781,6 +867,31 @@ void main() {
     gate.complete();
     await t.pumpAndSettle();
     expect(find.text('已显示 100 笔 · 共 120 笔'), findsOneWidget);
+  });
+
+  testWidgets('接着取失败:写「加载失败」和「重试」,不写「暂无交易」;重试回到第一批(整功能评审 B-St-3)', (t) async {
+    final good = _paged(120);
+    await pumpSuite(
+      t,
+      onListEither: (p) => (p.pageToken ?? '').isEmpty
+          ? dartz.Right(good(p))
+          : const dartz.Left(ServerFailure('数据库不可用')),
+    );
+    await parkListEnd(t, 300);
+    expect(listCalls(), hasLength(2), reason: '接着取的那一批失败');
+    expect(find.text('加载失败'), findsOneWidget);
+    expect(find.text('数据库不可用'), findsOneWidget);
+    expect(find.text('暂无交易'), findsNothing, reason: '取数失败不是没有交易');
+    expect(find.byType(TxnCardRow), findsNothing, reason: '状态层追加失败不保留已加载的行');
+    await t.ensureVisible(find.text('重试'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('重试'));
+    await t.pumpAndSettle();
+    expect(find.byType(TxnCardRow), findsNWidgets(50));
+    expect(find.text('已显示 50 笔 · 共 120 笔'), findsOneWidget);
+    expect(listCalls().last.pageToken, isNull, reason: '回到第一批');
+    expect(listCalls().last.pageSize, txnListPageSize);
+    expect(find.text('加载失败'), findsNothing);
   });
 
   testWidgets('改排序回到第一批(FR-4)', (t) async {
@@ -961,7 +1072,7 @@ void main() {
   });
 
   testWidgets('卡片行:右键不出菜单;鼠标单击打开这一笔的详情(FR-6)', (t) async {
-    // 这一栏 577 宽,是卡片行。
+    // 这一栏 619 宽,是卡片行。
     await pumpSuiteRouter(t, window: const Size(1120, 2400));
     expect(find.byType(TxnCardRow), findsNWidgets(4), reason: '夹具前提:这一栏是卡片行');
     await _rightClick(t, t.getRect(find.text('午饭')).center);

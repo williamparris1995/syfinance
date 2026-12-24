@@ -28,12 +28,18 @@ class TxnWideRow extends StatelessWidget {
     required this.accountOf,
     required this.onOpenDetail,
     this.onDeleted,
+    this.currencySymbol = '¥',
   });
 
   final Transaction txn;
   final String Function(String id) accountNameOf;
   final Account? Function(String id) accountOf;
   final ValueChanged<String> onOpenDetail;
+
+  /// 行里金额的货币符号(F84 整功能评审 A-Sp-1、B-Sp-1):缺省是交易记录页
+  /// 一直以来的写法(¥);账户详情页按账户的币种传进来——换成本部件之前,
+  /// 那一页的行就是照账户币种写的。
+  final String currencySymbol;
 
   /// 反馈1b:右键删除成功后的列表回拉(页面注入 _reloadAfterMutation,
   /// 保留当前筛选 —— 与 didPopNext 回拉同语义)。
@@ -161,6 +167,7 @@ class TxnWideRow extends StatelessWidget {
                       _secondaryLine(cell),
                       txn,
                       accountOf,
+                      currencySymbol,
                     ),
                     category: cell.categoryAccount,
                   ),
@@ -189,7 +196,11 @@ class TxnWideRow extends StatelessWidget {
                   child: Align(
                     alignment: Alignment.centerRight,
                     child: Text(
-                      _formatCents(amount, signed: true),
+                      _formatCents(
+                        amount,
+                        signed: true,
+                        symbol: currencySymbol,
+                      ),
                       style: TextStyle(
                         color: _amountColor(context, flavour),
                         fontSize: 14,
@@ -530,15 +541,17 @@ class _RowOpMenu extends StatelessWidget {
 }
 
 /// 分腿摘要(2026-10-26):还贷类交易副行尾拼「本金 x · 利息 y(· 贴息 z)」。
-/// 无分腿(普通交易)原样返回,零扰动。
+/// 无分腿(普通交易)原样返回,零扰动。金额的符号跟着行走([currencySymbol],
+/// F84 整功能评审 A-Sp-1、B-Sp-1)。
 String _withSplitLine(
   String secondary,
   Transaction txn,
   Account? Function(String) accountOf,
+  String currencySymbol,
 ) {
   final split = txnSplitOf(txn, accountOf);
   if (split == null) return secondary;
-  final label = txnSplitLabel(split, '¥');
+  final label = txnSplitLabel(split, currencySymbol);
   return secondary.isEmpty ? label : '$secondary · $label';
 }
 
@@ -549,6 +562,8 @@ class TxnCardRow extends StatelessWidget {
     required this.accountNameOf,
     required this.accountOf,
     required this.onTap,
+    this.currencySymbol = '¥',
+    this.byDate = true,
   });
 
   final Transaction txn;
@@ -556,11 +571,27 @@ class TxnCardRow extends StatelessWidget {
   final Account? Function(String id) accountOf;
   final VoidCallback onTap;
 
+  /// 行里金额的货币符号,同 [TxnWideRow.currencySymbol]。
+  final String currencySymbol;
+
+  /// 列表是不是按日期排序(F84 整功能评审 B-Sp-2):是的话日期在日表头里,
+  /// 行上只写时间;不是的话列表平铺、没有日表头,日期写在行上。
+  final bool byDate;
+
   /// HH:MM:优先 transactionTime,回退 transactionDate。
   String get _hhmm {
     final dt = txn.transactionTime ?? txn.transactionDate;
     return '${dt.hour.toString().padLeft(2, '0')}:'
         '${dt.minute.toString().padLeft(2, '0')}';
+  }
+
+  /// 行上「· …」那一段小字:按日期排序是时间(没有时间就不写);不按日期
+  /// 排序是「MM-dd」,有时间再接「· HH:mm」。
+  String? get _whenLabel {
+    final time = txn.transactionTime;
+    if (byDate) return time == null ? null : '· $_hhmm';
+    final date = _formatDate(txn.transactionDate);
+    return time == null ? '· $date' : '· $date · $_hhmm';
   }
 
   @override
@@ -579,162 +610,172 @@ class TxnCardRow extends StatelessWidget {
     // F82:整张卡打「一行」的标记,复制出来占一行;头像字在 _AccountTag 里排除,
     // 图标盒是 Icon 部件,不进选区。
     return CopyRow(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          margin: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.xs,
-          ),
-          padding: const EdgeInsets.all(AppSpacing.sm),
-          decoration: BoxDecoration(
-            color: context.yucai.surface,
-            borderRadius: AppRadius.smBorder,
-            border: Border.all(color: context.yucai.border),
-          ),
-          child: Row(
-            children: [
-              _TxIconBox(
-                flavour: flavour,
-                category: cell.categoryAccount,
-                description: txn.description,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              // F82:描述与它下面的账户、时间、分腿小字是叠在一个格里的几行字,
-              // 打格标记(与桌面行的描述格一致,FR-6):复制出来
-              // 「午餐 招行卡 · 12:30」是一格。
-              Expanded(
-                child: CopyCell(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        txn.description.isEmpty ? '(无描述)' : txn.description,
-                        style: TextStyle(
-                          color: context.yucai.fg,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
+      child: MouseRegion(
+        // F84 整功能评审 A-Sp-2:卡片行原是手机上的,现在也在桌面上用
+        // (1440 / 1280 宽的缺省形态)——鼠标放上去是手形,看得出能点;触摸屏
+        // 没有光标,样子不变。
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            margin: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            decoration: BoxDecoration(
+              color: context.yucai.surface,
+              borderRadius: AppRadius.smBorder,
+              border: Border.all(color: context.yucai.border),
+            ),
+            child: Row(
+              children: [
+                _TxIconBox(
+                  flavour: flavour,
+                  category: cell.categoryAccount,
+                  description: txn.description,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                // F82:描述与它下面的账户、时间、分腿小字是叠在一个格里的几行字,
+                // 打格标记(与桌面行的描述格一致,FR-6):复制出来
+                // 「午餐 招行卡 · 12:30」是一格。
+                Expanded(
+                  child: CopyCell(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          txn.description.isEmpty ? '(无描述)' : txn.description,
+                          style: TextStyle(
+                            color: context.yucai.fg,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      if (isTransfer)
-                        Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 4,
-                          runSpacing: 2,
-                          children: [
-                            _AccountTag(
-                              label: fromLabel,
-                              account: accountOf(
-                                txn.entries
-                                    .firstWhere(
-                                      (e) => e.creditCents > 0,
-                                      orElse: () => txn.entries.first,
-                                    )
-                                    .accountId,
-                              ),
-                            ),
-                            Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 2),
-                              child: Icon(
-                                LucideIcons.arrowRight,
-                                size: 14,
-                                color: context.yucai.muted,
-                              ),
-                            ),
-                            _AccountTag(
-                              label: toLabel,
-                              account: accountOf(
-                                txn.entries
-                                    .firstWhere(
-                                      (e) => e.debitCents > 0,
-                                      orElse: () => txn.entries.last,
-                                    )
-                                    .accountId,
-                              ),
-                            ),
-                            if (txn.transactionTime != null)
-                              Text(
-                                '· $_hhmm',
-                                style: TextStyle(
-                                  color: context.yucai.muted,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            if (split != null)
-                              Text(
-                                '· ${txnSplitLabel(split, '¥')}',
-                                style: TextStyle(
-                                  color: context.yucai.muted,
-                                  fontSize: 11,
-                                  fontFeatures: AppTypography.tabularFigures,
-                                ),
-                              ),
-                          ],
-                        )
-                      else
-                        Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 6,
-                          runSpacing: 2,
-                          children: [
-                            if (singleLabel.isNotEmpty)
+                        const SizedBox(height: 4),
+                        if (isTransfer)
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 4,
+                            runSpacing: 2,
+                            children: [
                               _AccountTag(
-                                label: singleLabel,
+                                label: fromLabel,
                                 account: accountOf(
                                   txn.entries
                                       .firstWhere(
-                                        (e) =>
-                                            accountOf(
-                                              e.accountId,
-                                            )?.accountType ==
-                                            AccountType.asset,
+                                        (e) => e.creditCents > 0,
                                         orElse: () => txn.entries.first,
                                       )
                                       .accountId,
                                 ),
                               ),
-                            if (txn.transactionTime != null)
-                              Text(
-                                '· $_hhmm',
-                                style: TextStyle(
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 2),
+                                child: Icon(
+                                  LucideIcons.arrowRight,
+                                  size: 14,
                                   color: context.yucai.muted,
-                                  fontSize: 12,
                                 ),
                               ),
-                            if (split != null)
-                              Text(
-                                '· ${txnSplitLabel(split, '¥')}',
-                                style: TextStyle(
-                                  color: context.yucai.muted,
-                                  fontSize: 11,
-                                  fontFeatures: AppTypography.tabularFigures,
+                              _AccountTag(
+                                label: toLabel,
+                                account: accountOf(
+                                  txn.entries
+                                      .firstWhere(
+                                        (e) => e.debitCents > 0,
+                                        orElse: () => txn.entries.last,
+                                      )
+                                      .accountId,
                                 ),
                               ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              // 右侧:分类 chip + 金额
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  _CategoryChip(account: cell.categoryAccount),
-                  const SizedBox(height: 4),
-                  Text(
-                    _formatCents(amount, signed: true),
-                    style: TextStyle(
-                      color: _amountColor(context, flavour),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: AppTypography.tabularFigures,
+                              if (_whenLabel != null)
+                                Text(
+                                  _whenLabel!,
+                                  style: TextStyle(
+                                    color: context.yucai.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              if (split != null)
+                                Text(
+                                  '· ${txnSplitLabel(split, currencySymbol)}',
+                                  style: TextStyle(
+                                    color: context.yucai.muted,
+                                    fontSize: 11,
+                                    fontFeatures: AppTypography.tabularFigures,
+                                  ),
+                                ),
+                            ],
+                          )
+                        else
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 6,
+                            runSpacing: 2,
+                            children: [
+                              if (singleLabel.isNotEmpty)
+                                _AccountTag(
+                                  label: singleLabel,
+                                  account: accountOf(
+                                    txn.entries
+                                        .firstWhere(
+                                          (e) =>
+                                              accountOf(
+                                                e.accountId,
+                                              )?.accountType ==
+                                              AccountType.asset,
+                                          orElse: () => txn.entries.first,
+                                        )
+                                        .accountId,
+                                  ),
+                                ),
+                              if (_whenLabel != null)
+                                Text(
+                                  _whenLabel!,
+                                  style: TextStyle(
+                                    color: context.yucai.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              if (split != null)
+                                Text(
+                                  '· ${txnSplitLabel(split, currencySymbol)}',
+                                  style: TextStyle(
+                                    color: context.yucai.muted,
+                                    fontSize: 11,
+                                    fontFeatures: AppTypography.tabularFigures,
+                                  ),
+                                ),
+                            ],
+                          ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ],
+                ),
+                // 右侧:分类 chip + 金额
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    _CategoryChip(account: cell.categoryAccount),
+                    const SizedBox(height: 4),
+                    Text(
+                      _formatCents(
+                        amount,
+                        signed: true,
+                        symbol: currencySymbol,
+                      ),
+                      style: TextStyle(
+                        color: _amountColor(context, flavour),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: AppTypography.tabularFigures,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -745,12 +786,12 @@ class TxnCardRow extends StatelessWidget {
 String _formatDate(DateTime d) =>
     '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-String _formatCents(int cents, {bool signed = false}) {
+String _formatCents(int cents, {bool signed = false, String symbol = '¥'}) {
   final abs = cents.abs();
   final yuan = abs ~/ 100;
   final frac = (abs % 100).toString().padLeft(2, '0');
   final sign = signed && cents < 0 ? '-' : '';
-  return '$sign¥$yuan.$frac';
+  return '$sign$symbol$yuan.$frac';
 }
 
 /// F4-P2:顶层函数无 context → 补形参穿线;语义色走 context.yucai。

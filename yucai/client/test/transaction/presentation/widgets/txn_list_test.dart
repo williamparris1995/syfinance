@@ -2,6 +2,7 @@
 // 栏宽),任务 2 的部件(整块的 TxnList、页脚)。
 // 示例数据同 spec:演示储蓄卡上的四笔,日期降序——午饭 12-21、地铁 12-19、
 // 工资 12-15、聚餐 11-28。
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -136,7 +137,11 @@ Widget _app(Widget child, {double? width}) => MaterialApp(
   ),
 );
 
-TxnList _list({bool byDate = true, double? width}) => TxnList(
+TxnList _list({
+  bool byDate = true,
+  double? width,
+  String currencySymbol = '¥',
+}) => TxnList(
   transactions: _sample,
   byDate: byDate,
   shape: width == null ? TxnListShape.mobile : TxnListShape.forWidth(width),
@@ -144,6 +149,7 @@ TxnList _list({bool byDate = true, double? width}) => TxnList(
   totalCount: 4,
   accountOf: (id) => txnAccountOf(_accounts, id),
   accountNameOf: (id) => txnAccountNameOf(_accounts, id),
+  currencySymbol: currencySymbol,
 );
 
 void main() {
@@ -358,6 +364,62 @@ void main() {
         ),
       );
       expect(find.text('已全部加载 · 共 120 笔'), findsOneWidget);
+    });
+
+    testWidgets('卡片行上鼠标是手形(整功能评审 A-Sp-2)', (t) async {
+      await t.pumpWidget(_app(_list(width: 619)));
+      final mouse = TestPointer(1, PointerDeviceKind.mouse);
+      await t.sendEventToBinding(mouse.hover(const Offset(1, 1)));
+      addTearDown(() => t.sendEventToBinding(mouse.removePointer()));
+      await t.pump();
+      await t.sendEventToBinding(mouse.hover(t.getCenter(find.text('午饭'))));
+      await t.pump();
+      expect(
+        t.binding.mouseTracker.debugDeviceActiveCursor(mouse.device),
+        SystemMouseCursors.click,
+        reason: '卡片能点,鼠标放上去要看得出来',
+      );
+    });
+
+    testWidgets(r'金额的货币符号跟着调用方传的走:传 $ 就没有 ¥(整功能评审 A-Sp-1、B-Sp-1)', (t) async {
+      await t.pumpWidget(_app(_list(width: 619, currencySymbol: r'$')));
+      expect(find.text(r'$35.00'), findsOneWidget);
+      expect(find.text(r'$42.00'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(TxnList),
+          matching: find.textContaining('¥'),
+        ),
+        findsNothing,
+      );
+      // 缺省还是交易记录页一直以来的写法。
+      await t.pumpWidget(_app(_list(width: 619)));
+      expect(find.text('¥35.00'), findsOneWidget);
+    });
+
+    testWidgets('不按日期排序:卡片行上写日期;按日期排序只写时间(整功能评审 B-Sp-2)', (t) async {
+      final lunchAt = _lunch.copyWith(
+        transactionTime: DateTime(2026, 12, 21, 12, 30),
+      );
+      TxnList list(bool byDate) => TxnList(
+        transactions: [lunchAt, _subway],
+        byDate: byDate,
+        shape: TxnListShape.forWidth(619),
+        accountOf: (id) => txnAccountOf(_accounts, id),
+        accountNameOf: (id) => txnAccountNameOf(_accounts, id),
+      );
+      await t.pumpWidget(_app(list(false)));
+      expect(find.byType(TxnDayHeader), findsNothing);
+      expect(
+        find.text('· 12-21 · 12:30'),
+        findsOneWidget,
+        reason: '有时间的:日期和时间',
+      );
+      expect(find.text('· 12-19'), findsOneWidget, reason: '没有时间的:只写日期');
+
+      await t.pumpWidget(_app(list(true)));
+      expect(find.text('· 12:30'), findsOneWidget, reason: '日期在日表头里');
+      expect(find.textContaining('12-19'), findsNothing);
     });
   });
 }

@@ -820,6 +820,7 @@ sealed class _TxnListItem {
   /// 公共列表的一项:月份节头、日表头、行(F84,见 txn_list.dart)。
   const factory _TxnListItem.entry(TxnListEntry entry) = _TxnListEntryItem;
 
+  /// 列表页脚:加载中 spinner;还有更多「已显示 N 笔 · 共 M 笔」,没有更多
   /// 「已全部加载 · 共 M 笔」。
   factory _TxnListItem.listEnd({
     required bool loadingMore,
@@ -867,11 +868,12 @@ class _TxnListEnd extends _TxnListItem {
 // 旧「分页页脚」(_PagerFooter + F7 FR-4 页条装配)已随 #2-B 无限滚动改版
 // 退役:分页条语义由滚动加载(距底自动追加)与列表页脚(TxnListFooter:
 // spinner / 「已全部加载 · 共 N 笔」)接管。共享 PagerBar 组件保留在
-// core/widgets,其它列表页(账户详情近期交易/持仓)仍在用。
+// core/widgets,其它列表页(持仓)仍在用(F84 起账户详情页的近期交易不用它)。
 
 // ───────────────────────── 移动端：卡片堆叠 ─────────────────────────
 // (#2-B:旧 _MobileList Column 装配已并入分组展开模型的 itemBuilder ——
-// mobile 与 desktop 同一 ListView,行项分发到 _MobileTxnCard。)
+// mobile 与 desktop 同一 ListView,行项分发到公共的 TxnCardRow,
+// 见 txn_list_rows.dart(F84)。)
 
 /// 类型 segmented(全部/收入/支出/转账)——对齐 OD typeSeg,复用 TxnTypeFilter。
 /// mobile + tablet/desktop 共用(mobile 在 sum-card 后;tablet/desktop 在 SummaryCard 后)。

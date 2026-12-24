@@ -669,12 +669,12 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
           // 恒为 0,饼图只余「暂无收支」占位(dev 2026-10-08 反馈:疑似没
           // 接数据)——信息由账单面板 + 四卡承载,位置让给近期交易。
           if (a.category == AccountCategory.loan) ...[
-            _recentTxnPanel(txnState),
+            _recentTxnPanel(txnState, a.currencyCode),
           ] else if (isTablet)
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _recentTxnPanel(txnState),
+                _recentTxnPanel(txnState, a.currencyCode),
                 const SizedBox(height: 16),
                 _summaryPanel(summary, a.currencyCode),
               ],
@@ -685,7 +685,7 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                    flex: 3, child: _recentTxnPanel(txnState)),
+                    flex: 3, child: _recentTxnPanel(txnState, a.currencyCode)),
                 const SizedBox(width: 16),
                 Expanded(flex: 2, child: _summaryPanel(summary, a.currencyCode)),
               ],
@@ -1844,8 +1844,8 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
   /// core → 模块 domain 的反向依赖，故保持落点、跨模块 presentation import）。
   /// 列表是交易记录页那一套公共部件（F84）：按日期排序时按月、按日分段，
   /// 行按栏宽选宽表还是卡片，页脚写已显示与总笔数；页码条没有了。
-  /// 空列表显示占位文案。
-  Widget _recentTxnPanel(TransactionState txnState) {
+  /// 空列表显示占位文案;取数失败写「加载失败」和重试(F84 整功能评审 B-St-3)。
+  Widget _recentTxnPanel(TransactionState txnState, String currencyCode) {
     final txns = txnState is TransactionsLoaded
         ? txnState.transactions
         : (txnState is TransactionsLoadingMore
@@ -1915,7 +1915,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
               ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            if (txns.isEmpty)
+            if (txnState is TransactionsError)
+              _txnLoadFailed(txnState.message)
+            else if (txns.isEmpty)
               Padding(
                 padding: EdgeInsets.all(24),
                 child: Center(
@@ -1933,6 +1935,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
                   key: _recentTxnListKey,
                   transactions: txns,
                   byDate: filter.sortKey == TxnSortKey.date,
+                  // 金额的货币符号跟着账户的币种走(F84 整功能评审 A-Sp-1、
+                  // B-Sp-1):换成本列表之前,这一块的金额就是照账户币种写的。
+                  currencySymbol: currencySymbol(currencyCode),
                   shape: TxnListShape.forWidth(constraints.maxWidth),
                   totals: totals,
                   totalCount: totalCount,
@@ -1952,6 +1957,35 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
       ),
     );
   }
+
+  /// 近期交易取数失败时卡片里的一行(F84 整功能评审 B-St-3):取数失败不是
+  /// 「没有交易」——接着取的那一批失败时,已经加载的行也让了位(状态层追加
+  /// 失败不保留已加载的行,F81 起如此),所以这里写明是失败了,并给一个
+  /// 重试。重试走 [_refreshTxn]:带着当前的搜索与排序回到第一批。
+  Widget _txnLoadFailed(String message) => Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('加载失败',
+                style: TextStyle(color: context.yucai.negative, fontSize: 12)),
+            if (message.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                message,
+                style: TextStyle(color: context.yucai.muted, fontSize: 12),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              onPressed: _refreshTxn,
+              icon: const Icon(LucideIcons.refreshCw, size: 16),
+              label: const Text('重试'),
+            ),
+          ],
+        ),
+      );
 
   /// 从 TransactionBloc 状态读回当前交易筛选（F9 单源真值；与
   /// transactions_page._filter 同口径）。非 list-bearing 状态（Initial /

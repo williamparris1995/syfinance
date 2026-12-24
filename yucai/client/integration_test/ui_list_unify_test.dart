@@ -274,11 +274,10 @@ void main() {
     final pointer = TestPointer(1, PointerDeviceKind.mouse);
     await t.sendEventToBinding(pointer.hover(t.getCenter(page)));
     var sign = 1.0;
-    for (
-      var i = 0;
-      i < maxTicks && target.hitTestable().evaluate().isEmpty;
-      i++
-    ) {
+    var ticks = 0;
+    for (;
+        ticks < maxTicks && target.hitTestable().evaluate().isEmpty;
+        ticks++) {
       final before = t.state<ScrollableState>(body).position.pixels;
       await t.sendEventToBinding(pointer.scroll(Offset(0, sign * 120)));
       await t.pumpAndSettle();
@@ -287,6 +286,12 @@ void main() {
       if (after < before) sign = -sign;
     }
     await t.sendEventToBinding(pointer.removePointer());
+    // 「滚到了」本身也要成立:没滚到位不能算找到(整功能评审 C-St-5)。
+    expect(
+      target.hitTestable(),
+      findsOneWidget,
+      reason: '滚了 $ticks 格之后,目标没有进视口',
+    );
   }
 
   testWidgets('统UI①账户详情近期交易:第一批 50 行 + 搜索收窄 + 往下滚自动接上',
@@ -307,13 +312,17 @@ void main() {
     expect(find.byType(AccountDetailPage), findsOneWidget,
         reason: 'sanity:已进入详情页');
 
-    // 滚到近期交易区(详情 body 为懒构建 ListView,面板在首屏 hero/统计行之下;
-    // Scrollable.last = body 列表 —— 嵌套 GridView 均为 NeverScrollable,拖拽
-    // 手势落回外层,探针实测可达)。
+    // 滚到近期交易区(面板在首屏 hero/统计行之下;整页滚动区是页面里的第一个
+    // Scrollable,最后一个是谁见下面 wheelUntilVisible 的注释)。
     await t.scrollUntilVisible(
       find.text('近期交易'),
       400,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find
+          .descendant(
+            of: find.byType(AccountDetailPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await t.pumpAndSettle();
 

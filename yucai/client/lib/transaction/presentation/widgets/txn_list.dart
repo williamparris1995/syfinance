@@ -480,6 +480,8 @@ class TxnDayBand extends StatelessWidget {
 /// F82:打「一行」的标记,复制出来占一行。
 class TxnDayHeader extends StatelessWidget {
   const TxnDayHeader({super.key, required this.day, required this.count});
+
+  /// 这一天(只读年月日;星期由它算)。
   final DateTime day;
   final int count;
 
@@ -517,6 +519,8 @@ class TxnListEntryView extends StatelessWidget {
     this.totals,
     this.onOpenDetail,
     this.onDeleted,
+    this.currencySymbol = '¥',
+    this.byDate = true,
   });
 
   final TxnListEntry entry;
@@ -537,6 +541,14 @@ class TxnListEntryView extends StatelessWidget {
   /// 宽表行里右键删除成功之后;怎么刷新归页面。
   final VoidCallback? onDeleted;
 
+  /// 行里金额的货币符号(F84 整功能评审 A-Sp-1、B-Sp-1);缺省是交易记录页
+  /// 的写法(¥),账户详情页按账户的币种传。
+  final String currencySymbol;
+
+  /// 列表是不是按日期排序:不是的话卡片行把日期写在行上(F84 整功能评审
+  /// B-Sp-2)。缺省是,交易记录页的样子不变。
+  final bool byDate;
+
   @override
   Widget build(BuildContext context) {
     final card = shape.rowForm == TxnRowForm.card;
@@ -556,6 +568,8 @@ class TxnListEntryView extends StatelessWidget {
                 txn: txn,
                 accountNameOf: accountNameOf,
                 accountOf: accountOf,
+                currencySymbol: currencySymbol,
+                byDate: byDate,
                 onTap: () => onOpenDetail?.call(txn.id),
               )
             // 无整卡包裹后,行落在 surface 色带上(与 surfaceAlt 分隔条
@@ -566,6 +580,7 @@ class TxnListEntryView extends StatelessWidget {
                   txn: txn,
                   accountNameOf: accountNameOf,
                   accountOf: accountOf,
+                  currencySymbol: currencySymbol,
                   onOpenDetail: (id) => onOpenDetail?.call(id),
                   onDeleted: onDeleted,
                 ),
@@ -594,6 +609,7 @@ class TxnList extends StatelessWidget {
     this.loadingMore = false,
     this.onOpenDetail,
     this.onDeleted,
+    this.currencySymbol = '¥',
   });
 
   /// 已加载的交易。
@@ -619,6 +635,10 @@ class TxnList extends StatelessWidget {
   final ValueChanged<String>? onOpenDetail;
   final VoidCallback? onDeleted;
 
+  /// 行里金额的货币符号(F84 整功能评审 A-Sp-1、B-Sp-1):缺省是交易记录页
+  /// 的写法(¥);账户详情页按账户的币种传进来。
+  final String currencySymbol;
+
   @override
   Widget build(BuildContext context) {
     final wide = shape.rowForm == TxnRowForm.wide;
@@ -634,6 +654,8 @@ class TxnList extends StatelessWidget {
             accountOf: accountOf,
             accountNameOf: accountNameOf,
             totals: totals,
+            currencySymbol: currencySymbol,
+            byDate: byDate,
             onOpenDetail: onOpenDetail,
             onDeleted: onDeleted,
           ),

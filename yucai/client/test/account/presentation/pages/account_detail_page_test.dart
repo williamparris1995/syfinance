@@ -195,7 +195,7 @@ void main() {
         ListTransactionsResult(transactions: [
               _txn('t1', _recentTxnDate(19)),
               _txn('t2', _recentTxnDate(18)),
-            ], nextPageToken: '')));
+            ], nextPageToken: '', totalCount: 2)));
     // 反馈⑦:记一笔 push 出来的 TransactionFormPage 打开时拉描述建议;
     // 空表 stub(表单照常,无建议下拉)。
     when(() => txnRepo.recentDescriptions())
@@ -1606,7 +1606,7 @@ void main() {
   });
 
   testWidgets(
-      'recent txn row: income → 绿色金额；transactionTime null → MM-dd fallback',
+      'recent txn row (F84 shared card): income → 绿色金额；没有时间就不写日期时间',
       (tester) async {
     // 栏宽按卡片的外宽量(F84):缺省的 800 宽窗口里卡片 728 宽,按界线是宽表行;
     // 这一条钉的是卡片行的长相,放到 760 宽(卡片 688)上看。
@@ -2988,7 +2988,7 @@ void main() {
       '交易 t1 #a2 现金\t¥50.00',
       '${now.month} 月 18 日 · 0 笔',
       '交易 t2 #a2 现金\t¥50.00',
-      '已全部加载 · 共 0 笔',
+      '已全部加载 · 共 2 笔',
       '收支统计\t日\t月\t年',
       '收入类\t¥1,234.56 · 61%',
       '账户信息',
