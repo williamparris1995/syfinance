@@ -1,8 +1,9 @@
 /// F9 FR-6 UI 链 E2E:三模块列表能力页面级抽验(ui_list_unify)。
 ///
 /// 链路:DS 预置自包含夹具(统UI* 前缀,与演示数据零耦合)→ 页面交互点验:
-///   统UI① 账户详情:近期交易区(FR-2)—— 101 笔夹具真分页(第 1 页 100 行/
-///       末页 1 行/按钮禁用态)+ 搜索收窄(命中 2 笔 → 单页分页条隐藏)+ 清除恢复;
+///   统UI① 账户详情:近期交易区(FR-2)—— 101 笔夹具每批 50(第一批 50 行,
+///       往下滚自动接上到 101 行;F84 起没有分页条)+ 搜索收窄(命中 2 笔)+
+///       清除回到第一批;
 ///   统UI② 持仓页(FR-3)—— 搜索收窄(symbol 忽略大小写 / name)+ 单页分页条
 ///       隐藏(夹具+demo 共 4 只 < 20/页,取舍见用例注释);
 ///   统UI③ 债务页(FR-4)—— 默认序(到期升序)→ 切金额降序(顺序翻转)+ 搜索收窄;
@@ -22,7 +23,8 @@
 ///
 /// 两个 Windows 嵌入层实测坑(探针钉死,照实绕行):
 ///   1. 账户详情 body 是懒构建 ListView:近期交易面板在首屏之下,断言前需
-///      scrollUntilVisible 滚入视野(面板作为单一 child,一旦入视 100 行全量 build);
+///      scrollUntilVisible 滚入视野(面板作为单一 child,一旦入视已加载的行
+///      全量 build;F84 起行按栏宽选形态,真应用 1440 宽时是卡片行);
 ///   2. 提交制搜索框的「第二次」输入:点过清除钮/其他控件后焦点离开输入框,
 ///      直接 enterText 不重挂输入 client(文本丢失、onSubmitted 不触发)——
 ///      先 tap 搜索框再输入(真实用户点回输入框的路径)。
@@ -32,8 +34,9 @@
 /// (属 `make client-e2e-ui` 入口,F9-T4 尾追加进 E2E_UI_FILES。)
 library;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart'
-    show IconButton, RefreshIndicator, Scrollable, ScrollableState, Text,
+    show RefreshIndicator, Scrollable, ScrollableState, Text,
         TextField, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -52,6 +55,7 @@ import 'package:yucai_client/transaction/data/balance_updater.dart';
 import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list_rows.dart';
 
 import 'link_support.dart';
 
@@ -252,13 +256,46 @@ void main() {
     await t.pumpAndSettle(const Duration(seconds: 2));
   }
 
-  testWidgets('统UI①账户详情近期交易:默认可见 + 真翻页(100+1)+ 搜索收窄单页隐藏',
+  // 鼠标滚轮往下滚到 [target] 出现(每格 120 像素)。F84 的自动加载看列表底沿
+  // 离视口下沿上下 400 像素:一次拖动连着惯性会越过这 800 像素的窗口,
+  // scrollUntilVisible 收尾还把目标行顶到视口上沿——都停在「不取数」的位置。
+  // 用户平时是一格一格滚到列表尾的,这里也一格一格滚。面板是整页滚动区里
+  // 的一个列表项,已加载的行一进视口就全在组件树里——「找到」要按进了视口算。
+  Future<void> wheelUntilVisible(
+    WidgetTester t,
+    Finder target, {
+    int maxTicks = 400,
+  }) async {
+    // 整页滚动区是页面里的第一个 Scrollable(最后一个是搜索框内部的,没有
+    // 滚动范围,滚远之后还不在屏幕上);滚轮固定发在页面中心。
+    final page = find.byType(AccountDetailPage);
+    final body =
+        find.descendant(of: page, matching: find.byType(Scrollable)).first;
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    await t.sendEventToBinding(pointer.hover(t.getCenter(page)));
+    var sign = 1.0;
+    for (
+      var i = 0;
+      i < maxTicks && target.hitTestable().evaluate().isEmpty;
+      i++
+    ) {
+      final before = t.state<ScrollableState>(body).position.pixels;
+      await t.sendEventToBinding(pointer.scroll(Offset(0, sign * 120)));
+      await t.pumpAndSettle();
+      final after = t.state<ScrollableState>(body).position.pixels;
+      // 滚轮方向与本机约定相反时翻过来。
+      if (after < before) sign = -sign;
+    }
+    await t.sendEventToBinding(pointer.removePointer());
+  }
+
+  testWidgets('统UI①账户详情近期交易:第一批 50 行 + 搜索收窄 + 往下滚自动接上',
       (t) async {
     await pumpApp(t);
     await goPage(t, '账户管理');
 
     // 进统UI钱包详情(brief 口径「第一张卡详情」:取统UI夹具账户卡 —— 101 笔
-    // 夹具全落在本账户,页 1/页 2 行数 oracle 恰为 100/1,demo 零混入)。
+    // 夹具全落在本账户,行数 oracle 恰为 50/100/101,demo 零混入)。
     final card = find.text('统UI钱包');
     expect(card, findsWidgets, reason: 'sanity:统UI钱包卡在列');
     await t.ensureVisible(card.first);
@@ -280,31 +317,28 @@ void main() {
     );
     await t.pumpAndSettle();
 
-    // ---- 默认近期交易可见(FR-2/NFR-2 首屏语义):第 1 页 100 行 ----
+    // ---- 默认:第一批 50 行(F84:每批 50,往下滚接着取;真应用 1440 宽,
+    // 这一栏 658 宽,是卡片行) ----
     expect(find.text('近期交易'), findsOneWidget, reason: '近期交易区存在');
-    expect(find.text('本页 100 笔'), findsOneWidget,
-        reason: '默认:本页计数 100(pageSize 100)');
-    expect(detailRowsInOrder(t), hasLength(100), reason: '默认:第 1 页 100 行夹具');
+    expect(find.byType(TxnCardRow), findsNWidgets(50));
+    expect(detailRowsInOrder(t), hasLength(50), reason: '默认:第一批 50 行');
     expect(detailRowsInOrder(t).first, '统UI翻101',
         reason: '默认日期降序:最晚(2026-04-11)居首');
-    expect(find.text('第 1 页'), findsOneWidget, reason: '多页:页码指示出现');
-    expect(pagerBtnEnabled(t, '上一页'), isFalse, reason: '第 1 页:上一页禁用');
-    expect(pagerBtnEnabled(t, '下一页'), isTrue, reason: '第 1 页:下一页可用');
+    expect(find.text('已显示 50 笔 · 共 101 笔'), findsOneWidget);
+    expect(find.byTooltip('下一页'), findsNothing, reason: '没有上一页、下一页了');
+    expect(find.textContaining('本页'), findsNothing);
 
-    // ---- 搜索收窄:命中 统UI翻100/统UI翻101 两笔 → 单页分页条隐藏 ----
-    // (放翻页前做:搜索字段在面板顶部,此刻在视野内;翻页后会滚到面板底部。)
+    // ---- 搜索收窄:「统UI翻10」命中 统UI翻100/统UI翻101 两笔 ----
+    // (放自动接上前做:搜索字段在面板顶部,此刻在视野内。)
     final searchField = find.ancestor(
         of: find.text('搜索描述…'), matching: find.byType(TextField));
     expect(searchField, findsOneWidget, reason: 'sanity:近期交易搜索框唯一可寻');
     await commitSearch(t, searchField, '统UI翻10');
     expect(detailRowsInOrder(t), ['统UI翻101', '统UI翻100'],
         reason: '搜索:「统UI翻10」恰命中 101/100 两行(日期降序)');
-    expect(find.text('本页 2 笔'), findsOneWidget, reason: '搜索后:本页计数 2');
-    expect(find.text('第 1 页'), findsNothing,
-        reason: '搜索后单页:分页条整体隐藏(单页隐藏语义)');
-    expect(find.byTooltip('下一页'), findsNothing, reason: '搜索后单页:下一页按钮隐藏');
+    expect(find.text('已全部加载 · 共 2 笔'), findsOneWidget);
 
-    // 清除钮(提交空串)→ 全量恢复。
+    // 清除钮(提交空串)→ 回到第一批。
     final clearBtn = find.byTooltip('清除搜索');
     expect(clearBtn, findsOneWidget, reason: 'sanity:有词时清除钮出现');
     await t.ensureVisible(clearBtn);
@@ -312,33 +346,21 @@ void main() {
     await t.tap(clearBtn);
     await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(find.text('本页 100 笔'), findsOneWidget, reason: '清除:第 1 页 100 行恢复');
-    expect(detailRowsInOrder(t), hasLength(100), reason: '清除:100 行回列');
-    expect(find.text('第 1 页'), findsOneWidget, reason: '清除:多页分页条回显');
+    expect(detailRowsInOrder(t), hasLength(50), reason: '清除:第一批 50 行回列');
+    expect(find.text('已显示 50 笔 · 共 101 笔'), findsOneWidget);
 
-    // ---- 翻页:滚到分页条 → 第 2 页仅剩最早 1 笔(FR-6「账户详情翻页」抽验) ----
-    await t.scrollUntilVisible(
-      find.byTooltip('下一页'),
-      400,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('下一页'));
+    // ---- 往下滚到列表尾附近:自动接上(F84 FR-4)。找行不找页脚——页脚的
+    // 文字一加载就变;滚轮一格一格滚(wheelUntilVisible 的注释)。 ----
+    await wheelUntilVisible(t, find.text('统UI翻052'));
     await t.pump(const Duration(seconds: 1));
-    await t.pumpAndSettle(const Duration(seconds: 3));
-    expect(find.text('第 2 页'), findsOneWidget, reason: '翻页:页码指示更新');
-    expect(find.text('本页 1 笔'), findsOneWidget, reason: '页 2:本页计数 1');
-    expect(detailRowsInOrder(t), ['统UI翻001'],
-        reason: '页 2:仅剩日期最早的第 001 笔');
-    expect(pagerBtnEnabled(t, '下一页'), isFalse, reason: '末页:下一页禁用');
-    expect(pagerBtnEnabled(t, '上一页'), isTrue, reason: '第 2 页:上一页可用');
-
-    // 上一页 → 回第 1 页(游标栈回退)。
-    await t.tap(find.byTooltip('上一页'));
+    await t.pumpAndSettle(const Duration(seconds: 2));
+    expect(detailRowsInOrder(t), hasLength(100), reason: '滚近列表尾:自动接上第二批');
+    expect(find.text('已显示 100 笔 · 共 101 笔'), findsOneWidget);
+    await wheelUntilVisible(t, find.text('统UI翻001'));
     await t.pump(const Duration(seconds: 1));
-    await t.pumpAndSettle(const Duration(seconds: 3));
-    expect(find.text('第 1 页'), findsOneWidget, reason: '回翻:页码回第 1 页');
-    expect(find.text('本页 100 笔'), findsOneWidget, reason: '回翻:第 1 页 100 行恢复');
+    await t.pumpAndSettle(const Duration(seconds: 2));
+    expect(detailRowsInOrder(t), hasLength(101), reason: '再滚近列表尾:接上最后 1 笔');
+    expect(find.text('已全部加载 · 共 101 笔'), findsOneWidget);
   });
 
   testWidgets('统UI②持仓页:搜索收窄(忽略大小写)+ 单页分页条隐藏', (t) async {
@@ -564,15 +586,6 @@ void main() {
     expect(find.text('¥ 592.00'), findsWidgets, reason: '恢复:全量支出回屏');
   });
 }
-
-/// 分页按钮可用性(照 ui_list_filter.pagerBtnEnabled):经 tooltip 定位祖先
-/// IconButton,onPressed null = 禁用态。
-bool pagerBtnEnabled(WidgetTester t, String tooltip) =>
-    t
-        .widget<IconButton>(find.ancestor(
-            of: find.byTooltip(tooltip), matching: find.byType(IconButton)))
-        .onPressed !=
-    null;
 
 /// 账户详情近期交易行(统UI翻\d{3} 精确描述,按渲染顺序)。子串匹配会误计
 /// 同前缀账户名(统UI翻分类 出现在行副标题),故用正则只数行描述本体。
