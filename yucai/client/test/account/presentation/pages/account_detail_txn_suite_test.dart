@@ -1,21 +1,24 @@
-// F9-T2 — 账户详情「近期交易」标准查询套件 widget 测试(TDD 先红后绿)。
+// F84 — 账户详情页「近期交易」换成交易记录页的公共列表(widget 测试,先红后绿)。
 //
-// 断言口径(F9 FR-2 / ADR-4 / NFR-2):
-//   - 默认首屏 = 该账户近期交易(日期降序第 1 页,pageSize 100,无搜索);
-//   - 搜索(提交制,复用 F7 TxnSearchField)透传 searchText,且任一筛选
-//     变化重置第 1 页(F7 语义:Load 事件 → PageCursorStack 清栈);
-//   - 排序四态(复用 F7 TxnSortControl)透传 sortKey/sortDir;
-//   - 翻页走 pageToken 前进/回退(filter 不变,bloc 内共享 PageCursorStack);
-//   - 单页(hasMore==false 且 pageIndex==0)整体隐藏共享 PagerBar。
+// 断言口径(spec FR-2 到 FR-8):
+//   - 默认首屏:日期降序、按月按日分段,月节头写着整月的笔数与收支小计;取数是
+//     列表一次、收支统计一次(NFR-2);
+//   - 搜索、排序走 Load 事件(重置第 1 页);按金额排序平铺;
+//   - 行按栏宽选形态。测试夹具里没有侧栏:窗口宽 900 以上左右排,栏宽 =
+//     (窗口宽 − 88) × 3 ÷ 5 − 42;900 以下上下排。所以 1440 宽栏宽 769(宽表行),
+//     1120 宽 577(卡片行、月节头带小计),1000 宽 505(卡片行、月节头不带小计),
+//     390 宽 316。
 //
 // harness 照 account_detail_page_test.dart(与路由层 `/accounts/:id` 的
-// MultiBlocProvider 同款初始化:bloc create 时发 account-scoped list+summary)。
-import 'package:dartz/dartz.dart' as dartz;
+// MultiBlocProvider 同款初始化)。示例数据同 spec:演示储蓄卡(a1)上的四笔,
+// 日期降序——午饭 12-21、地铁 12-19、工资 12-15、聚餐 11-28。
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:mocktail/mocktail.dart';
+
+import 'package:dartz/dartz.dart' as dartz;
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
@@ -36,68 +39,164 @@ import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list_rows.dart';
 
 class _MockAccountRepo extends Mock implements AccountRepository {}
+
 class _MockTxnRepo extends Mock implements TransactionRepository {}
 
 class _MockList extends Mock implements ListAccountsUseCase {}
+
 class _MockCreate extends Mock implements CreateAccountUseCase {}
+
 class _MockDelete extends Mock implements DeleteAccountUseCase {}
+
 class _MockGet extends Mock implements GetAccountUseCase {}
+
 class _MockUpdate extends Mock implements UpdateAccountUseCase {}
 
-Account _account() => const Account(
-      id: 'a1',
-      name: '现金',
-      accountType: AccountType.asset,
-      category: AccountCategory.savings,
-      currencyCode: 'CNY',
-      initialBalanceCents: 0,
-      currentBalanceCents: 100000,
-      ownership: Ownership.personal,
-      status: AccountStatus.active,
-    );
+const _cash = Account(
+  id: 'a1',
+  name: '演示储蓄卡',
+  accountType: AccountType.asset,
+  category: AccountCategory.savings,
+  currencyCode: 'CNY',
+  initialBalanceCents: 0,
+  currentBalanceCents: 100000,
+  ownership: Ownership.personal,
+  status: AccountStatus.active,
+);
+const _food = Account(
+  id: 'a-food',
+  name: '餐饮',
+  accountType: AccountType.expense,
+  category: AccountCategory.otherAsset,
+  currencyCode: 'CNY',
+  initialBalanceCents: 0,
+  currentBalanceCents: 0,
+  ownership: Ownership.personal,
+  status: AccountStatus.active,
+);
+const _traffic = Account(
+  id: 'a-traffic',
+  name: '交通',
+  accountType: AccountType.expense,
+  category: AccountCategory.otherAsset,
+  currencyCode: 'CNY',
+  initialBalanceCents: 0,
+  currentBalanceCents: 0,
+  ownership: Ownership.personal,
+  status: AccountStatus.active,
+);
+const _salaryAcct = Account(
+  id: 'a-salary',
+  name: '薪水',
+  accountType: AccountType.income,
+  category: AccountCategory.otherAsset,
+  currencyCode: 'CNY',
+  initialBalanceCents: 0,
+  currentBalanceCents: 0,
+  ownership: Ownership.personal,
+  status: AccountStatus.active,
+);
 
-/// 交易夹具:双 entry(a1 借 / a2 贷,资产对资产 → transfer 形态无关紧要,
-/// 本套件只断言描述行与查询参数,不涉及 flavour 解析)。
-Transaction _txn(String id, DateTime date, {String? desc}) => Transaction(
-      id: id,
-      transactionDate: date,
-      description: desc ?? '交易 $id',
-      entries: const [
-        TransactionEntry(accountId: 'a1', debitCents: 5000, creditCents: 0),
-        TransactionEntry(accountId: 'a2', debitCents: 0, creditCents: 5000),
-      ],
-    );
+List<Account> get _accounts => [_cash, _food, _traffic, _salaryAcct];
 
-/// 默认「服务端」数据:7 条(t0..t6,日期降序),每页 5 条 → 两页。
-/// pageToken 语义照真实 DS(offset 串):第 1 页 token 空 → 返回 0-4 + '5';
-/// token '5' → 返回 5-6 + ''(末页)。pageSize 压小到 5 以便用 7 条数据
-/// 验证翻页(客户端传 pageSize 100 由参数断言覆盖,与 stub 切片无关)。
-List<Transaction> _allTxns() => List.generate(
-    7, (i) => _txn('t$i', DateTime(2026, 6, 20).subtract(Duration(days: i))));
+/// 借 [cat]、贷演示储蓄卡的一笔支出。
+Transaction _expense(
+  String id,
+  String desc,
+  DateTime date,
+  Account cat,
+  int cents,
+) => Transaction(
+  id: id,
+  transactionDate: date,
+  description: desc,
+  entries: [
+    TransactionEntry(accountId: cat.id, debitCents: cents, creditCents: 0),
+    TransactionEntry(accountId: _cash.id, debitCents: 0, creditCents: cents),
+  ],
+);
 
-ListTransactionsResult _twoPageStub(ListTransactionsParams p) {
-  // 搜索-aware:searchText='午餐' 命中 1 条(单页)—— 验证搜索经查询管道
-  // 过滤后驱动 UI(而非客户端再过滤)。
-  if (p.searchText == '午餐') {
-    return ListTransactionsResult(
-        transactions: [_txn('l1', DateTime(2026, 6, 20), desc: '午餐面')],
-        nextPageToken: '');
-  }
-  final all = _allTxns();
-  final offset = int.tryParse(p.pageToken ?? '') ?? 0;
-  const pageSize = 5;
-  final end = (offset + pageSize).clamp(0, all.length);
-  return ListTransactionsResult(
-    transactions: all.sublist(offset, end),
-    nextPageToken: end < all.length ? '$end' : '',
-  );
-}
+final _lunch = _expense('t-lunch', '午饭', DateTime(2026, 12, 21), _food, 3500);
+final _subway = _expense(
+  't-subway',
+  '地铁',
+  DateTime(2026, 12, 19),
+  _traffic,
+  600,
+);
+final _salary = Transaction(
+  id: 't-salary',
+  transactionDate: DateTime(2026, 12, 15),
+  description: '工资',
+  entries: const [
+    TransactionEntry(accountId: 'a1', debitCents: 1200000, creditCents: 0),
+    TransactionEntry(
+      accountId: 'a-salary',
+      debitCents: 0,
+      creditCents: 1200000,
+    ),
+  ],
+);
+final _dinner = _expense('t-dinner', '聚餐', DateTime(2026, 11, 28), _food, 4200);
+
+/// 日期降序的四笔。
+List<Transaction> get _sample => [_lunch, _subway, _salary, _dinner];
+
+/// 示例数据的合计:12 月 3 笔、收入 12,000.00、支出 41.00;11 月 1 笔、支出 42.00。
+const _totals = TxnTotals(
+  byMonth: {
+    '2026-12': TxnMonthTotals(
+      count: 3,
+      incomeCents: 1200000,
+      expenseCents: 4100,
+    ),
+    '2026-11': TxnMonthTotals(count: 1, incomeCents: 0, expenseCents: 4200),
+  },
+  countByDay: {
+    '2026-12-21': 1,
+    '2026-12-19': 1,
+    '2026-12-15': 1,
+    '2026-11-28': 1,
+  },
+);
+
+/// 12 月 8 日到 28 日、每天 4 笔的 80 笔(日期降序)。
+final _eighty = List.generate(
+  80,
+  (i) => _expense('m$i', '交易 $i', DateTime(2026, 12, 28 - i ~/ 4), _food, 1000),
+);
+
+/// 交出去的一页:[token] 是下一页的凭据(没有了是空串)。
+ListTransactionsResult _result(
+  List<Transaction> rows, {
+  String token = '',
+  int totalCount = 0,
+  TxnTotals? totals,
+}) => ListTransactionsResult(
+  transactions: rows,
+  nextPageToken: token,
+  totalCount: totalCount,
+  totals: totals,
+);
+
+ListTransactionsResult _sampleAnswer(ListTransactionsParams p) =>
+    _result(_sample, totalCount: 4, totals: _totals);
+
+double _y(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;
+
+/// 自上而下的次序。
+List<double> _ys(WidgetTester t, List<String> texts) => [
+  for (final s in texts) _y(t, s),
+];
 
 void main() {
   late _MockAccountRepo accountRepo;
   late _MockTxnRepo txnRepo;
+  late List<ListTransactionsParams> listParams;
 
   setUpAll(() {
     registerFallbackValue(const ListTransactionsParams());
@@ -105,14 +204,17 @@ void main() {
   });
 
   setUp(() {
+    listParams = [];
     accountRepo = _MockAccountRepo();
     txnRepo = _MockTxnRepo();
-    // 详情页 initState 的 _loadAccounts 经 getIt 解析 AccountRepository。
+    // 详情页 initState 的 _loadAccounts 经 getIt 解析 AccountRepository;
+    // 宽表行里右键删除直连仓库也走它。
     GetIt.instance.registerSingleton<AccountRepository>(accountRepo);
     GetIt.instance.registerSingleton<TransactionRepository>(txnRepo);
     // 本页 initState 订阅 DataRefreshNotifier(交易跨 branch 变更后重拉)。
     GetIt.instance.registerLazySingleton<DataRefreshNotifier>(
-        DataRefreshNotifier.new);
+      DataRefreshNotifier.new,
+    );
   });
 
   tearDown(() {
@@ -120,243 +222,324 @@ void main() {
   });
 
   /// 泵页:与路由层 `/accounts/:id` 同款 bloc 初始化(账户详情页自身不发
-  /// 初始 list —— 由 provide 方发,页面只读状态 + 驱动筛选/翻页事件)。
+  /// 初始 list —— 由 provide 方发,页面只读状态 + 驱动筛选事件)。
   Future<void> pumpSuite(
-    WidgetTester tester, {
+    WidgetTester t, {
     ListTransactionsResult Function(ListTransactionsParams p)? onList,
+    Size window = const Size(1120, 2400),
+    Account Function()? account,
+    MonthlySummary Function()? summary,
   }) async {
-    final a = _account();
-    when(() => accountRepo.getById(any()))
-        .thenAnswer((_) async => dartz.Right(a));
-    when(() => accountRepo.list())
-        .thenAnswer((_) async => dartz.Right([a]));
-    when(() => txnRepo.summary(any(), any(),
-            accountId: any(named: 'accountId'),
-            scope: any(named: 'scope'),
-            day: any(named: 'day')))
-        .thenAnswer((_) async =>
-            const dartz.Right(MonthlySummary(year: 2026, month: 6)));
-    final respond = onList ?? _twoPageStub;
-    when(() => txnRepo.list(any())).thenAnswer((inv) async =>
-        dartz.Right(respond(inv.positionalArguments.first
-            as ListTransactionsParams)));
+    t.view.physicalSize = window;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    when(
+      () => accountRepo.getById(any()),
+    ).thenAnswer((_) async => dartz.Right(account?.call() ?? _cash));
+    when(
+      () => accountRepo.list(),
+    ).thenAnswer((_) async => dartz.Right(_accounts));
+    when(
+      () => txnRepo.summary(
+        any(),
+        any(),
+        accountId: any(named: 'accountId'),
+        scope: any(named: 'scope'),
+        day: any(named: 'day'),
+      ),
+    ).thenAnswer(
+      (_) async => dartz.Right(
+        summary?.call() ?? const MonthlySummary(year: 2026, month: 12),
+      ),
+    );
+    final respond = onList ?? _sampleAnswer;
+    when(() => txnRepo.list(any())).thenAnswer((inv) async {
+      final p = inv.positionalArguments.first as ListTransactionsParams;
+      listParams.add(p);
+      return dartz.Right(respond(p));
+    });
 
     final listUc = _MockList();
     final createUc = _MockCreate();
     final deleteUc = _MockDelete();
     final getUc = _MockGet();
     final updateUc = _MockUpdate();
-    when(() => getUc.call(any())).thenAnswer((_) async => dartz.Right(a));
-    when(() => listUc.call()).thenAnswer((_) async => dartz.Right([a]));
+    when(
+      () => getUc.call(any()),
+    ).thenAnswer((_) async => dartz.Right(account?.call() ?? _cash));
+    when(() => listUc.call()).thenAnswer((_) async => dartz.Right(_accounts));
 
-    await tester.pumpWidget(MaterialApp(
-      home: MultiBlocProvider(
-        providers: [
-          BlocProvider<AccountBloc>(
-            create: (_) {
-              final b =
-                  AccountBloc(listUc, createUc, deleteUc, getUc, updateUc);
-              b.add(const GetAccountRequested('a1'));
-              return b;
-            },
-          ),
-          BlocProvider<TransactionBloc>(
-            create: (_) {
-              final b = TransactionBloc(txnRepo);
-              b.add(const LoadTransactionsRequested(
-                  filter: TxnFilterState(accountId: 'a1')));
-              b.add(LoadSummaryRequested(
-                  year: DateTime.now().year,
-                  month: DateTime.now().month,
-                  accountId: 'a1'));
-              return b;
-            },
-          ),
-        ],
-        child: const AccountDetailPage(id: 'a1'),
+    await t.pumpWidget(
+      MaterialApp(
+        home: MultiBlocProvider(
+          providers: [
+            BlocProvider<AccountBloc>(
+              create: (_) {
+                final b = AccountBloc(
+                  listUc,
+                  createUc,
+                  deleteUc,
+                  getUc,
+                  updateUc,
+                );
+                b.add(const GetAccountRequested('a1'));
+                return b;
+              },
+            ),
+            BlocProvider<TransactionBloc>(
+              create: (_) {
+                final b = TransactionBloc(txnRepo);
+                b.add(
+                  const LoadTransactionsRequested(
+                    filter: TxnFilterState(accountId: 'a1'),
+                  ),
+                );
+                b.add(
+                  LoadSummaryRequested(
+                    year: DateTime.now().year,
+                    month: DateTime.now().month,
+                    accountId: 'a1',
+                  ),
+                );
+                return b;
+              },
+            ),
+          ],
+          child: const AccountDetailPage(id: 'a1'),
+        ),
       ),
-    ));
-    await tester.pumpAndSettle();
-  }
-
-  /// 滚动到「近期交易」panel(hero + stats 占满首屏,panel 在 ListView 下方,
-  /// 懒构建需滚入视口)。
-  Future<void> scrollToPanel(WidgetTester tester) async {
-    await tester.scrollUntilVisible(
-      find.textContaining('近期交易'),
-      200,
-      scrollable: find.byType(Scrollable).first,
     );
+    await t.pumpAndSettle();
   }
 
-  /// 取 tooltip 对应 IconButton 的当前实例(照 account_detail_page_test 的
-  /// 既有 idiom:直接触发 onPressed,规避滚出视口的 tap 漂移)。
-  IconButton pagerBtnOf(WidgetTester tester, String tooltip) =>
-      tester.widget<IconButton>(find.ancestor(
-        of: find.byTooltip(tooltip),
-        matching: find.byType(IconButton),
-      ));
+  List<ListTransactionsParams> listCalls() => List.of(listParams);
 
-  List<ListTransactionsParams> listCalls() =>
-      verify(() => txnRepo.list(captureAny()))
-          .captured
-          .cast<ListTransactionsParams>();
+  /// 在搜索框输入并提交(提交制)。
+  Future<void> search(WidgetTester t, String text) async {
+    final field = find.descendant(
+      of: find.byType(TxnSearchField),
+      matching: find.byType(EditableText),
+    );
+    await t.enterText(field, text);
+    await t.testTextInput.receiveAction(TextInputAction.search);
+    await t.pumpAndSettle();
+  }
 
-  testWidgets(
-      '默认首屏:近期交易降序第 1 页(accountId 作用域 + pageSize 100 + 无搜索),'
-      '单页隐藏分页条(NFR-2)', (tester) async {
-    // 单页数据(空 nextToken)→ PagerBar 整体隐藏。
-    await pumpSuite(tester, onList: (_) => ListTransactionsResult(
-          transactions: [_allTxns()[0], _allTxns()[1]],
-          nextPageToken: '',
-        ));
-    await scrollToPanel(tester);
+  /// 点排序控件(现在显示 [from]),在菜单里选 [to]。
+  Future<void> pickSort(
+    WidgetTester t,
+    String to, {
+    String from = '日期降序',
+  }) async {
+    await t.ensureVisible(find.text(from));
+    await t.pumpAndSettle();
+    await t.tap(find.text(from));
+    await t.pumpAndSettle();
+    await t.tap(find.text(to).last);
+    await t.pumpAndSettle();
+  }
 
-    // 初始一次 list 调用:参数 = 默认标准套件口径。
-    final calls = listCalls();
-    expect(calls, hasLength(1));
-    final p = calls.single;
-    expect(p.accountId, 'a1', reason: '账户详情交易区固定 accountId 作用域');
-    expect(p.searchText, isNull);
-    expect(p.sortKey, TxnSortKey.date, reason: '默认日期降序(NFR-2 首屏语义)');
-    expect(p.sortDir, TxnSortDir.desc);
-    expect(p.pageSize, 100, reason: 'F9:标准 pageSize 100(替换 Task 6 的 5)');
-    expect(p.pageToken, isNull);
-
-    // 列表渲染(panel 行)。
-    expect(find.text('交易 t0'), findsOneWidget);
-    expect(find.text('交易 t1'), findsOneWidget);
-    // 单页隐藏分页条。
+  testWidgets('默认首屏:按日期降序,按月、按日分段;月节头写着整月的笔数与收支小计;页脚写总数', (t) async {
+    await pumpSuite(t);
+    // 取数:列表一次、收支统计一次(NFR-2)。
+    verify(() => txnRepo.list(any())).called(1);
+    verify(
+      () => txnRepo.summary(
+        any(),
+        any(),
+        accountId: any(named: 'accountId'),
+        scope: any(named: 'scope'),
+        day: any(named: 'day'),
+      ),
+    ).called(1);
+    const order = [
+      '2026 年 12 月',
+      '12 月 21 日 · 1 笔',
+      '午饭',
+      '12 月 19 日 · 1 笔',
+      '地铁',
+      '12 月 15 日 · 1 笔',
+      '工资',
+      '2026 年 11 月',
+      '11 月 28 日 · 1 笔',
+      '聚餐',
+    ];
+    final ys = _ys(t, order);
+    expect(ys, orderedEquals([...ys]..sort()), reason: '自上而下的次序(FR-2)');
+    expect(find.text('3 笔'), findsOneWidget);
+    expect(find.text('收入 12,000.00'), findsOneWidget);
+    expect(find.text('支出 41.00'), findsOneWidget);
+    expect(find.text('1 笔'), findsOneWidget);
+    expect(find.text('收入 0.00'), findsOneWidget);
+    expect(find.text('支出 42.00'), findsOneWidget);
+    expect(find.text('已全部加载 · 共 4 笔'), findsOneWidget, reason: '不足一批(FR-4)');
+    // 页码条与「本页 N 笔」不再出现。
     expect(find.byType(PagerBar), findsNothing);
+    expect(find.textContaining('本页'), findsNothing);
     expect(find.text('第 1 页'), findsNothing);
-    // 旧 Task 6 迷你分页页码(1/2)已删除。
-    expect(find.text('1/2'), findsNothing);
   });
 
-  testWidgets('搜索:提交搜索词 → searchText 透传 + UI 经管道过滤 + 重置第 1 页',
-      (tester) async {
-    await pumpSuite(tester);
-    await scrollToPanel(tester);
-
-    // 搜索框存在(F7 TxnSearchField 复用,提交制)。
-    final field = find.descendant(
-        of: find.byType(TxnSearchField), matching: find.byType(EditableText));
-    expect(field, findsOneWidget);
-    await tester.enterText(field, '午餐');
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pumpAndSettle();
-
-    // 过滤结果经查询管道返回( stub 只对 searchText='午餐' 返回午餐面)。
-    expect(find.text('午餐面'), findsOneWidget);
-    expect(find.text('交易 t0'), findsNothing);
-
-    final calls = listCalls();
-    expect(calls.last.searchText, '午餐');
-    // 重置第 1 页:搜索提交走 Load 事件,不带 pageToken。
-    expect(calls.last.pageToken, isNull,
-        reason: '任一筛选变化重置第 1 页(F7 语义)');
+  testWidgets('日期升序:最早的月份在最上面(FR-2)', (t) async {
+    await pumpSuite(
+      t,
+      onList: (p) => _result(
+        p.sortDir == TxnSortDir.asc ? _sample.reversed.toList() : _sample,
+        totalCount: 4,
+        totals: _totals,
+      ),
+    );
+    await pickSort(t, '日期升序');
+    expect(_y(t, '2026 年 11 月'), lessThan(_y(t, '2026 年 12 月')));
   });
 
-  testWidgets('排序:切「金额升序」→ sortKey=amount / sortDir=asc 透传 + 控件回显',
-      (tester) async {
-    await pumpSuite(tester);
-    await scrollToPanel(tester);
+  testWidgets('某月 80 笔只加载了 50:月节头写着 80 笔和整月的小计;页脚「已显示 50 笔 · 共 80 笔」', (
+    t,
+  ) async {
+    await pumpSuite(
+      t,
+      onList: (_) => _result(
+        _eighty.take(50).toList(),
+        token: 'p2',
+        totalCount: 80,
+        totals: TxnTotals(
+          byMonth: const {
+            '2026-12': TxnMonthTotals(
+              count: 80,
+              incomeCents: 0,
+              expenseCents: 80000,
+            ),
+          },
+          countByDay: {
+            for (var d = 8; d <= 28; d++)
+              '2026-12-${d.toString().padLeft(2, '0')}': 4,
+          },
+        ),
+      ),
+    );
+    expect(find.text('2026 年 12 月'), findsOneWidget);
+    expect(find.text('80 笔'), findsOneWidget);
+    expect(find.text('支出 800.00'), findsOneWidget);
+    expect(find.text('12 月 28 日 · 4 笔'), findsOneWidget);
+    expect(find.byType(TxnCardRow), findsNWidgets(50));
+    expect(find.text('已显示 50 笔 · 共 80 笔'), findsOneWidget);
+  });
 
-    // 控件按钮显示当前态「日期降序」(默认)。
-    expect(find.text('日期降序'), findsOneWidget);
-    await tester.ensureVisible(find.text('日期降序'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('日期降序'));
-    await tester.pumpAndSettle();
+  testWidgets('搜索之后:只剩命中的,月节头的小计跟着变(FR-2)', (t) async {
+    await pumpSuite(
+      t,
+      onList: (p) => p.searchText == '饭'
+          ? _result(
+              [_lunch],
+              totalCount: 1,
+              totals: const TxnTotals(
+                byMonth: {
+                  '2026-12': TxnMonthTotals(
+                    count: 1,
+                    incomeCents: 0,
+                    expenseCents: 3500,
+                  ),
+                },
+                countByDay: {'2026-12-21': 1},
+              ),
+            )
+          : _sampleAnswer(p),
+    );
+    await search(t, '饭');
+    expect(find.text('午饭'), findsOneWidget);
+    expect(find.text('地铁'), findsNothing);
+    expect(find.text('2026 年 12 月'), findsOneWidget);
+    expect(find.text('2026 年 11 月'), findsNothing);
+    expect(find.text('1 笔'), findsOneWidget);
+    expect(find.text('收入 0.00'), findsOneWidget);
+    expect(find.text('支出 35.00'), findsOneWidget);
+  });
 
-    // 四态菜单展开,点「金额升序」。
+  testWidgets('按金额排序:没有月节头和日表头,自上而下是工资、聚餐、午饭、地铁(FR-3)', (t) async {
+    await pumpSuite(
+      t,
+      onList: (p) => p.sortKey == TxnSortKey.amount
+          ? _result([_salary, _dinner, _lunch, _subway], totalCount: 4)
+          : _sampleAnswer(p),
+    );
+    await pickSort(t, '金额降序');
+    expect(find.byType(TxnMonthBand), findsNothing);
+    expect(find.byType(TxnDayHeader), findsNothing);
+    expect(find.byType(TxnDayBand), findsNothing);
+    expect(find.byType(TxnCardRow), findsNWidgets(4));
+    final ys = _ys(t, ['工资', '聚餐', '午饭', '地铁']);
+    expect(ys, orderedEquals([...ys]..sort()));
+  });
+
+  testWidgets('行按栏宽走(FR-5):1440 宽是宽表行带表头带;1120 宽是卡片行;1000 宽月节头只写月份和笔数', (
+    t,
+  ) async {
+    await pumpSuite(t, window: const Size(1440, 1100));
+    expect(find.byType(TxnTableHeaderBand), findsOneWidget);
+    expect(find.byType(TxnWideRow), findsNWidgets(4));
+    expect(find.text('12 月 21 日 · 周一 · 1 笔'), findsOneWidget);
+    expect(t.takeException(), isNull, reason: '宽表行在这一栏不溢出');
+
+    t.view.physicalSize = const Size(1120, 1100);
+    await t.pumpAndSettle();
+    expect(find.byType(TxnTableHeaderBand), findsNothing);
+    expect(find.byType(TxnCardRow), findsNWidgets(4));
+    expect(find.text('12 月 21 日 · 1 笔'), findsOneWidget);
+    expect(find.text('收入 12,000.00'), findsOneWidget);
+    expect(t.takeException(), isNull);
+
+    t.view.physicalSize = const Size(1000, 1100);
+    await t.pumpAndSettle();
+    expect(find.text('2026 年 12 月 · 3 笔'), findsOneWidget);
+    expect(find.text('收入 12,000.00'), findsNothing);
+    expect(t.takeException(), isNull, reason: '卡片行与紧凑月节头在 505 宽不溢出');
+  });
+
+  testWidgets('手机宽度 390:卡片行占满一行、在收支统计上方,月节头只写月份和笔数(FR-5、FR-8)', (t) async {
+    await pumpSuite(t, window: const Size(390, 2400));
+    // 页头、统计行在手机宽度下有存量的溢出,与本票无关(同目录既有用例的做法)。
+    t.takeException();
+    expect(find.byType(TxnCardRow), findsNWidgets(4));
+    expect(find.byType(TxnWideRow), findsNothing);
+    expect(find.byType(TxnTableHeaderBand), findsNothing);
+    expect(find.text('2026 年 12 月 · 3 笔'), findsOneWidget);
+    expect(_y(t, '近期交易'), lessThan(_y(t, '收支统计')));
+    final e = t.takeException();
+    if (e != null) {
+      expect(e.toString(), isNot(contains('txn_list')), reason: '列表自己不溢出');
+    }
+  });
+
+  testWidgets('没有交易:只有搜索框、排序控件和「暂无交易」(FR-8)', (t) async {
+    await pumpSuite(t, onList: (_) => _result(const [], totalCount: 0));
+    expect(find.text('暂无交易'), findsOneWidget);
+    expect(find.byType(TxnListFooter), findsNothing);
+    expect(find.byType(TxnTableHeaderBand), findsNothing);
+    expect(find.byType(TxnMonthBand), findsNothing);
+    expect(find.byType(TxnSearchField), findsOneWidget);
+  });
+
+  testWidgets('搜索:提交搜索词 → searchText 透传,列表跟着变,重置第 1 页', (t) async {
+    await pumpSuite(
+      t,
+      onList: (p) => p.searchText == '饭'
+          ? _result([_lunch], totalCount: 1)
+          : _sampleAnswer(p),
+    );
+    await search(t, '饭');
+    expect(find.text('午饭'), findsOneWidget);
+    expect(find.text('地铁'), findsNothing);
+    expect(listCalls().last.searchText, '饭');
+    expect(listCalls().last.pageToken, isNull, reason: '筛选变化重置第 1 页');
+  });
+
+  testWidgets('排序:切「金额升序」→ sortKey=amount / sortDir=asc 透传 + 控件回显', (t) async {
+    await pumpSuite(t);
+    await pickSort(t, '金额升序');
+    expect(listCalls().last.sortKey, TxnSortKey.amount);
+    expect(listCalls().last.sortDir, TxnSortDir.asc);
+    expect(listCalls().last.pageToken, isNull, reason: '排序变化重置第 1 页');
     expect(find.text('金额升序'), findsOneWidget);
-    await tester.tap(find.text('金额升序').last);
-    await tester.pumpAndSettle();
-
-    final calls = listCalls();
-    expect(calls.last.sortKey, TxnSortKey.amount);
-    expect(calls.last.sortDir, TxnSortDir.asc);
-    expect(calls.last.pageToken, isNull, reason: '排序变化重置第 1 页');
-    // 控件按钮回显新态。
-    expect(find.text('金额升序'), findsOneWidget);
-  });
-
-  testWidgets('翻页:token 前进/回退(下一页带 nextToken,上一页回空 token 第 1 页)',
-      (tester) async {
-    await pumpSuite(tester);
-    await scrollToPanel(tester);
-
-    // 第 1 页:pager 可见,显示 t0..t4(第 2 页内容不出现)。
-    expect(find.text('第 1 页'), findsOneWidget);
-    expect(find.text('交易 t4'), findsOneWidget);
-    expect(find.text('交易 t5'), findsNothing);
-
-    // 下一页:携带第 1 页返回的 nextToken('5',offset 串)重查。
-    pagerBtnOf(tester, '下一页').onPressed!();
-    await tester.pumpAndSettle();
-    expect(find.text('第 2 页'), findsOneWidget);
-    expect(find.text('交易 t5'), findsOneWidget);
-    expect(find.text('交易 t6'), findsOneWidget);
-    // 翻页 = 切片替换(非追加):第 1 页内容不再显示。
-    expect(find.text('交易 t0'), findsNothing);
-    expect(listCalls().last.pageToken, '5');
-
-    // 末页:下一页禁用。
-    expect(pagerBtnOf(tester, '下一页').onPressed, isNull);
-
-    // 上一页:回退到第 1 页起始 token(空 = 首查不带 token;共享
-    // PageCursorStack 栈内复用,不重发探索性查询)。
-    pagerBtnOf(tester, '上一页').onPressed!();
-    await tester.pumpAndSettle();
-    expect(find.text('第 1 页'), findsOneWidget);
-    expect(find.text('交易 t0'), findsOneWidget);
-    expect(listCalls().last.pageToken, isNull,
-        reason: '第 1 页 token 恒为空串 → 首查口径(不带 token)');
-  });
-
-  testWidgets('翻页透传筛选:第 2 页的 list 调用携带第 1 页提交的搜索词',
-      (tester) async {
-    // 让搜索结果也是两页:搜索词 '交易'(匹配全部 7 条描述「交易 t*」)。
-    await pumpSuite(tester);
-    await scrollToPanel(tester);
-
-    final field = find.descendant(
-        of: find.byType(TxnSearchField), matching: find.byType(EditableText));
-    await tester.enterText(field, '交易');
-    await tester.testTextInput.receiveAction(TextInputAction.search);
-    await tester.pumpAndSettle();
-
-    pagerBtnOf(tester, '下一页').onPressed!();
-    await tester.pumpAndSettle();
-
-    final last = listCalls().last;
-    expect(last.searchText, '交易', reason: '翻页 filter 不变(仅换 token)');
-    expect(last.pageToken, '5');
-    expect(find.text('第 2 页'), findsOneWidget);
-  });
-
-  testWidgets('筛选变化重置第 1 页:翻到第 2 页后切排序 → pageToken 归空 + 页码回 1',
-      (tester) async {
-    await pumpSuite(tester);
-    await scrollToPanel(tester);
-
-    pagerBtnOf(tester, '下一页').onPressed!();
-    await tester.pumpAndSettle();
-    expect(find.text('第 2 页'), findsOneWidget);
-
-    // 切排序(日期降序 → 金额降序):应重置回第 1 页。
-    await tester.ensureVisible(find.text('日期降序'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('日期降序'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('金额降序').last);
-    await tester.pumpAndSettle();
-
-    final last = listCalls().last;
-    expect(last.pageToken, isNull, reason: '筛选变化 = 重置第 1 页(F7 语义)');
-    expect(last.sortKey, TxnSortKey.amount);
-    expect(find.text('第 1 页'), findsOneWidget);
-    expect(find.text('交易 t0'), findsOneWidget);
   });
 }
