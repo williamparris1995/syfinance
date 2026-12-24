@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 /// 原型 design-output-v2/ab/)。
 ///
 /// v2 变化(相对 v1 奶油白+御财金+serif):
-/// - 双主题:暗=墨鎏金(鎏金 #E8C07A),亮=晨白(翡翠绿 #059669);语义色经
+/// - 双主题:暗=墨鎏金(鎏金 #E8C07A),亮=晨白(翡翠绿 #047857,F85 由 #059669 深一档);语义色经
 ///   [YucaiTheme] ThemeExtension 随 ThemeData 注入,页面用 `context.yucai` 读取。
 /// - 全无衬线:v1 的 serif 标题(Windows 中文渲染发虚)退役,[AppTypography]
 ///   display 族指向同一 sans 栈。
@@ -74,18 +74,18 @@ class YucaiTheme extends ThemeExtension<YucaiTheme> {
       surfaceAlt: Color(0xFFF1F5F9),
       border: Color(0xFFEEF2F7),
       fg: Color(0xFF0F172A),
-      muted: Color(0xFF64748B),
-      accent: Color(0xFF059669),
+      muted: Color(0xFF5D6B80), // F85 深一档:次要文字对比度到 4.5 比 1
+      accent: Color(0xFF047857), // F85 深一档:绿字与白字压绿底都到 4.5 比 1
       accentDeep: Color(0xFF047857),
       accentSoft: Color(0xFFECFDF5),
       onAccent: Color(0xFFFFFFFF),
-      positive: Color(0xFF059669),
+      positive: Color(0xFF047857), // F85:随 accent 同绿
       negative: Color(0xFFE11D48),
       info: Color(0xFF0EA5E9),
       warn: Color(0xFFD97706),
       sidebarBg: Color(0xFFFFFFFF),
       sidebarBorder: Color(0xFFEEF2F7),
-      sidebarFg: Color(0xFF64748B),
+      sidebarFg: Color(0xFF5D6B80), // F85:随 muted 同灰
       sidebarHover: Color(0xFFF1F5F9),
       sidebarActiveBg: Color(0xFFECFDF5),
       sidebarActiveFg: Color(0xFF047857),
@@ -262,14 +262,14 @@ class AppColors {
   static const surface = Color(0xFFFFFFFF); // 卡片/容器
   static const surfaceAlt = Color(0xFFF1F5F9); // 次级容器(筛选条等)
   static const fg = Color(0xFF0F172A); // 深色正文
-  static const muted = Color(0xFF64748B); // 石板灰辅助文字
+  static const muted = Color(0xFF5D6B80); // 石板灰辅助文字(F85 与浅色令牌同值)
   static const border = Color(0xFFEEF2F7); // 浅描边
 
-  static const accent = Color(0xFF059669); // 翡翠绿(主操作,替换 v1 御财金)
+  static const accent = Color(0xFF047857); // 翡翠绿(主操作,替换 v1 御财金;F85 与浅色令牌同值)
   static const accentHover = Color(0xFF047857);
   static const accentSoft = Color(0xFFECFDF5); // 翡翠浅背景(激活标签等)
 
-  static const positive = Color(0xFF059669); // 收入绿
+  static const positive = Color(0xFF047857); // 收入绿(F85 与浅色令牌同值)
   static const negative = Color(0xFFE11D48); // 支出红
 
   // 侧边栏(shell 已迁移 context.yucai;静态量仅供未迁移代码引用)。
