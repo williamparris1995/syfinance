@@ -1866,87 +1866,89 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
         : (txnState is TransactionsLoadingMore
             ? txnState.totalCount
             : txns.length);
-    return DataCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('近期交易',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 查看本账户本月交易 → 交易记录页(/transactions 在独立
-                  // branch)。F81 FR-14/ADR-9:入口文案与点进去看到的内容一致
-                  // (该账户加本月);带着进入意图 go —— 交易记录页之前打开过、
-                  // 选了别的账户和范围的话,这次进入也会被替换(页面已挂载时
-                  // 意图经 didUpdateWidget 送达)。
-                  InkWell(
-                    onTap: () => context.go('/transactions',
-                        extra: txnEntryForAccountExtra(widget.id)),
-                    child: Text('查看本账户本月交易',
-                        style: TextStyle(
-                            color: context.yucai.accent, fontSize: 12)),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          // F9 FR-2 轻量控件行：搜索（提交制 —— 回车/清除才触发重查，防逐键
-          // 重载丢焦点）+ 排序四态。口径与交易列表页一致（复用 F7 widget）。
-          Row(
-            children: [
-              Expanded(
-                child: TxnSearchField(
-                  value: filter.searchText ?? '',
-                  onCommit: _onTxnSearchCommit,
+    return LayoutBuilder(
+      builder: (context, constraints) => DataCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('近期交易',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 查看本账户本月交易 → 交易记录页(/transactions 在独立
+                    // branch)。F81 FR-14/ADR-9:入口文案与点进去看到的内容一致
+                    // (该账户加本月);带着进入意图 go —— 交易记录页之前打开过、
+                    // 选了别的账户和范围的话,这次进入也会被替换(页面已挂载时
+                    // 意图经 didUpdateWidget 送达)。
+                    InkWell(
+                      onTap: () => context.go('/transactions',
+                          extra: txnEntryForAccountExtra(widget.id)),
+                      child: Text('查看本账户本月交易',
+                          style: TextStyle(
+                              color: context.yucai.accent, fontSize: 12)),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              TxnSortControl(
-                sortKey: filter.sortKey,
-                sortDir: filter.sortDir,
-                onChanged: _onTxnSortChanged,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (txns.isEmpty)
-            Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text('暂无交易',
-                    style: TextStyle(color: context.yucai.muted, fontSize: 12)),
-              ),
-            )
-          else
-            // F84:公共列表。行用宽表还是卡片看这一栏的宽度(design ADR-3):
-            // 卡片里的 Column 靠起对齐,约束的最小宽度是 0,栏宽取最大宽度;
-            // 打开详情用 go —— 交易详情在别的分支上(F81 ADR-9)。
-            LayoutBuilder(
-              builder: (context, constraints) => TxnList(
-                key: _recentTxnListKey,
-                transactions: txns,
-                byDate: filter.sortKey == TxnSortKey.date,
-                shape: TxnListShape.forWidth(constraints.maxWidth),
-                totals: totals,
-                totalCount: totalCount,
-                hasMore: hasMore,
-                loadingMore: loadingMore,
-                accountOf: (id) => _accountsMap[id],
-                accountNameOf: (id) =>
-                    _accountsMap[id]?.name ?? txnFallbackAccountName(id),
-                onOpenDetail: (id) => context.go('/transactions/$id'),
-                // F84:行上删除成功之后发本页的数据刷新通知——列表(带着当前的
-                // 搜索与排序、回到第一批)、收支统计、账户和挂接持仓一并重拉,
-                // 与本页自己的写操作之后是同一条路(FR-7)。
-                onDeleted: _dataRefresh.bump,
-              ),
+              ],
             ),
-        ],
+            const SizedBox(height: AppSpacing.md),
+            // F9 FR-2 轻量控件行：搜索（提交制 —— 回车/清除才触发重查，防逐键
+            // 重载丢焦点）+ 排序四态。口径与交易列表页一致（复用 F7 widget）。
+            Row(
+              children: [
+                Expanded(
+                  child: TxnSearchField(
+                    value: filter.searchText ?? '',
+                    onCommit: _onTxnSearchCommit,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                TxnSortControl(
+                  sortKey: filter.sortKey,
+                  sortDir: filter.sortDir,
+                  onChanged: _onTxnSortChanged,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (txns.isEmpty)
+              Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(
+                  child: Text('暂无交易',
+                      style: TextStyle(color: context.yucai.muted, fontSize: 12)),
+                ),
+              )
+            else
+              // F84:公共列表。行用宽表还是卡片看这一栏的宽度(design ADR-3):
+              // 栏宽是卡片的外宽——LayoutBuilder 套在卡片外面,量的地方与设计
+              // 实测的 946 / 658 / 562、界线 720 / 560 是同一把尺(卡片里面比外面
+              // 少 42:边框 2 加内边距 20 × 2)。打开详情用 go —— 交易详情在
+              // 别的分支上(F81 ADR-9)。
+              TxnList(
+                  key: _recentTxnListKey,
+                  transactions: txns,
+                  byDate: filter.sortKey == TxnSortKey.date,
+                  shape: TxnListShape.forWidth(constraints.maxWidth),
+                  totals: totals,
+                  totalCount: totalCount,
+                  hasMore: hasMore,
+                  loadingMore: loadingMore,
+                  accountOf: (id) => _accountsMap[id],
+                  accountNameOf: (id) =>
+                      _accountsMap[id]?.name ?? txnFallbackAccountName(id),
+                  onOpenDetail: (id) => context.go('/transactions/$id'),
+                  // F84:行上删除成功之后发本页的数据刷新通知——列表(带着当前的
+                  // 搜索与排序、回到第一批)、收支统计、账户和挂接持仓一并重拉,
+                  // 与本页自己的写操作之后是同一条路(FR-7)。
+                  onDeleted: _dataRefresh.bump,
+              ),
+          ],
+        ),
       ),
     );
   }

@@ -8,9 +8,10 @@
 //     50 笔;搜索、排序、数据刷新回到第一批;
 //   - 行上的操作(FR-6):宽表行右键四项,单击与「复制交易」走路由;删除之后
 //     本页重取列表、收支统计和账户(FR-7);卡片行只有单击。
-//   - 行按栏宽选形态。测试夹具里没有侧栏:窗口宽 900 以上左右排,栏宽 =
-//     (窗口宽 − 88) × 3 ÷ 5 − 42;900 以下上下排。所以 1440 宽栏宽 769(宽表行),
-//     1120 宽 577(卡片行、月节头带小计),1000 宽 505(卡片行、月节头不带小计),
+//   - 行按栏宽选形态。栏宽是「近期交易」卡片的外宽——与设计实测的 946 / 658 /
+//     562 同一把尺。测试夹具里没有侧栏:窗口宽 900 以上左右排,栏宽 =
+//     (窗口宽 − 88) × 3 ÷ 5;900 以下上下排。所以 1440 宽栏宽 811(宽表行),
+//     1120 宽 619(卡片行、月节头带小计),1000 宽 547(卡片行、月节头不带小计),
 //     390 宽 316。
 //
 // harness 照 account_detail_page_test.dart(与路由层 `/accounts/:id` 的
@@ -659,6 +660,23 @@ void main() {
     if (e != null) {
       expect(e.toString(), isNot(contains('txn_list')), reason: '列表自己不溢出');
     }
+  });
+
+  testWidgets('栏宽按卡片的外宽量:1080 宽月节头带小计,1320 宽是宽表行(FR-5)', (t) async {
+    // 卡片 595 宽:到 560,月节头带小计。卡片里面只有 553——按里面的宽度量会
+    // 算成紧凑的(设计实测的 1280 窗口就是这样:卡片 562、里面 520)。
+    await pumpSuite(t, window: const Size(1080, 2400));
+    expect(find.byType(TxnCardRow), findsNWidgets(4));
+    expect(find.text('收入 12,000.00'), findsOneWidget);
+    expect(find.text('2026 年 12 月 · 3 笔'), findsNothing);
+    expect(t.takeException(), isNull, reason: '完整的月节头在 595 宽不溢出');
+
+    // 卡片 739 宽:到 720,宽表行(里面只有 697)。
+    t.view.physicalSize = const Size(1320, 1100);
+    await t.pumpAndSettle();
+    expect(find.byType(TxnTableHeaderBand), findsOneWidget);
+    expect(find.byType(TxnWideRow), findsNWidgets(4));
+    expect(t.takeException(), isNull, reason: '宽表行在 739 宽不溢出');
   });
 
   testWidgets('没有交易:只有搜索框、排序控件和「暂无交易」(FR-8)', (t) async {

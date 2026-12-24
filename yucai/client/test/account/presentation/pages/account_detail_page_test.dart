@@ -1554,6 +1554,12 @@ void main() {
   testWidgets(
       'recent txn row (F84 shared card): expense → name + account + category chip + time + red amount '
       '(from transactionTime)', (tester) async {
+    // 栏宽按卡片的外宽量(F84):缺省的 800 宽窗口里卡片 728 宽,按界线是宽表行;
+    // 这一条钉的是卡片行的长相,放到 760 宽(卡片 688)上看。
+    tester.view.physicalSize = const Size(760, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     // list 必须返回 asset + expense 账户，供 entries 解析分类/账户名。
     final accounts = [
       _account(name: '现金'),
@@ -1602,6 +1608,12 @@ void main() {
   testWidgets(
       'recent txn row: income → 绿色金额；transactionTime null → MM-dd fallback',
       (tester) async {
+    // 栏宽按卡片的外宽量(F84):缺省的 800 宽窗口里卡片 728 宽,按界线是宽表行;
+    // 这一条钉的是卡片行的长相,放到 760 宽(卡片 688)上看。
+    tester.view.physicalSize = const Size(760, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final accounts = [
       _account(name: '现金'),
       Account(
@@ -2948,6 +2960,12 @@ void main() {
   // 文字用制表符接在后面;近期交易是公共列表(F84):月节头、日表头各占一行,
   // 卡片行上名称与账户小字在一个格里(之间是空格),金额另起一格。
   testWidgets('F82 全选:首屏下面的近期交易、统计、账户信息都进选区(FR-10)', (tester) async {
+    // 栏宽按卡片的外宽量(F84):缺省的 800 宽窗口里卡片 728 宽,按界线是宽表行;
+    // 这一条钉的是卡片行的长相,放到 760 宽(卡片 688)上看。
+    tester.view.physicalSize = const Size(760, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final now = DateTime.now(); // 夹具的两天在当月
     await pumpPage(tester);
     expect(find.text('交易 t1'), findsNothing, reason: '夹具前提:近期交易还没建出来');
