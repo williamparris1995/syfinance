@@ -261,8 +261,10 @@ class TransactionLocalDataSource {
         p.withTotals ? _totalsOf(filtered, typeByAccount!) : null;
 
     // 排序(F7 FR-3):键=日期/金额 × 方向=升/降 四态。
-    // tie-break 恒定 transactionDate DESC + id DESC(ADR-2 稳定序),不随
-    // sortDir 翻转;默认(date,desc)与既有比较器逐位一致(NFR-1)。
+    // 按日期排序时,同一天里再比时间(2026-12-24 收尾裁定③):降序时晚的在上,
+    // 升序时早的在上;没有记时间的交易排在有时间之后。
+    // 其余 tie-break 恒定:transactionDate DESC → transactionTime DESC → id
+    // DESC(ADR-2 稳定序),不随 sortDir 翻转。
     Map<String, int>? totalDebitById;
     if (p.sortKey == TxnSortKey.amount) {
       // 金额口径(ADR-3)= Σdebit(复式 invariant 下 Σdebit==Σcredit,
@@ -271,6 +273,11 @@ class TransactionLocalDataSource {
         for (final t in filtered) t.id: t.totalDebitCents,
       };
     }
+    // 时间键预先算一次:比较器里不做 DateTime 运算(一万笔的排序要在 1 秒内,
+    // F7 NFR-3)。没有时间的取最小值。
+    final timeKeyById = {
+      for (final t in filtered) t.id: _timeKey(t.transactionTime),
+    };
     filtered.sort((a, b) {
       int primary;
       if (p.sortKey == TxnSortKey.amount) {
@@ -278,12 +285,19 @@ class TransactionLocalDataSource {
         primary = p.sortDir == TxnSortDir.asc ? -byAmount : byAmount;
       } else {
         final byDate = b.transactionDate.compareTo(a.transactionDate);
-        primary = p.sortDir == TxnSortDir.asc ? -byDate : byDate;
+        if (byDate != 0) {
+          primary = p.sortDir == TxnSortDir.asc ? -byDate : byDate;
+        } else {
+          final byTime = timeKeyById[b.id]!.compareTo(timeKeyById[a.id]!);
+          primary = p.sortDir == TxnSortDir.asc ? -byTime : byTime;
+        }
       }
       if (primary != 0) return primary;
-      // 恒定 tie-break:transactionDate DESC → id DESC。
+      // 恒定 tie-break:transactionDate DESC → transactionTime DESC → id DESC。
       final tieByDate = b.transactionDate.compareTo(a.transactionDate);
-      return tieByDate != 0 ? tieByDate : b.id.compareTo(a.id);
+      if (tieByDate != 0) return tieByDate;
+      final tieByTime = timeKeyById[b.id]!.compareTo(timeKeyById[a.id]!);
+      return tieByTime != 0 ? tieByTime : b.id.compareTo(a.id);
     });
 
     final offset = int.tryParse(p.pageToken ?? '') ?? 0;
@@ -637,6 +651,13 @@ class TransactionLocalDataSource {
         createdAt: head.createdAt,
         updatedAt: head.updatedAt,
       );
+
+  /// 排序用的时间键:有时间的取微秒数;没有时间的取比任何时间都小的数,
+  /// 同一天里排在有时间的交易之后(见 list 的排序注释)。
+  static const int _noTimeKey = -1 << 62;
+
+  int _timeKey(DateTime? time) =>
+      time == null ? _noTimeKey : time.microsecondsSinceEpoch;
 
   DateTime? _parseTime(String rfc3339) => rfc3339.isEmpty
       ? null

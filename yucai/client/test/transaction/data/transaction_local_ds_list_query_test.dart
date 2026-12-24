@@ -3,6 +3,8 @@
 // 夹具照抄 transaction_local_ds_test.dart 的模式:内存 drift 库 + 手工种子。
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:uuid/data.dart';
+import 'package:uuid/uuid.dart';
 
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
@@ -12,6 +14,15 @@ import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
+
+/// 顺序 id:随写入先后递增——用来把「按 id 排」和「按时间排」区分开。
+class _SeqUuid extends Uuid {
+  int n = 0;
+
+  @override
+  String v4({Map<String, dynamic>? options, V4Options? config}) =>
+      'id-${(n++).toString().padLeft(4, '0')}';
+}
 
 void main() {
   late db.AppDatabase database;
@@ -59,8 +70,9 @@ void main() {
   /// 种子交易:直接走 DS 写路径(recordTransaction),借方/贷方分录显式给定,
   /// 金额排序口径(Σdebit)由分录形态精确控制。
   Future<Transaction> seedTxn(DateTime date, String description,
-      List<(String accountId, int debit, int credit)> legs) {
-    return ds.recordTransaction(RecordTransactionParams(
+      List<(String accountId, int debit, int credit)> legs,
+      {TransactionLocalDataSource? on}) {
+    return (on ?? ds).recordTransaction(RecordTransactionParams(
       transactionDate: date,
       description: description,
       entries: [
@@ -150,7 +162,7 @@ void main() {
   });
 
   group('排序四态(FR-3)', () {
-    test('date asc/desc:方向随 sortDir,同日 tie 恒 id DESC', () async {
+    test('date asc/desc:方向随 sortDir;同一天、都没记时间时 tie 恒 id DESC', () async {
       final cash = await seedAccount('cash', 1, AccountCategory.savings);
       final a = await seedTxn(DateTime.utc(2026, 8, 1), 'd1',
           [(cash, 100, 0), (cash, 0, 100)]);
@@ -175,6 +187,68 @@ void main() {
           [a.id, laterSameDay.id, earlierSameDay.id, b.id]);
     });
 
+    test('同一天里按时间排:降序时晚的在上,升序时早的在上;没记时间的排在有时间之后',
+        () async {
+      // 2026-12-24 收尾裁定③:日期相同再比时间。id 随写入先后递增,而写入的先后
+      // 与时间的先后故意相反——只按 id 排的话,顺序正好倒过来。
+      final seq = TransactionLocalDataSource(
+          database, BalanceLocalUpdater(database), uuid: _SeqUuid());
+      final cash = await seedAccount('cash', 1, AccountCategory.savings);
+      final legs = [(cash, 100, 0), (cash, 0, 100)];
+      Future<Transaction> at(String description, String time) =>
+          seq.recordExpense(RecordExpenseParams(
+            transactionDate: DateTime.utc(2026, 8, 2),
+            expenseAccountId: cash,
+            assetAccountId: cash,
+            amountCents: 100,
+            description: description,
+            transactionTime: time,
+          ));
+      await at('evening', '2026-08-02T19:10:00+08:00');
+      await at('noon', '2026-08-02T12:30:00+08:00');
+      await at('morning', '2026-08-02T08:05:00+08:00');
+      await seedTxn(DateTime.utc(2026, 8, 2), 'no time', legs, on: seq);
+      await seedTxn(DateTime.utc(2026, 8, 1), 'other day', legs, on: seq);
+
+      final desc = await seq.list(const ListTransactionsParams(
+          sortKey: TxnSortKey.date, sortDir: TxnSortDir.desc));
+      expect(desc.transactions.map((t) => t.description),
+          ['evening', 'noon', 'morning', 'no time', 'other day']);
+
+      final asc = await seq.list(const ListTransactionsParams(
+          sortKey: TxnSortKey.date, sortDir: TxnSortDir.asc));
+      expect(asc.transactions.map((t) => t.description),
+          ['other day', 'no time', 'morning', 'noon', 'evening']);
+    });
+
+    test('amount 同额、同一天:按时间降序(没记时间的在后),不随方向翻转', () async {
+      final seq = TransactionLocalDataSource(
+          database, BalanceLocalUpdater(database), uuid: _SeqUuid());
+      final cash = await seedAccount('cash', 1, AccountCategory.savings);
+      final legs = [(cash, 500, 0), (cash, 0, 500)];
+      Future<Transaction> at(String description, String time) =>
+          seq.recordExpense(RecordExpenseParams(
+            transactionDate: DateTime.utc(2026, 8, 3),
+            expenseAccountId: cash,
+            assetAccountId: cash,
+            amountCents: 500,
+            description: description,
+            transactionTime: time,
+          ));
+      await at('evening', '2026-08-03T19:10:00+08:00');
+      await at('noon', '2026-08-03T12:30:00+08:00');
+      await seedTxn(DateTime.utc(2026, 8, 3), 'no time', legs, on: seq);
+      await seedTxn(DateTime.utc(2026, 8, 1), 'other day', legs, on: seq);
+      const expected = ['evening', 'noon', 'no time', 'other day'];
+
+      for (final dir in [TxnSortDir.desc, TxnSortDir.asc]) {
+        final r = await seq.list(
+            ListTransactionsParams(sortKey: TxnSortKey.amount, sortDir: dir));
+        expect(r.transactions.map((t) => t.description), expected,
+            reason: '$dir');
+      }
+    });
+
     test('amount asc/desc:按 Σdebit 比较(转账/复合交易口径,ADR-3)', () async {
       final cash = await seedAccount('cash', 1, AccountCategory.savings);
       final card = await seedAccount('card', 1, AccountCategory.creditCard);
@@ -197,7 +271,7 @@ void main() {
       expect(asc.transactions.map((t) => t.id), [small.id, mid.id, big.id]);
     });
 
-    test('amount 同额 tie-break:恒 transactionDate DESC + id DESC,不随方向翻转',
+    test('amount 同额 tie-break(都没记时间):恒 transactionDate DESC + id DESC,不随方向翻转',
         () async {
       final cash = await seedAccount('cash', 1, AccountCategory.savings);
       // 四笔等额(Σdebit=500),日期 08-01 / 08-02 / 08-03×2。
