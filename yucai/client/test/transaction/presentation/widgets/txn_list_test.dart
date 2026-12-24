@@ -1,13 +1,17 @@
-// F84 任务 1:公共列表的纯逻辑——分组、展开、日笔数、账户取值、行的形态按栏宽。
+// F84:公共列表——任务 1 的纯逻辑(分组、展开、日笔数、账户取值、行的形态按
+// 栏宽),任务 2 的部件(整块的 TxnList、页脚)。
 // 示例数据同 spec:演示储蓄卡上的四笔,日期降序——午饭 12-21、地铁 12-19、
 // 工资 12-15、聚餐 11-28。
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
+import 'package:yucai_client/core/theme/app_theme.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list_rows.dart';
 
 const _cash = Account(
   id: 'a-cash',
@@ -99,6 +103,48 @@ List<Transaction> get _sample => [_lunch, _subway, _salary, _dinner];
 
 const _totalsForCount = TxnTotals(countByDay: {'2026-12-21': 80});
 const _oneDay = TxnTotals(countByDay: {'2026-12-21': 1});
+
+List<Account> get _accounts => [_cash, _food, _traffic, _salaryAcct];
+
+/// 示例数据的合计:12 月 3 笔、收入 12,000.00、支出 41.00;11 月 1 笔、支出 42.00。
+const _totals = TxnTotals(
+  byMonth: {
+    '2026-12': TxnMonthTotals(
+      count: 3,
+      incomeCents: 1200000,
+      expenseCents: 4100,
+    ),
+    '2026-11': TxnMonthTotals(count: 1, incomeCents: 0, expenseCents: 4200),
+  },
+  countByDay: {
+    '2026-12-21': 1,
+    '2026-12-19': 1,
+    '2026-12-15': 1,
+    '2026-11-28': 1,
+  },
+);
+
+Widget _app(Widget child, {double? width}) => MaterialApp(
+  theme: AppTheme.light(),
+  home: Scaffold(
+    body: SingleChildScrollView(
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: width == null ? child : SizedBox(width: width, child: child),
+      ),
+    ),
+  ),
+);
+
+TxnList _list({bool byDate = true, double? width}) => TxnList(
+  transactions: _sample,
+  byDate: byDate,
+  shape: width == null ? TxnListShape.mobile : TxnListShape.forWidth(width),
+  totals: _totals,
+  totalCount: 4,
+  accountOf: (id) => txnAccountOf(_accounts, id),
+  accountNameOf: (id) => txnAccountNameOf(_accounts, id),
+);
 
 void main() {
   group('groupTxnsByMonth', () {
@@ -204,6 +250,114 @@ void main() {
     test('栏宽不到 560 月节头只写月份和笔数', () {
       expect(TxnListShape.forWidth(560).compactMonth, isFalse);
       expect(TxnListShape.forWidth(559.9).compactMonth, isTrue);
+    });
+  });
+
+  group('TxnList(整块)', () {
+    testWidgets('栏宽 720:表头带、带星期的日表头、宽表行', (t) async {
+      await t.pumpWidget(_app(_list(width: 720), width: 720));
+      expect(find.byType(TxnTableHeaderBand), findsOneWidget);
+      expect(find.byType(TxnWideRow), findsNWidgets(4));
+      expect(find.byType(TxnCardRow), findsNothing);
+      expect(find.text('12 月 21 日 · 周一 · 1 笔'), findsOneWidget);
+      expect(find.text('已全部加载 · 共 4 笔'), findsOneWidget);
+      expect(t.takeException(), isNull, reason: '宽表行在 720 不溢出');
+    });
+
+    testWidgets('栏宽 719:没有表头带;卡片行和不带星期的日表头', (t) async {
+      await t.pumpWidget(_app(_list(width: 719), width: 719));
+      expect(find.byType(TxnTableHeaderBand), findsNothing);
+      expect(find.byType(TxnCardRow), findsNWidgets(4));
+      expect(find.byType(TxnDayBand), findsNothing);
+      expect(find.text('12 月 21 日 · 1 笔'), findsOneWidget);
+      expect(t.takeException(), isNull, reason: '卡片行在 719 不溢出');
+    });
+
+    testWidgets('月节头:栏宽到 560 写笔数和收支小计,不到只写月份和笔数', (t) async {
+      await t.pumpWidget(_app(_list(width: 560), width: 560));
+      expect(find.text('2026 年 12 月'), findsOneWidget);
+      expect(find.text('3 笔'), findsOneWidget);
+      expect(find.text('收入 12,000.00'), findsOneWidget);
+      expect(find.text('支出 41.00'), findsOneWidget);
+      expect(t.takeException(), isNull, reason: '完整的月节头在 560 不溢出');
+      await t.pumpWidget(_app(_list(width: 559), width: 559));
+      expect(find.text('2026 年 12 月 · 3 笔'), findsOneWidget);
+      expect(find.text('收入 12,000.00'), findsNothing);
+    });
+
+    testWidgets('按金额排序:没有月节头和日表头,只有行和页脚', (t) async {
+      await t.pumpWidget(_app(_list(byDate: false, width: 560), width: 560));
+      expect(find.byType(TxnMonthBand), findsNothing);
+      expect(find.byType(TxnDayBand), findsNothing);
+      expect(find.byType(TxnDayHeader), findsNothing);
+      expect(find.byType(TxnCardRow), findsNWidgets(4));
+      expect(find.byType(TxnListFooter), findsOneWidget);
+    });
+
+    testWidgets('点一张卡片、点一行宽表,都回调这一笔的 id', (t) async {
+      final opened = <String>[];
+      for (final width in [719.0, 720.0]) {
+        await t.pumpWidget(
+          _app(
+            TxnList(
+              transactions: _sample,
+              byDate: true,
+              shape: TxnListShape.forWidth(width),
+              totals: _totals,
+              totalCount: 4,
+              accountOf: (id) => txnAccountOf(_accounts, id),
+              accountNameOf: (id) => txnAccountNameOf(_accounts, id),
+              onOpenDetail: opened.add,
+            ),
+            width: width,
+          ),
+        );
+        await t.tap(find.text('午饭'));
+        await t.pump();
+      }
+      expect(opened, ['t-lunch', 't-lunch']);
+    });
+  });
+
+  group('TxnListFooter', () {
+    testWidgets('加载中是转圈;还有更多「已显示 N 笔 · 共 M 笔」;没有了「已全部加载 · 共 M 笔」', (t) async {
+      await t.pumpWidget(
+        _app(
+          const TxnListFooter(
+            loadingMore: true,
+            hasMore: true,
+            shownCount: 50,
+            totalCount: 120,
+            surfaceBand: true,
+          ),
+        ),
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.textContaining('笔'), findsNothing);
+      await t.pumpWidget(
+        _app(
+          const TxnListFooter(
+            loadingMore: false,
+            hasMore: true,
+            shownCount: 50,
+            totalCount: 120,
+            surfaceBand: true,
+          ),
+        ),
+      );
+      expect(find.text('已显示 50 笔 · 共 120 笔'), findsOneWidget);
+      await t.pumpWidget(
+        _app(
+          const TxnListFooter(
+            loadingMore: false,
+            hasMore: false,
+            shownCount: 120,
+            totalCount: 120,
+            surfaceBand: false,
+          ),
+        ),
+      );
+      expect(find.text('已全部加载 · 共 120 笔'), findsOneWidget);
     });
   });
 }
