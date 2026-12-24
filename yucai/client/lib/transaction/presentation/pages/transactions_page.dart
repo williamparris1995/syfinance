@@ -20,7 +20,7 @@ import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/txn_calendar.dart'
-    show txnDayKey, txnMonthKey;
+    show txnDayKey;
 import 'package:yucai_client/transaction/domain/txn_range.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
@@ -28,6 +28,7 @@ import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dar
 import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_range_button.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_split_summary.dart';
 import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
@@ -74,7 +75,7 @@ class TransactionsPage extends StatelessWidget {
   /// 无限滚动首页/追加页大小（反馈#2-B 拍板 50）。路由层首查与本页内的
   /// 筛选/回拉/滚动追加共用同一常量;account_detail 近期交易不经过本页,
   /// 仍走事件默认 pageSize 100(F9 口径,见 TransactionBloc)。
-  static const int listPageSize = 50;
+  static const int listPageSize = txnListPageSize;
 
   /// 测试可注入预构造 bloc；生产路径留空，bloc 由路由层 BlocProvider 提供。
   final TransactionBloc? bloc;
@@ -316,10 +317,6 @@ class _Content extends StatefulWidget {
 }
 
 class _ContentState extends State<_Content> {
-  /// 滚动加载触发阈值(#2-B):距底不足 400px 时追加下一页(预取一段
-  /// 滚动余量,避免用户看到加载底)。
-  static const double _loadMoreEdge = 400;
-
   /// 附着页面主滚动,仅用于读取**定形后**的距底 extent(见
   /// [_onScrollNotification] 的估值坑)。
   final ScrollController _scrollController = ScrollController();
@@ -358,7 +355,7 @@ class _ContentState extends State<_Content> {
 
   void _maybeRequestLoadMore() {
     if (!_scrollController.hasClients) return;
-    if (_scrollController.position.extentAfter >= _loadMoreEdge) return;
+    if (_scrollController.position.extentAfter >= txnLoadMoreEdge) return;
     final bloc = context.read<TransactionBloc>();
     final s = bloc.state;
     if (s is! TransactionsLoaded || !s.hasMore) return;
@@ -408,7 +405,7 @@ class _ContentState extends State<_Content> {
         // #2-B 分组展开模型:月份组 → 日组 → 行,序保持输入序(默认日期倒序;
         // F81 FR-5:升序时最早的月份在最上面)。按金额排序时不分段(F81 FR-6)。
         final byDate = _filter.sortKey == TxnSortKey.date;
-        final months = byDate ? _groupByMonth(_txns) : const <_MonthGroup>[];
+        final months = byDate ? groupTxnsByMonth(_txns) : const <TxnMonthGroup>[];
         final empty = _txns.isEmpty;
         final items = <_TxnListItem>[
           _TxnListItem.headerBlock(),
@@ -527,8 +524,8 @@ class _ContentState extends State<_Content> {
         return isMobile
             ? _MobileTxnCard(
                 txn: txn,
-                accountNameOf: (id) => _accountNameOf(accounts, id),
-                accountOf: (id) => _accountOf(accounts, id),
+                accountNameOf: (id) => txnAccountNameOf(accounts, id),
+                accountOf: (id) => txnAccountOf(accounts, id),
                 onTap: () => widget.onOpenDetail(txn.id),
               )
             // 无整卡包裹后,行落在 surface 色带上(与 surfaceAlt 分隔条
@@ -537,8 +534,8 @@ class _ContentState extends State<_Content> {
                 color: context.yucai.surface,
                 child: _TxTableRow(
                   txn: txn,
-                  accountNameOf: (id) => _accountNameOf(accounts, id),
-                  accountOf: (id) => _accountOf(accounts, id),
+                  accountNameOf: (id) => txnAccountNameOf(accounts, id),
+                  accountOf: (id) => txnAccountOf(accounts, id),
                   onOpenDetail: widget.onOpenDetail,
                   onDeleted: widget.onRowDeleted,
                 ),
@@ -715,52 +712,6 @@ class _ContentState extends State<_Content> {
     return opts;
   }
 
-  /// 按月分组(F81 FR-5):外层月份组、组内按日历日分组,组序保持输入序(输入默认
-  /// 日期倒序;升序时最早的月份在最上面)。
-  ///
-  /// 只分组,不算小计:笔数与收支小计是整月的数,节头取状态里的合计
-  /// (`totals.byMonth` / `countByDay`),不受分页影响。键直接读存储日期的
-  /// 年月日,不在循环里取日历日(本机构造一个本地 DateTime 约 40 微秒,见
-  /// `txn_calendar.dart`)。
-  List<_MonthGroup> _groupByMonth(List<Transaction> txns) {
-    final months = <String, _MonthGroup>{};
-    for (final t in txns) {
-      final d = t.transactionDate;
-      final monthKey = txnMonthKey(d);
-      final group = months.putIfAbsent(
-          monthKey, () => _MonthGroup(monthKey, d.year, d.month));
-      group.days.putIfAbsent(txnDayKey(d), () => <Transaction>[]).add(t);
-    }
-    return months.values.toList();
-  }
-
-  Account? _accountOf(List<Account> accounts, String id) {
-    for (final a in accounts) {
-      if (a.id == id) return a;
-    }
-    return null;
-  }
-
-  String _accountNameOf(List<Account> accounts, String id) {
-    for (final a in accounts) {
-      if (a.id == id) return a.name;
-    }
-    return id.length > 6 ? '#${id.substring(0, 6)}' : '#$id';
-  }
-}
-
-/// 月份组(F81 FR-5 分组展开模型的组节点):年月 + 组内按日历日分组
-/// (LinkedHashMap 保序)。小计不在这里:取合计里的 `byMonth`(键见
-/// [key]),是整月的数。
-class _MonthGroup {
-  _MonthGroup(this.key, this.year, this.month)
-      : days = <String, List<Transaction>>{};
-
-  /// 月键,形如 `2026-12`,与合计的 `byMonth`、`countByDay` 同一个拼法。
-  final String key;
-  final int year;
-  final int month;
-  final Map<String, List<Transaction>> days;
 }
 
 class _Header extends StatelessWidget {
@@ -902,7 +853,7 @@ sealed class _TxnListItem {
   factory _TxnListItem.tableHeader() = _TxnTableHeaderBandItem;
 
   /// 月份节头(年月 + 整月笔数 + 收入/支出小计)。
-  factory _TxnListItem.monthHeader(_MonthGroup month) = _TxnMonthHeader;
+  factory _TxnListItem.monthHeader(TxnMonthGroup month) = _TxnMonthHeader;
 
   /// 日表头(日期 + 星期 + 当天笔数)。
   factory _TxnListItem.dayHeader(DateTime day) = _TxnDayHeader;
@@ -934,7 +885,7 @@ class _TxnTableHeaderBandItem extends _TxnListItem {
 
 class _TxnMonthHeader extends _TxnListItem {
   const _TxnMonthHeader(this.month);
-  final _MonthGroup month;
+  final TxnMonthGroup month;
 }
 
 class _TxnDayHeader extends _TxnListItem {
@@ -998,7 +949,7 @@ class _MonthRow extends StatelessWidget {
     this.compact = false,
   });
 
-  final _MonthGroup month;
+  final TxnMonthGroup month;
 
   /// 当前筛选条件下的合计;月小计取它的 `byMonth`。
   final TxnTotals? totals;

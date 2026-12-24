@@ -90,8 +90,8 @@ class TxnListShape {
 sealed class TxnListEntry {
   const TxnListEntry();
   const factory TxnListEntry.month(TxnMonthGroup month) = TxnMonthItem;
-  const factory TxnListEntry.day(DateTime day) = TxnDayEntry;
-  const factory TxnListEntry.row(Transaction txn) = TxnRowEntry;
+  const factory TxnListEntry.day(DateTime day) = TxnDayItem;
+  const factory TxnListEntry.row(Transaction txn) = TxnRowItem;
 }
 
 List<TxnListEntry> expandTxnList(List<Transaction> txns, {required bool byDate});
