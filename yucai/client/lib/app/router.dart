@@ -89,6 +89,7 @@ import 'package:yucai_client/transaction/presentation/pages/transaction_form_pag
 import 'package:yucai_client/transaction/presentation/pages/transactions_page.dart';
 import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
 
 /// Bind-only route prefixes: cloud/session-bound pages guests may not open.
 /// Business routes are guest-accessible (offline-first, R6 FR-2); the server
@@ -254,8 +255,10 @@ GoRouter buildRouter(
                             create: (_) {
                               final b = TransactionBloc(
                                   getIt<TransactionRepository>());
+                              // F84:近期交易每批 50 笔,与交易记录页用同一个常量。
                               b.add(LoadTransactionsRequested(
-                                  filter: TxnFilterState(accountId: id)));
+                                  filter: TxnFilterState(accountId: id),
+                                  pageSize: txnListPageSize));
                               b.add(LoadSummaryRequested(
                                   year: now.year,
                                   month: now.month,

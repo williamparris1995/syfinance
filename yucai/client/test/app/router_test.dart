@@ -85,6 +85,7 @@ import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/pages/transactions_page.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
 import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/report/domain/report_assembly_service.dart';
 import 'package:yucai_client/report/presentation/financial_report_bloc.dart';
@@ -1332,6 +1333,24 @@ void main() {
     final now = DateTime.now();
     expect(calls.last.dateFrom, DateTime(now.year, now.month, 1));
     expect(calls.last.dateTo, DateTime(now.year, now.month + 1, 0));
+  });
+
+  testWidgets('/accounts/:id 首查:按账户、每批 50 笔(F84)', (t) async {
+    when(() => getIt<AccountRepository>().list())
+        .thenAnswer((_) async => dartz.Right([_account()]));
+    when(() => getIt<AccountRepository>().getById(any()))
+        .thenAnswer((_) async => dartz.Right(_account()));
+    final calls = recordListCalls();
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go('/accounts/a1');
+    await pumpShell(t, router, authBloc);
+
+    final first = calls.firstWhere((c) => c.accountId == 'a1' && c.dateFrom == null,
+        orElse: () => throw StateError('没有账户详情页的首查'));
+    expect(first.pageSize, txnListPageSize,
+        reason: 'F84:账户详情页的近期交易每批 50 笔');
+    expect(first.pageToken, isNull);
   });
 
   testWidgets('账户详情页入口:本次运行还没打开过交易记录页,点进去是该账户加本月(FR-14)',
