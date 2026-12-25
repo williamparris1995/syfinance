@@ -302,11 +302,11 @@ void main() {
 
     // label/pill 语义色(muted/positive 晨白档)。
     expect(t.widget<Text>(find.text('总净资产')).style?.color,
-        const Color(0xFF64748B));
+        const Color(0xFF5D6B80));
     final pill = t
         .widgetList<Text>(find.byType(Text))
         .firstWhere((x) => (x.data ?? '').contains('个账户'));
-    expect(pill.style?.color, const Color(0xFF059669));
+    expect(pill.style?.color, const Color(0xFF047857));
 
     // 金晕保留(ADR-4 单值 0.18 随 prototype .glow 单一定义)。
     final glow = glowIn(hero);

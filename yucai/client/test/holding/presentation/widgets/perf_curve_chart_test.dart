@@ -173,8 +173,8 @@ void main() {
 
     final chart = t.widget<LineChart>(find.byType(LineChart));
     final benchBar = chart.data.lineBarsData[1];
-    // F4-P2:基准灰 #8A8A8A → muted 令牌(裸 MaterialApp 回落亮板 #64748B)。
-    expect(benchBar.color, const Color(0xFF64748B));
+    // F4-P2:基准灰 #8A8A8A → muted 令牌(裸 MaterialApp 回落亮板 #5D6B80)。
+    expect(benchBar.color, const Color(0xFF5D6B80));
     expect(benchBar.barWidth, 1.4);
     expect(benchBar.dashArray, [4, 3]);
     // portfolio barWidth 1.8(主位更粗)。

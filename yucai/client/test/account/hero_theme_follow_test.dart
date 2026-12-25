@@ -243,11 +243,11 @@ void main() {
         findsNothing);
     expect(gradientBorderIn(hero), findsNothing);
 
-    // 名称 fg(#0F172A)/label muted(#64748B)晨白档。
+    // 名称 fg(#0F172A)/label muted(#5D6B80)晨白档。
     expect(t.widget<Text>(find.text('现金')).style?.color,
         const Color(0xFF0F172A));
     expect(t.widget<Text>(find.text('可用余额')).style?.color,
-        const Color(0xFF64748B));
+        const Color(0xFF5D6B80));
 
     // 金晕保留(ADR-4 单值 0.18,prototype .glow 单一定义)。
     final glow = glowIn(hero);
