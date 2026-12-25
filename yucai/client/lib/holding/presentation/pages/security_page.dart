@@ -27,9 +27,11 @@ import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/selection/tracked_list_view.dart';
+import 'package:yucai_client/core/text/name_collation.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
+import 'package:yucai_client/core/widgets/sort_control.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
@@ -51,12 +53,26 @@ class SecurityPage extends StatefulWidget {
   State<SecurityPage> createState() => _SecurityPageState();
 }
 
+/// F83:证券页的排序项,声明顺序就是菜单顺序(design ADR-3)。
+enum _SecuritySort {
+  codeAsc('代码升序'),
+  codeDesc('代码降序'),
+  nameDesc('名称降序'),
+  nameAsc('名称升序');
+  const _SecuritySort(this.label);
+  final String label;
+}
+
 class _SecurityPageState extends State<SecurityPage> {
   final _searchCtrl = TextEditingController();
   Timer? _debounce;
   // 类型筛选 chip(对齐 OD .chips 全部/股票/ETF/基金 + count)。前端过滤,
   // 不走 backend:保持 chip 计数稳定(全量始终可见),交互零延迟。
   SecurityType? _typeFilter;
+
+  /// F83:选中的排序,null = 默认顺序(本页原本不排,按仓库返回的先后)。页面
+  /// 自己的状态,和类型筛选一起留着(FR-6);页面重新建立时回到默认。
+  _SecuritySort? _sort;
 
   @override
   void initState() {
@@ -104,6 +120,27 @@ class _SecurityPageState extends State<SecurityPage> {
       if (probe == null) return const [];
     }
   }
+
+  /// F83 FR-2:排的是类型筛选之后的 [source]。没选排序时原样返回(本页原本不排,
+  /// 按仓库返回的先后 —— 默认顺序一个字不改);选了排序才复制一份再排,值相同
+  /// 的按名称升序,名称也相同按 id(FR-3)。
+  List<Security> _sortedOf(List<Security> source) {
+    final s = _sort;
+    if (s == null) return source;
+    return [...source]..sort(
+      (a, b) => thenByName(_primaryOf(a, b, s), a.name, a.id, b.name, b.id),
+    );
+  }
+
+  /// F83 FR-2、FR-3:主比较键。代码不分大小写([compareByCode]),名称按拼音
+  /// ([compareByName]);降序 = 升序的结果取负。值相同的收尾(名称升序,再按
+  /// id)由 [thenByName] 做。
+  int _primaryOf(Security a, Security b, _SecuritySort s) => switch (s) {
+    _SecuritySort.codeAsc => compareByCode(a.symbol, b.symbol),
+    _SecuritySort.codeDesc => -compareByCode(a.symbol, b.symbol),
+    _SecuritySort.nameAsc => compareByName(a.name, b.name),
+    _SecuritySort.nameDesc => -compareByName(a.name, b.name),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -159,6 +196,9 @@ class _SecurityPageState extends State<SecurityPage> {
     final filtered = _typeFilter == null
         ? securities
         : securities.where((s) => s.securityType == _typeFilter).toList();
+    // F83 FR-2:排序作用在筛选之后。搜索走后端,搜出来的结果就是这份 securities,
+    // 所以排序也就作用在搜索结果上(FR-5);说明行的计数不随排序变。
+    final sorted = _sortedOf(filtered);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -176,7 +216,22 @@ class _SecurityPageState extends State<SecurityPage> {
               children: [
                 _PageHead(count: securities.length),
                 const SizedBox(height: AppSpacing.md),
-                _searchField(),
+                // F83 FR-1:搜索框改成搜索行 —— 搜索框占满,右端是排序控件
+                // (裁定⑨、design ADR-2)。搜索框自己不动,300 毫秒即时筛照旧。
+                Row(
+                  children: [
+                    Expanded(child: _searchField()),
+                    const SizedBox(width: AppSpacing.sm),
+                    SortControl<_SecuritySort>(
+                      options: [
+                        for (final s in _SecuritySort.values)
+                          SortOption(value: s, label: s.label),
+                      ],
+                      value: _sort,
+                      onChanged: (v) => setState(() => _sort = v),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: AppSpacing.md),
                 const _ProviderBar(),
                 const SizedBox(height: AppSpacing.md),
@@ -203,7 +258,7 @@ class _SecurityPageState extends State<SecurityPage> {
                   )
                 else
                   _SecurityList(
-                    securities: filtered,
+                    securities: sorted,
                     submitting: state is HoldingSubmitting,
                   ),
               ],
