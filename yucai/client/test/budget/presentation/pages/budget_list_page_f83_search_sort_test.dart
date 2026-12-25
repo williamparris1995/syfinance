@@ -203,14 +203,49 @@ void main() {
       '娱乐开销',
       '交通费',
     ]);
+    await pickSort(t, '已用比例降序');
+    expect(visualOrder(t, sixNames), [
+      '伙食费',
+      '学习基金',
+      '房租',
+      '交通费',
+      '娱乐开销',
+      '本月预算',
+    ]);
+    // 平铺只剩筛选片;这个顺序和默认的分组顺序相同,靠这一句区分。
+    expect(find.text('超支'), findsOneWidget);
+    await pickSort(t, '预算金额升序');
+    expect(visualOrder(t, sixNames), [
+      '交通费',
+      '娱乐开销',
+      '学习基金',
+      '本月预算',
+      '伙食费',
+      '房租',
+    ]);
+    await pickSort(t, '名称降序');
+    expect(visualOrder(t, sixNames), [
+      '娱乐开销',
+      '学习基金',
+      '交通费',
+      '伙食费',
+      '房租',
+      '本月预算',
+    ]);
   });
 
   testWidgets('搜名称,清除恢复;和状态筛选、排序一起用(F83 FR-4)', (t) async {
     await openPage(t, six);
     await pickSort(t, '名称升序');
+    // 控件面回显当前排序。
+    expect(find.text('名称升序'), findsOneWidget);
     await search(t, '费');
     expect(visualOrder(t, ['伙食费', '交通费']), ['伙食费', '交通费']);
     expect(find.text('房租'), findsNothing);
+    // 任意位置:取名称中间的字(F83 FR-4)。
+    await search(t, '食');
+    expect(find.text('伙食费'), findsOneWidget);
+    expect(find.text('交通费'), findsNothing);
     await t.tap(find.byTooltip('清除搜索'));
     await t.pumpAndSettle();
     expect(visualOrder(t, sixNames), byName);
@@ -223,6 +258,15 @@ void main() {
       '房租',
       '交通费',
       '娱乐开销',
+    ]);
+    // 选回「默认顺序」:分组回来(筛选片 + 组标题),组内是原来的顺序。
+    await pickSort(t, '默认顺序');
+    expect(find.text('正常'), findsNWidgets(2)); // 筛选片 + 组标题
+    expect(visualOrder(t, ['本月预算', '交通费', '房租', '娱乐开销']), [
+      '房租',
+      '交通费',
+      '娱乐开销',
+      '本月预算',
     ]);
   });
 

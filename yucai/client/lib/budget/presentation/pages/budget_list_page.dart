@@ -392,7 +392,7 @@ class _BudgetListPageState extends State<BudgetListPage> {
   /// (状态筛选下一片都没有);搜索词不为空写「未找到匹配的预算」。
   Widget _noMatch() {
     return Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
       child: Center(
         child: Text(
           _search.trim().isEmpty ? '该状态本月无预算' : '未找到匹配的预算',
