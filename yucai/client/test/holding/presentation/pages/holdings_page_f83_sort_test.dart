@@ -6,6 +6,7 @@
 // 排序控件、名称比较是任务 1、2 的产物,这里只经页面间接用到。
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -120,6 +121,18 @@ final three = [
 ];
 const byMv = ['600519', 'AAPL', '510300'];
 
+/// 夹具自己排出来的代码顺序:按 [key] 排 [three],[desc] 从大到小(代码的键先转
+/// 小写,不分大小写)。期望顺序都从这里算,不从页面的输出抄。
+List<String> orderBy(
+  Comparable<Object> Function(Holding h) key, {
+  bool desc = false,
+}) {
+  final sorted = [
+    ...three,
+  ]..sort((p, q) => desc ? key(q).compareTo(key(p)) : key(p).compareTo(key(q)));
+  return [for (final h in sorted) h.securitySymbol];
+}
+
 /// 25 只,代码 S01..S25、市值递增:默认(市值降序)第 2 页是 S05..S01。
 List<Holding> many() => [
   for (var i = 1; i <= 25; i++)
@@ -155,6 +168,25 @@ Future<void> pickSort(WidgetTester t, String label) async {
   await t.pumpAndSettle();
 }
 
+/// 菜单从上到下的顺序(F83 design ADR-3):打开控件,各项的 dy 严格递增;再按 Esc
+/// 关掉。菜单开着时它的项排在按钮面之后,所以每一项取最后一个。
+Future<void> expectMenuOrder(WidgetTester t, List<String> labels) async {
+  await t.ensureVisible(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  final dys = [for (final l in labels) t.getTopLeft(find.text(l).last).dy];
+  for (var i = 1; i < dys.length; i++) {
+    expect(
+      dys[i],
+      greaterThan(dys[i - 1]),
+      reason: '「${labels[i]}」应排在「${labels[i - 1]}」下面',
+    );
+  }
+  await t.sendKeyEvent(LogicalKeyboardKey.escape);
+  await t.pumpAndSettle();
+}
+
 /// 往页面唯一的搜索框里输入并提交(回车)。
 Future<void> search(WidgetTester t, String text) async {
   await t.enterText(find.byType(TextField), text);
@@ -176,19 +208,53 @@ void main() {
     expect(find.text('3 笔 · 按市值'), findsOneWidget);
     expect(find.text('默认顺序'), findsOneWidget);
   });
-  testWidgets('盈亏降序;代码升序;说明行跟着排序变(F83 FR-2)', (t) async {
+  testWidgets('菜单顺序:「默认顺序」在最前,其后市值、盈亏、代码(F83 design ADR-3)', (t) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(_harness(three));
     await t.pumpAndSettle();
-    await pickSort(t, '盈亏降序');
-    expect(visualOrder(t, byMv), ['AAPL', '600519', '510300']);
-    expect(find.text('3 笔 · 盈亏降序'), findsOneWidget);
-    expect(find.text('3 笔 · 按市值'), findsNothing);
-    await pickSort(t, '代码升序');
-    expect(visualOrder(t, byMv), ['510300', '600519', 'AAPL']);
-    expect(find.text('3 笔 · 代码升序'), findsOneWidget);
+    await expectMenuOrder(t, [
+      '默认顺序',
+      '市值降序',
+      '市值升序',
+      '盈亏降序',
+      '盈亏升序',
+      '代码升序',
+      '代码降序',
+    ]);
+    // Esc 只是关掉菜单:没选东西,面上还是「默认顺序」。
+    expect(find.text('默认顺序'), findsOneWidget);
+  });
+  testWidgets('六个排序项各选一次,说明行跟着变;选回「默认顺序」(F83 FR-1、FR-2)', (t) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(three));
+    await t.pumpAndSettle();
+    // 期望顺序都从夹具算:市值、盈亏看夹具的字段,代码不分大小写。
+    final cases = [
+      ('市值降序', orderBy((h) => h.marketValueCents, desc: true)),
+      ('市值升序', orderBy((h) => h.marketValueCents)),
+      ('盈亏降序', orderBy((h) => h.unrealizedPnlCents, desc: true)),
+      ('盈亏升序', orderBy((h) => h.unrealizedPnlCents)),
+      ('代码升序', orderBy((h) => h.securitySymbol.toLowerCase())),
+      ('代码降序', orderBy((h) => h.securitySymbol.toLowerCase(), desc: true)),
+    ];
+    for (final (label, expected) in cases) {
+      await pickSort(t, label);
+      expect(visualOrder(t, byMv), expected, reason: label);
+      expect(find.text('3 笔 · $label'), findsOneWidget, reason: label);
+      expect(find.text('3 笔 · 按市值'), findsNothing, reason: label);
+    }
+    // 选回「默认顺序」:说明行又写「按市值」,面上写「默认顺序」,列表回到默认顺序。
+    await pickSort(t, '默认顺序');
+    expect(find.text('3 笔 · 按市值'), findsOneWidget);
+    expect(find.text('默认顺序'), findsOneWidget);
+    expect(
+      visualOrder(t, byMv),
+      orderBy((h) => h.marketValueCents, desc: true),
+    );
   });
   testWidgets('换排序回到第 1 页;翻页接着排(F83 FR-2)', (t) async {
     t.view.physicalSize = size;

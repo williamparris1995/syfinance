@@ -63,10 +63,14 @@ void main() {
   test('词典里没有的字不抛,按原名称排', () {
     expect(() => nameSortKey('\u{30000}卡'), returnsNormally);
     expect(nameSortKey('\u{30000}卡'), '\u{30000}卡');
+    // 带一个大写字母:回退时「整个名称转小写」这一步也钉住。
+    expect(nameSortKey('A\u{30000}'), 'a\u{30000}');
   });
   test('排序键缓存:同一个名称只算一次,满 4096 条清空', () {
     expect(nameSortKey('缓存甲'), nameSortKey('缓存甲'));
     final before = nameSortKeyCacheSize;
+    // 前面的用例已经往缓存里存过:里面有条目(把存的那一行删掉,它就恒为 0)。
+    expect(before, greaterThan(0));
     for (var i = 0; i < 4096; i++) {
       nameSortKey('键$i');
     }

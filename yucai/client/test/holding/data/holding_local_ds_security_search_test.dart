@@ -55,9 +55,13 @@ void main() {
     expect(await symbolsOf('005'), ['600519']);
     expect(await symbolsOf('6005'), ['600519']);
   });
-  test('不分大小写,名称末尾也命中:etf → 510300;apple → AAPL', () async {
+  test('不分大小写,名称末尾也命中:etf → 510300', () async {
     expect(await symbolsOf('etf'), ['510300']);
+  });
+  test('代码不分大小写:apple → AAPL;查询也写成大写仍查得到', () async {
     expect(await symbolsOf('apple'), ['AAPL']);
+    // 查询是大写、库里也是大写:查询侧、代码侧的小写折叠缺一个,这一句就红。
+    expect(await symbolsOf('AAPL'), ['AAPL']);
   });
   test('不命中 → 空列表', () async {
     expect(await symbolsOf('zzz'), isEmpty);

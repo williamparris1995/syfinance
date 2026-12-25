@@ -7,6 +7,7 @@
 // 排序控件、名称比较是任务 1、2 的产物,这里只经页面间接用到。
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -109,6 +110,21 @@ final three = [
 ];
 const byCreation = ['600519', '510300', 'AAPL'];
 
+/// 夹具自己排出来的代码顺序:按 [key] 排 [three],[desc] 从大到小(代码的键先转
+/// 小写,不分大小写)。期望顺序都从这里算,不从页面的输出抄。
+List<String> orderBy(
+  Comparable<Object> Function(Security s) key, {
+  bool desc = false,
+}) {
+  final sorted = [
+    ...three,
+  ]..sort((p, q) => desc ? key(q).compareTo(key(p)) : key(p).compareTo(key(q)));
+  return [for (final s in sorted) s.symbol];
+}
+
+/// 三个名称按拼音升序(照读音排:贵州 gui、沪深 hu、苹果 ping),写成代码。
+const nameAsc = ['600519', '510300', 'AAPL'];
+
 /// 每个名字在屏幕上的位置(先上后左)排出阅读顺序;列表和网格都适用。
 List<String> visualOrder(WidgetTester t, List<String> names) {
   final at = [for (final n in names) (n, t.getTopLeft(find.text(n)))];
@@ -126,6 +142,25 @@ Future<void> pickSort(WidgetTester t, String label) async {
   await t.tap(find.byKey(const ValueKey('sortControl')));
   await t.pumpAndSettle();
   await t.tap(find.text(label).last);
+  await t.pumpAndSettle();
+}
+
+/// 菜单从上到下的顺序(F83 design ADR-3):打开控件,各项的 dy 严格递增;再按 Esc
+/// 关掉。菜单开着时它的项排在按钮面之后,所以每一项取最后一个。
+Future<void> expectMenuOrder(WidgetTester t, List<String> labels) async {
+  await t.ensureVisible(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  final dys = [for (final l in labels) t.getTopLeft(find.text(l).last).dy];
+  for (var i = 1; i < dys.length; i++) {
+    expect(
+      dys[i],
+      greaterThan(dys[i - 1]),
+      reason: '「${labels[i]}」应排在「${labels[i - 1]}」下面',
+    );
+  }
+  await t.sendKeyEvent(LogicalKeyboardKey.escape);
   await t.pumpAndSettle();
 }
 
@@ -161,15 +196,38 @@ void main() {
     expect(find.text('共 3 个'), findsOneWidget);
     expect(find.text('默认顺序'), findsOneWidget);
   });
-  testWidgets('名称降序;代码升序(F83 FR-2)', (t) async {
+  testWidgets('菜单顺序:「默认顺序」在最前,其后代码、名称(F83 design ADR-3)', (t) async {
     await setViewport(t);
     _stubRepo(repo, securities: three, searchResult: three);
     await t.pumpWidget(_harness(repo: repo));
     await t.pumpAndSettle();
-    await pickSort(t, '名称降序');
-    expect(visualOrder(t, byCreation), ['AAPL', '510300', '600519']);
-    await pickSort(t, '代码升序');
-    expect(visualOrder(t, byCreation), ['510300', '600519', 'AAPL']);
+    await expectMenuOrder(t, ['默认顺序', '代码升序', '代码降序', '名称降序', '名称升序']);
+    // Esc 只是关掉菜单:没选东西,面上还是「默认顺序」。
+    expect(find.text('默认顺序'), findsOneWidget);
+  });
+  testWidgets('名称降序、名称升序;代码升序、代码降序;选回「默认顺序」(F83 FR-1、FR-2)', (t) async {
+    await setViewport(t);
+    _stubRepo(repo, securities: three, searchResult: three);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    // 期望顺序都从夹具算:代码不分大小写([orderBy]),名称照读音([nameAsc])。
+    final cases = [
+      ('名称降序', nameAsc.reversed.toList()),
+      ('名称升序', nameAsc),
+      ('代码升序', orderBy((s) => s.symbol.toLowerCase())),
+      ('代码降序', orderBy((s) => s.symbol.toLowerCase(), desc: true)),
+    ];
+    for (final (label, expected) in cases) {
+      await pickSort(t, label);
+      expect(visualOrder(t, byCreation), expected, reason: label);
+      // 控件面回显选中的那一项(菜单已关,这个文字只有面上那一个)。
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    // 选回「默认顺序」:面上写「默认顺序」,列表回到仓库返回的先后。
+    await pickSort(t, '默认顺序');
+    expect(find.text('默认顺序'), findsOneWidget);
+    expect(find.text('共 3 个'), findsOneWidget);
+    expect(visualOrder(t, byCreation), byCreation);
   });
   testWidgets('代码不分大小写(F83 design ADR-3)', (t) async {
     await setViewport(t);
@@ -197,6 +255,9 @@ void main() {
     await pickSort(t, '代码升序');
     await search300(t, '沪深');
     expect(visualOrder(t, ['AAPL', '510300']), ['510300', 'AAPL']);
+    // 搜索真的发出去过:600519 不在结果里(搜索词清掉之后它才回来)。搜索没发
+    // 的话列表还是整份,这一句就红。
+    expect(find.text('600519'), findsNothing);
     await search300(t, '');
     expect(visualOrder(t, byCreation), ['510300', '600519', 'AAPL']);
   });

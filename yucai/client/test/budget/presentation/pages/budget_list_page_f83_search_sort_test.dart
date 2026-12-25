@@ -8,6 +8,7 @@
 // 搜索框、排序控件、名称比较是 F9 和任务 1、2 的产物,这里只经页面间接用到。
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -76,6 +77,25 @@ Future<void> pickSort(WidgetTester t, String label) async {
   await t.tap(find.byKey(const ValueKey('sortControl')));
   await t.pumpAndSettle();
   await t.tap(find.text(label).last);
+  await t.pumpAndSettle();
+}
+
+/// 菜单从上到下的顺序(F83 design ADR-3):打开控件,各项的 dy 严格递增;再按 Esc
+/// 关掉。菜单开着时它的项排在按钮面之后,所以每一项取最后一个。
+Future<void> expectMenuOrder(WidgetTester t, List<String> labels) async {
+  await t.ensureVisible(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  final dys = [for (final l in labels) t.getTopLeft(find.text(l).last).dy];
+  for (var i = 1; i < dys.length; i++) {
+    expect(
+      dys[i],
+      greaterThan(dys[i - 1]),
+      reason: '「${labels[i]}」应排在「${labels[i - 1]}」下面',
+    );
+  }
+  await t.sendKeyEvent(LogicalKeyboardKey.escape);
   await t.pumpAndSettle();
 }
 
@@ -155,6 +175,12 @@ void main() {
   final sixNames = [for (final b in six) b.name];
   const byName = ['本月预算', '房租', '伙食费', '交通费', '学习基金', '娱乐开销'];
 
+  /// [of] 里的名称按拼音升序(从 [byName] 里照原顺序挑出来)。
+  List<String> pinyinAsc(Iterable<String> of) => [
+    for (final n in byName)
+      if (of.contains(n)) n,
+  ];
+
   testWidgets('默认:先「超支」组后「正常」组,带组标题;搜索框和控件在(F83 FR-1、FR-4)', (t) async {
     await openPage(t, six);
     expect(find.text('搜索预算名…'), findsOneWidget);
@@ -171,6 +197,23 @@ void main() {
     ]);
   });
 
+  testWidgets('菜单顺序:「默认顺序」在最前,其后已用比例、预算金额、名称各先降后升(F83 design ADR-3)', (
+    t,
+  ) async {
+    await openPage(t, six);
+    await expectMenuOrder(t, [
+      '默认顺序',
+      '已用比例降序',
+      '已用比例升序',
+      '预算金额降序',
+      '预算金额升序',
+      '名称降序',
+      '名称升序',
+    ]);
+    // Esc 只是关掉菜单:没选东西,面上还是「默认顺序」。
+    expect(find.text('默认顺序'), findsOneWidget);
+  });
+
   testWidgets('名称升序:平铺,卡片自带的标记都在(F83 FR-1、FR-3)', (t) async {
     await openPage(t, six);
     await pickSort(t, '名称升序');
@@ -183,7 +226,7 @@ void main() {
     expect(find.text('超支 ¥100.00'), findsWidgets);
   });
 
-  testWidgets('已用比例升序;预算金额降序,值相同的按名称(F83 FR-2)', (t) async {
+  testWidgets('已用比例、预算金额、名称各项;值相同的按名称(F83 FR-2、FR-3)', (t) async {
     await openPage(t, six);
     await pickSort(t, '已用比例升序');
     expect(visualOrder(t, sixNames), [
@@ -240,8 +283,21 @@ void main() {
     // 控件面回显当前排序。
     expect(find.text('名称升序'), findsOneWidget);
     await search(t, '费');
-    expect(visualOrder(t, ['伙食费', '交通费']), ['伙食费', '交通费']);
+    const fei = ['伙食费', '交通费'];
+    expect(visualOrder(t, fei), pinyinAsc(fei));
     expect(find.text('房租'), findsNothing);
+    // 搜索词有效时换排序,搜索词留着(F83 FR-6):还是只剩这两张「费」,只是顺序
+    // 反过来;搜索框里的词也还在。
+    await pickSort(t, '名称降序');
+    expect(visualOrder(t, fei), pinyinAsc(fei).reversed.toList());
+    for (final n in sixNames.where((n) => !fei.contains(n))) {
+      expect(find.text(n), findsNothing, reason: '换排序不该动搜索词:$n');
+    }
+    expect(find.text('费'), findsOneWidget);
+    expect(find.text('名称降序'), findsOneWidget);
+    // 换回「名称升序」,下面照旧。
+    await pickSort(t, '名称升序');
+    expect(visualOrder(t, fei), pinyinAsc(fei));
     // 任意位置:取名称中间的字(F83 FR-4)。
     await search(t, '食');
     expect(find.text('伙食费'), findsOneWidget);
@@ -251,6 +307,8 @@ void main() {
     expect(visualOrder(t, sixNames), byName);
     await t.tap(find.text('正常'));
     await t.pumpAndSettle();
+    // 「全部」片的计数是单独一个 Text,还是本月的全部 6 条:计数不随状态筛选变。
+    expect(find.text('6'), findsOneWidget);
     // 「名称升序」还选着(FR-6:排序是页面的状态,换筛选不丢):四张正常预算平铺,
     // 按拼音 ben < fang < jiao < yu。
     expect(visualOrder(t, ['本月预算', '交通费', '房租', '娱乐开销']), [
@@ -268,6 +326,8 @@ void main() {
       '娱乐开销',
       '本月预算',
     ]);
+    // 选回默认不动状态筛选:超支的伙食费仍不在列表里。
+    expect(find.text('伙食费'), findsNothing);
   });
 
   testWidgets('搜索没有结果:「未找到匹配的预算」,搜索框和筛选条还在;筛选条计数不变', (t) async {
@@ -318,12 +378,17 @@ void main() {
     expect(find.text('超支'), findsNWidgets(2));
   });
 
-  testWidgets('窄窗口:搜索行放得下', (t) async {
+  testWidgets('窄窗口:搜索行放得下,有搜索词、选了最长的排序项也放得下', (t) async {
     await openPage(t, six);
     t.view.physicalSize = const Size(390, 844);
     await t.pumpAndSettle(); // 设完尺寸要出一帧,才按新宽度重排
     expect(t.takeException(), isNull);
     expect(find.byType(SearchField), findsOneWidget);
+    expect(find.byKey(const ValueKey('sortControl')), findsOneWidget);
+    // 搜索框里有词、控件面是六个字的「已用比例降序」(最长的一项):行里不溢出。
+    await search(t, '费');
+    await pickSort(t, '已用比例降序');
+    expect(t.takeException(), isNull);
     expect(find.byKey(const ValueKey('sortControl')), findsOneWidget);
   });
 }

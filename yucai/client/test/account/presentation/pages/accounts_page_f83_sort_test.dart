@@ -7,6 +7,7 @@
 // 排序控件、名称比较是任务 1、2 的产物,这里只经页面间接用到。
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
@@ -48,13 +49,15 @@ class _FakeCurrencyBloc extends Fake implements CurrencyBloc {
 }
 
 /// 夹具:资产账户。余额落在 currentBalanceCents —— 储蓄、投资、其他资产的卡面
-/// 主数字在没有别的字段时都取它;货币默认 CNY。
+/// 主数字在没有别的字段时都取它;投资账户可以另给市值([investMarketValueCents],
+/// 填了正数卡面主数字就是它);货币默认 CNY。
 Account _acct(
   String id,
   String name,
   AccountCategory cat,
   int cents, {
   String currency = 'CNY',
+  int? investMarketValueCents,
 }) => Account(
   id: id,
   name: name,
@@ -63,21 +66,60 @@ Account _acct(
   currencyCode: currency,
   initialBalanceCents: 0,
   currentBalanceCents: cents,
+  investMarketValueCents: investMarketValueCents,
   ownership: Ownership.personal,
   status: AccountStatus.active,
 );
 
-/// 七个资产账户,显示值照 spec FR-2:余额从大到小正好是 a1…a7。
+/// 七个资产账户,余额从大到小正好是 a1…a7。基金账户另填了市值 20,000 元(余额是
+/// 80,000 元):它的卡面值是市值,不是余额 —— 余额排序按卡面值比([cardValueOf]),
+/// 只看余额的话它会排到股票账户前面。
 final seven = [
   _acct('a1', '工资卡', AccountCategory.savings, 12800000),
   _acct('a2', '储蓄卡', AccountCategory.savings, 9648000),
-  _acct('a3', '基金账户', AccountCategory.investment, 8000000),
+  _acct(
+    'a3',
+    '基金账户',
+    AccountCategory.investment,
+    8000000,
+    investMarketValueCents: 2000000,
+  ),
   _acct('a4', '股票账户', AccountCategory.investment, 3000000),
   _acct('a5', '证券账户', AccountCategory.investment, 1100000),
   _acct('a6', '应收借款', AccountCategory.otherAsset, 200000),
   _acct('a7', '零花钱', AccountCategory.savings, 50000),
 ];
 const names = ['工资卡', '储蓄卡', '基金账户', '股票账户', '证券账户', '应收借款', '零花钱'];
+
+/// 夹具自己的卡面值(分):投资账户填了正数的市值就是市值,否则是余额。期望顺序
+/// 都从这里算,不从页面的输出抄。
+int cardValueOf(Account a) {
+  final mv = a.investMarketValueCents;
+  return a.category == AccountCategory.investment && mv != null && mv > 0
+      ? mv
+      : a.currentBalanceCents;
+}
+
+/// 夹具按卡面值排出来的名字顺序:[desc] 从大到小,否则从小到大(值没有重复的)。
+List<String> byBalance(List<Account> accounts, {required bool desc}) {
+  final sorted = [...accounts]
+    ..sort(
+      (p, q) => desc
+          ? cardValueOf(q).compareTo(cardValueOf(p))
+          : cardValueOf(p).compareTo(cardValueOf(q)),
+    );
+  return [for (final a in sorted) a.name];
+}
+
+/// 七个名字按拼音升序(照读音排:chu xu、gong zi、gu piao、ji jin、ling hua、
+/// ying shou、zheng quan)。
+const nameAsc = ['储蓄卡', '工资卡', '股票账户', '基金账户', '零花钱', '应收借款', '证券账户'];
+
+/// [of] 里的名字按拼音升序(从 [nameAsc] 里照原顺序挑出来)。
+List<String> pinyinAsc(Iterable<String> of) => [
+  for (final n in nameAsc)
+    if (of.contains(n)) n,
+];
 
 /// 每个名字在屏幕上的位置(先上后左)排出阅读顺序;列表和网格都适用。
 List<String> visualOrder(WidgetTester t, List<String> names) {
@@ -96,6 +138,25 @@ Future<void> pickSort(WidgetTester t, String label) async {
   await t.tap(find.byKey(const ValueKey('sortControl')));
   await t.pumpAndSettle();
   await t.tap(find.text(label).last);
+  await t.pumpAndSettle();
+}
+
+/// 菜单从上到下的顺序(F83 design ADR-3):打开控件,各项的 dy 严格递增;再按 Esc
+/// 关掉。菜单开着时它的项排在按钮面之后,所以每一项取最后一个。
+Future<void> expectMenuOrder(WidgetTester t, List<String> labels) async {
+  await t.ensureVisible(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  final dys = [for (final l in labels) t.getTopLeft(find.text(l).last).dy];
+  for (var i = 1; i < dys.length; i++) {
+    expect(
+      dys[i],
+      greaterThan(dys[i - 1]),
+      reason: '「${labels[i]}」应排在「${labels[i - 1]}」下面',
+    );
+  }
+  await t.sendKeyEvent(LogicalKeyboardKey.escape);
   await t.pumpAndSettle();
 }
 
@@ -186,35 +247,46 @@ void main() {
     ]);
   });
 
-  testWidgets('选「余额降序」:平铺,从大到小,没有组标题(F83 FR-1、FR-2)', (t) async {
+  testWidgets('菜单顺序:「默认顺序」在最前,其后余额、名称各先降后升(F83 design ADR-3)', (t) async {
+    t.view.physicalSize = size;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(seven));
+    await t.pumpAndSettle();
+    await expectMenuOrder(t, ['默认顺序', '余额降序', '余额升序', '名称降序', '名称升序']);
+    // Esc 只是关掉菜单:没选东西,面上还是「默认顺序」。
+    expect(find.text('默认顺序'), findsOneWidget);
+  });
+
+  testWidgets('选「余额降序」:平铺,从大到小,没有组标题;换个排序卡片就换位(F83 FR-1、FR-2)', (t) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(_harness(seven));
     await t.pumpAndSettle();
     await pickSort(t, '余额降序');
-    expect(visualOrder(t, names), names);
+    expect(visualOrder(t, names), byBalance(seven, desc: true));
     expect(find.text('3 个账户'), findsNothing);
     expect(find.text('1 个账户'), findsNothing);
     expect(find.text('储蓄'), findsOneWidget, reason: '只剩筛选片');
+    // 「从小到大」是「从大到小」倒过来。
+    await pickSort(t, '余额升序');
+    expect(visualOrder(t, names), byBalance(seven, desc: false));
+    // 同一批卡片换成按名称排就换了位置 —— 平铺的是排过的表,不是没排的。
+    await pickSort(t, '名称升序');
+    expect(visualOrder(t, names), nameAsc);
   });
 
-  testWidgets('选「名称升序」:按拼音平铺(F83 FR-1、FR-3)', (t) async {
+  testWidgets('选「名称升序」「名称降序」:按拼音平铺(F83 FR-1、FR-3)', (t) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1.0;
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(_harness(seven));
     await t.pumpAndSettle();
     await pickSort(t, '名称升序');
-    expect(visualOrder(t, names), [
-      '储蓄卡',
-      '工资卡',
-      '股票账户',
-      '基金账户',
-      '零花钱',
-      '应收借款',
-      '证券账户',
-    ]);
+    expect(visualOrder(t, names), nameAsc);
+    await pickSort(t, '名称降序');
+    expect(visualOrder(t, names), nameAsc.reversed.toList());
   });
 
   testWidgets('余额先换算到首选货币再排(F83 FR-2)', (t) async {
@@ -240,19 +312,24 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(_harness(seven));
     await t.pumpAndSettle();
-    await pickSort(t, '余额降序');
+    // 选按名称排:它的顺序在下面三处(「投资」筛选、搜「卡」、清掉搜索后的整表)
+    // 都和默认的分组顺序不同 —— 换筛选、搜索之后这个顺序还在,才说明排序没丢。
+    await pickSort(t, '名称升序');
     await t.tap(find.text('投资'));
     await t.pumpAndSettle();
-    expect(visualOrder(t, ['基金账户', '股票账户', '证券账户']), ['基金账户', '股票账户', '证券账户']);
+    const invest = ['基金账户', '股票账户', '证券账户'];
+    expect(visualOrder(t, invest), pinyinAsc(invest));
+    expect(find.text('3 个账户'), findsNothing, reason: '平铺,没有组标题');
     await t.tap(find.text('全部'));
     await t.pumpAndSettle();
     await search(t, '卡');
-    expect(visualOrder(t, ['工资卡', '储蓄卡']), ['工资卡', '储蓄卡']);
+    const ka = ['工资卡', '储蓄卡'];
+    expect(visualOrder(t, ka), pinyinAsc(ka));
     expect(find.text('零花钱'), findsNothing);
-    expect(find.text('余额降序'), findsOneWidget);
+    expect(find.text('名称升序'), findsOneWidget);
     await t.tap(find.byTooltip('清除搜索'));
     await t.pumpAndSettle();
-    expect(visualOrder(t, names), names);
+    expect(visualOrder(t, names), nameAsc);
   });
 
   testWidgets('排序选着、搜不到:仍是「该筛选下暂无账户」', (t) async {

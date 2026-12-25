@@ -8,6 +8,7 @@
 // 搜索框、排序控件、名称比较是 F9 和任务 1、2 的产物,这里只经页面间接用到。
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
@@ -78,6 +79,25 @@ Future<void> pickSort(WidgetTester t, String label) async {
   await t.tap(find.byKey(const ValueKey('sortControl')));
   await t.pumpAndSettle();
   await t.tap(find.text(label).last);
+  await t.pumpAndSettle();
+}
+
+/// 菜单从上到下的顺序(F83 design ADR-3):打开控件,各项的 dy 严格递增;再按 Esc
+/// 关掉。菜单开着时它的项排在按钮面之后,所以每一项取最后一个。
+Future<void> expectMenuOrder(WidgetTester t, List<String> labels) async {
+  await t.ensureVisible(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const ValueKey('sortControl')));
+  await t.pumpAndSettle();
+  final dys = [for (final l in labels) t.getTopLeft(find.text(l).last).dy];
+  for (var i = 1; i < dys.length; i++) {
+    expect(
+      dys[i],
+      greaterThan(dys[i - 1]),
+      reason: '「${labels[i]}」应排在「${labels[i - 1]}」下面',
+    );
+  }
+  await t.sendKeyEvent(LogicalKeyboardKey.escape);
   await t.pumpAndSettle();
 }
 
@@ -170,6 +190,21 @@ void main() {
     expect(o.indexOf('旅行基金'), lessThan(o.indexOf('换车')));
     expect(o.indexOf('换车'), lessThan(o.indexOf('还清房贷')));
     expect(o.indexOf('还清房贷'), lessThan(o.indexOf('给孩子存教育金')));
+  });
+
+  testWidgets('菜单顺序:「默认顺序」在最前,其后截止日、进度、名称(F83 design ADR-3)', (t) async {
+    await openPage(t, seven);
+    await expectMenuOrder(t, [
+      '默认顺序',
+      '截止日升序',
+      '截止日降序',
+      '进度降序',
+      '进度升序',
+      '名称降序',
+      '名称升序',
+    ]);
+    // Esc 只是关掉菜单:没选东西,面上还是「默认顺序」。
+    expect(find.text('默认顺序'), findsOneWidget);
   });
 
   testWidgets('名称升序:平铺,已完成的仍带「已达成」(F83 FR-1、FR-3)', (t) async {
@@ -289,6 +324,18 @@ void main() {
     await pickSort(t, '截止日降序');
     await t.tap(find.text('储蓄'));
     await t.pumpAndSettle();
+    // 筛选条的计数不随类型筛选变:「全部」7、「储蓄」5 是各片上单独的 Text。
+    expect(find.text('7'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+    // 选着「储蓄」、排序也选着(平铺,没有组标题)时再换一次排序:计数不动,
+    // 筛选也不丢(F83 FR-6)。
+    expect(find.text('进行中'), findsNothing);
+    await pickSort(t, '进度升序');
+    expect(find.text('7'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+    expect(find.text('进行中'), findsNothing);
+    expect(find.text('还清房贷'), findsNothing, reason: '换排序不该动类型筛选');
+    await pickSort(t, '截止日降序');
     await t.tap(find.text('全部'));
     await t.pumpAndSettle();
     expect(find.text('截止日降序'), findsOneWidget);
@@ -303,8 +350,12 @@ void main() {
   });
 
   testWidgets('空状态的两句话随搜索词切换;排序选着、筛选后为空,那句话照出(F83 FR-1、FR-4)', (t) async {
-    // 七张里「投资」只有买台新电脑一张:去掉它的六张,选「投资」一片都没有。
-    await openPage(t, seven.take(6).toList());
+    // 七张里「投资」只有买台新电脑一张:去掉所有投资类,选「投资」一片都没有。
+    // 按类型挑,不看夹具里的先后。
+    await openPage(
+      t,
+      seven.where((g) => g.type != GoalType.investment).toList(),
+    );
     await pickSort(t, '截止日升序');
     await t.tap(find.text('投资'));
     await t.pumpAndSettle();
@@ -318,7 +369,7 @@ void main() {
     expect(find.text('该类型下无目标'), findsOneWidget);
   });
 
-  testWidgets('窄窗口:搜索行放得下', (t) async {
+  testWidgets('窄窗口:搜索行放得下,有搜索词、选了最长的排序项也放得下', (t) async {
     await openPage(t, seven);
     t.view.physicalSize = const Size(390, 844);
     t.view.devicePixelRatio = 1.0;
@@ -327,6 +378,11 @@ void main() {
     await t.pumpAndSettle(); // 设完尺寸要出一帧,才按新宽度重排
     expect(t.takeException(), isNull);
     expect(find.byType(SearchField), findsOneWidget);
+    expect(find.byKey(const ValueKey('sortControl')), findsOneWidget);
+    // 搜索框里有词、控件面是五个字的「截止日升序」(最长的一项):行里不溢出。
+    await search(t, '基金');
+    await pickSort(t, '截止日升序');
+    expect(t.takeException(), isNull);
     expect(find.byKey(const ValueKey('sortControl')), findsOneWidget);
   });
 }
