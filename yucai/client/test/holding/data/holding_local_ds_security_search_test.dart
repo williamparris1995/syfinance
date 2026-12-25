@@ -50,7 +50,9 @@ void main() {
   test('搜名称中间的字:茅台 → 600519', () async {
     expect(await symbolsOf('茅台'), ['600519']);
   });
-  test('搜代码开头的一截:6005 → 600519', () async {
+  test('搜代码的一段:开头 6005、中间 005 → 都是 600519', () async {
+    // 005 只出现在代码 600519 里:只把代码那一行改回「匹配开头」,这条就变红。
+    expect(await symbolsOf('005'), ['600519']);
     expect(await symbolsOf('6005'), ['600519']);
   });
   test('不分大小写,名称末尾也命中:etf → 510300;apple → AAPL', () async {
