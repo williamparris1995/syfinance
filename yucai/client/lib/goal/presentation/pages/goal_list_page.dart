@@ -31,9 +31,12 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/text/name_collation.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
+import 'package:yucai_client/core/widgets/search_field.dart';
+import 'package:yucai_client/core/widgets/sort_control.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/goal/domain/entities/goal_entity.dart';
 import 'package:yucai_client/goal/presentation/bloc/goal_bloc.dart';
@@ -51,8 +54,28 @@ class GoalListPage extends StatefulWidget {
 /// 类型筛选枚举(对齐原型 nav-sec 类型筛选 + 全部)。
 enum _TypeFilter { all, savings, debtPayoff, investment }
 
+/// F83:目标页的排序项,声明顺序就是菜单顺序(design ADR-3)。
+enum _GoalSort {
+  deadlineAsc('截止日升序'),
+  deadlineDesc('截止日降序'),
+  progressDesc('进度降序'),
+  progressAsc('进度升序'),
+  nameDesc('名称降序'),
+  nameAsc('名称升序');
+
+  const _GoalSort(this.label);
+  final String label;
+}
+
 class _GoalListPageState extends State<GoalListPage> {
   _TypeFilter _typeFilter = _TypeFilter.all;
+
+  /// F83 FR-4:提交制搜索词('' = 无;看名称和备注,不分大小写、匹配任意位置)。
+  String _search = '';
+
+  /// F83:选中的排序,null = 默认顺序(先「进行中」后「已完成」,走原来的代码)。
+  /// 页面自己的状态,和搜索、类型筛选一起留着(FR-6);页面重新建立时回到默认。
+  _GoalSort? _sort;
 
   @override
   void initState() {
@@ -72,6 +95,50 @@ class _GoalListPageState extends State<GoalListPage> {
       case _TypeFilter.investment:
         return goals.where((g) => g.type == GoalType.investment).toList();
     }
+  }
+
+  /// F83 FR-4:搜索看名称和备注,不分大小写、匹配任意位置;没填备注(空串也算
+  /// 没填)的目标只看名称。搜索词为空原样返回。
+  List<GoalView> _searchedOf(List<GoalView> source) {
+    final q = _search.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    // 备注是 null 或空串时恒不匹配:q 非空,空串 contains 不了它。
+    bool hits(String? text) =>
+        text != null && text.trim().toLowerCase().contains(q);
+    return source.where((g) => hits(g.name) || hits(g.notes)).toList();
+  }
+
+  /// F83 FR-2:排的是类型筛选、搜索之后的 [source]。没选排序原样返回(页面照旧
+  /// 分组渲染);选了就复制一份再排,不动上游的列表。
+  List<GoalView> _sortedOf(List<GoalView> source) {
+    final s = _sort;
+    if (s == null) return source;
+    return [...source]..sort(
+      (a, b) => thenByName(_primaryOf(a, b, s), a.name, a.id, b.name, b.id),
+    );
+  }
+
+  /// F83 FR-2、FR-3:主比较键。截止日交给 [_byDeadline](没填的排最后,升降都
+  /// 一样);进度比 progressPct(卡面上的数),名称按拼音比([compareByName]),这两
+  /// 项的降序 = 升序的结果取负。值相同的收尾(名称升序,再按 id)由 [thenByName] 做。
+  int _primaryOf(GoalView a, GoalView b, _GoalSort s) => switch (s) {
+    _GoalSort.deadlineAsc => _byDeadline(a, b, desc: false),
+    _GoalSort.deadlineDesc => _byDeadline(a, b, desc: true),
+    _GoalSort.progressDesc => -a.progressPct.compareTo(b.progressPct),
+    _GoalSort.progressAsc => a.progressPct.compareTo(b.progressPct),
+    _GoalSort.nameDesc => -compareByName(a.name, b.name),
+    _GoalSort.nameAsc => compareByName(a.name, b.name),
+  };
+
+  /// 按截止日比:没填的排最后,升序降序都一样(F83 FR-2);收尾交给 thenByName。
+  static int _byDeadline(GoalView a, GoalView b, {required bool desc}) {
+    final da = a.deadline;
+    final db = b.deadline;
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    final c = da.compareTo(db);
+    return desc ? -c : c;
   }
 
   @override
@@ -169,9 +236,13 @@ class _GoalListPageState extends State<GoalListPage> {
     return const Center(child: CircularProgressIndicator());
   }
 
-  // ───────────────────────── 主内容(类型筛选 + 分组) ─────────────────────────
+  // ───────────────────────── 主内容(搜索行 + 类型筛选 + 分组) ─────────────────────────
 
   Widget _content(List<GoalView> allGoals) {
+    // F83:管道是 类型筛选 → 搜索 → 排序(design ADR-7)。筛选条的计数仍按全部算,
+    // 不随搜索变。
+    final searched = _searchedOf(_applyTypeFilter(allGoals));
+    final sorted = _sortedOf(searched);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
@@ -183,14 +254,47 @@ class _GoalListPageState extends State<GoalListPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _searchRow(),
+                const SizedBox(height: AppSpacing.sm),
                 _typeFilterRow(allGoals),
                 const SizedBox(height: AppSpacing.sm),
-                _groups(_applyTypeFilter(allGoals)),
+                // F83 FR-1:空表先判,空的那句话才出得来(两句话随搜索词切换);
+                // 选了排序 → 平铺成一列;没选排序 → 照旧分「进行中 / 已完成」两组。
+                if (sorted.isEmpty)
+                  _noMatch()
+                else if (_sort != null)
+                  _flat(sorted)
+                else
+                  _groups(sorted),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// F83 FR-1 / FR-4:搜索行 —— 搜索框占满,右端是排序控件(裁定⑨、design ADR-2)。
+  Widget _searchRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: SearchField(
+            value: _search,
+            onCommit: (v) => setState(() => _search = v),
+            hintText: '搜索目标名、备注…',
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        SortControl<_GoalSort>(
+          options: [
+            for (final s in _GoalSort.values)
+              SortOption(value: s, label: s.label),
+          ],
+          value: _sort,
+          onChanged: (v) => setState(() => _sort = v),
+        ),
+      ],
     );
   }
 
@@ -226,16 +330,6 @@ class _GoalListPageState extends State<GoalListPage> {
     final inProgress = goals.where((g) => !g.isCompleted).toList()
       ..sort(_byDeadlineAsc);
     final completed = goals.where((g) => g.isCompleted).toList();
-    if (inProgress.isEmpty && completed.isEmpty) {
-      // 类型筛选下无匹配。
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-        child: Center(
-          child: Text('该类型下无目标',
-              style: TextStyle(color: context.yucai.muted, fontSize: 13)),
-        ),
-      );
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -263,6 +357,34 @@ class _GoalListPageState extends State<GoalListPage> {
           ],
         ],
       ],
+    );
+  }
+
+  /// F83 FR-1(design ADR-4):选了排序之后平铺 —— 一列卡片,卡间 12(和组内卡片
+  /// 的间距相同),不带「进行中 / 已完成」组标题;卡片本身不改,「已达成」照旧。
+  Widget _flat(List<GoalView> goals) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < goals.length; i++) ...[
+          _GoalCard(goal: goals[i]),
+          if (i < goals.length - 1) const SizedBox(height: AppSpacing.sm),
+        ],
+      ],
+    );
+  }
+
+  /// F83(design ADR-7):列表位置的空状态。搜索词为空写今天的「该类型下无目标」
+  /// (类型筛选下一片都没有);搜索词不为空写「未找到匹配的目标」。
+  Widget _noMatch() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      child: Center(
+        child: Text(
+          _search.trim().isEmpty ? '该类型下无目标' : '未找到匹配的目标',
+          style: TextStyle(color: context.yucai.muted, fontSize: 13),
+        ),
+      ),
     );
   }
 
