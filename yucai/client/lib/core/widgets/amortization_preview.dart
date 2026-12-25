@@ -83,8 +83,8 @@ class AmortizationPreviewRow {
 /// **F4-P2 色彩豁免清单**:本卡是 OD 原型刻意的固定深色渐变面(两主题一致),
 /// 卡内自带的固定内景色(卡面渐变 #1F2228/#262A31、白系文本、表头 #6F747C、
 /// tag 底 #12FFFFFF、行分隔 #0DFFFFFF、金额金 #E8C894 等)**不随主题迁**——
-/// 固定深底上亮暗两态均可辨识且不刺眼;辅助说明文字走 context.yucai.muted
-/// (暗色下自动提亮一档)。卡面投影 #17000000(黑 9%)系黑阴影——暗色墨黑
+/// 固定深底上亮暗两态均可辨识且不刺眼;辅助说明文字恒取暗色主题的 muted
+/// (F85:亮色主题的灰压在固定深底上只有 2.66 到 2.94)。卡面投影 #17000000(黑 9%)系黑阴影——暗色墨黑
 /// 底上天然不可见,恰好等效 v2 暗色「无阴影」设计,保原值不迁。
 class AmortizationPreview extends StatelessWidget {
   const AmortizationPreview({
@@ -152,7 +152,7 @@ class AmortizationPreview extends StatelessWidget {
         children: [
           Text(sectionLabel,
               style: TextStyle(
-                  color: context.yucai.muted,
+                  color: YucaiTheme.dark().muted,
                   fontSize: 10.5,
                   letterSpacing: 2,
                   fontFamily: AppTypography.displayFamily)),
@@ -171,7 +171,7 @@ class AmortizationPreview extends StatelessWidget {
             children: [
               Text(p == null ? '' : p.label,
                   style: TextStyle(
-                      color: context.yucai.muted, fontSize: 11.5)),
+                      color: YucaiTheme.dark().muted, fontSize: 11.5)),
               const SizedBox(width: 8),
               Text(
                 p == null ? '—' : _fmtSymbol(p.headlineAmount, currencyCode),
@@ -283,7 +283,7 @@ class AmortizationPreview extends StatelessWidget {
                         fontFeatures: AppTypography.tabularFigures)),
                 Text(date,
                     style: TextStyle(
-                        color: context.yucai.muted, fontSize: 10)),
+                        color: YucaiTheme.dark().muted, fontSize: 10)),
               ],
             ),
           ),
@@ -300,7 +300,7 @@ class AmortizationPreview extends StatelessWidget {
                         fontFeatures: AppTypography.tabularFigures)),
                 Text('$interestRowLabel ${_fmtSymbol(r.interest, currencyCode)}',
                     style: TextStyle(
-                        color: context.yucai.muted, fontSize: 10.5)),
+                        color: YucaiTheme.dark().muted, fontSize: 10.5)),
               ],
             ),
           ),
@@ -347,7 +347,7 @@ class AmortizationPreview extends StatelessWidget {
           Expanded(
             child: Text(footNote,
                 style: TextStyle(
-                    color: context.yucai.muted, fontSize: 11.5)),
+                    color: YucaiTheme.dark().muted, fontSize: 11.5)),
           ),
           Text('年化 ${p == null ? '—' : '${p.annualRate.toStringAsFixed(2)}%'}',
               style: const TextStyle(

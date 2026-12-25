@@ -168,7 +168,10 @@ class MonthlyComparisonBar extends StatelessWidget {
     final m = months[idx];
     final isIncome = rodIndex == 0;
     final cents = isIncome ? m.incomeCents : m.expenseCents;
-    final color = isIncome ? context.yucai.positive : context.yucai.negative;
+    // F85:提示框是固定深色面(两主题一致),「收入」的绿恒取暗色主题的令牌——
+    // 亮色主题的绿 #047857 压在 #0E1219 上只有 3.42。
+    final color =
+        isIncome ? YucaiTheme.dark().positive : context.yucai.negative;
     return BarTooltipItem(
       '${m.month}月  ',
       // tooltip 固定深色面上的固定浅灰字(见 build 豁免注释)。

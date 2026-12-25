@@ -89,4 +89,37 @@ void main() {
     expect(DesignTokens.light.positive, t.positive);
     expect(DesignTokens.light.muted, t.muted);
   });
+
+  test('固定深色面上取暗色主题的绿与灰,对比度都到 4.5 比 1(F85)', () {
+    // 报表提示框、负债大卡、还款预览卡是两个主题一致的固定深色面,面上的绿字与
+    // 灰字恒取暗色主题的令牌(亮色主题的绿与灰压在这些底上不到线)。趋势胶囊的
+    // 底是绿的两成叠在大卡上。
+    final d = YucaiTheme.dark();
+    final surfaces = <(String, Color)>[
+      ('提示框', const Color(0xFF0E1219)),
+      ('负债大卡 1', const Color(0xFF1F2126)),
+      ('负债大卡 2', const Color(0xFF24201A)),
+      ('负债大卡 3', const Color(0xFF1C1E21)),
+      ('预览卡 1', const Color(0xFF1F2228)),
+      ('预览卡 2', const Color(0xFF262A31)),
+    ];
+    final checked = <String>[];
+    final below = <String>[];
+    void check(String label, Color fg, Color bg) {
+      checked.add(label);
+      final ratio = _contrast(fg, bg);
+      if (ratio < _line) below.add('$label ${ratio.toStringAsFixed(2)}');
+    }
+
+    for (final (name, bg) in surfaces) {
+      check('positive on $name', d.positive, bg);
+      check('muted on $name', d.muted, bg);
+      final pill = Color.alphaBlend(d.positive.withValues(alpha: 0.20), bg);
+      check('positive on pill over $name', d.positive, pill);
+    }
+
+    expect(checked, hasLength(18));
+    expect(below, isEmpty,
+        reason: '固定深色面下文字对比度不到 $_line 比 1 的组合:\n${below.join('\n')}');
+  });
 }

@@ -34,7 +34,8 @@ import 'package:yucai_client/debt/domain/debt_query.dart';
 /// 原型刻意的固定深色金渐变卡(两主题一致),卡内固定内景色(卡面渐变
 /// #1F2126/#24201A/#1C1E21、白系文本、金饰 #D9B97E/#D9B878/#E7DFCA/#F3EFEA、
 /// 进度金渐变 #C9A86B/#E0C489)**不随主题迁**——固定深底上亮暗两态均可辨识
-/// 且不刺眼;辅助文字走 context.yucai.muted、辉光走 context.yucai.accent
+/// 且不刺眼;辅助文字与趋势胶囊的绿恒取暗色主题的令牌(F85:亮色主题的灰与绿
+/// 压在固定深底上不到 4.5 比 1;暗色下本就是这两个值)、辉光走 context.yucai.accent
 /// (暗色下自动切鎏金)。语义色(pill/badge 半透明底)改由令牌 withValues 派生。
 /// 另:schedule 激活 chip 的投影 #1A1C1E21 系深灰黑阴影——暗色墨黑底上天然
 /// 不可见,恰好等效 v2 暗色「无阴影」设计(同 debt_list_widgets 豁免口径),
@@ -146,7 +147,7 @@ class DebtDetailHero extends StatelessWidget {
                     '${accountName == null ? '' : ' · 关联账户 $accountName'}',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: context.yucai.muted,
+                      color: YucaiTheme.dark().muted,
                       fontFeatures: AppTypography.tabularFigures,
                     ),
                   ),
@@ -160,7 +161,7 @@ class DebtDetailHero extends StatelessWidget {
           sem.detailHeroRemainingLabel,
           style: TextStyle(
             fontSize: 11,
-            color: context.yucai.muted,
+            color: YucaiTheme.dark().muted,
             fontFeatures: AppTypography.tabularFigures,
           ),
         ),
@@ -215,7 +216,7 @@ class DebtDetailHero extends StatelessWidget {
                 '${sem.detailHeroPaidProgCollected} ${sharedFmtSymbol(debt.totalPrincipalCents - debt.remainingPrincipalCents, preferred)}',
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: context.yucai.muted,
+                  color: YucaiTheme.dark().muted,
                   fontFeatures: AppTypography.tabularFigures,
                 ),
               ),
@@ -326,7 +327,7 @@ class DebtDetailHero extends StatelessWidget {
               : '${sem.detailHeroPaidCountLabel} $paidCount / $total 期',
           style: TextStyle(
             fontSize: 12.5,
-            color: context.yucai.muted,
+            color: YucaiTheme.dark().muted,
             fontFeatures: AppTypography.tabularFigures,
           ),
         ),
@@ -338,11 +339,13 @@ class DebtDetailHero extends StatelessWidget {
   Widget _trendPill(BuildContext context, int trendCents) {
     final decreasing = trendCents < 0;
     final abs = trendCents.abs();
-    // pill 底色由 positive/negative 令牌 20% 派生(原 v1 绿/红 20% 透底),
-    // 暗色下跟随主题(暗色 positive/negative 为提亮档)。
-    final fg = decreasing ? context.yucai.positive : context.yucai.negative;
+    // pill 底色由 positive/negative 令牌 20% 派生(原 v1 绿/红 20% 透底)。
+    // F85:大卡是固定深色面(两主题一致),减少时的绿恒取暗色主题的令牌——
+    // 亮色主题的绿压在卡面上只有 2.47 到 2.56。
+    final onDarkGreen = YucaiTheme.dark().positive;
+    final fg = decreasing ? onDarkGreen : context.yucai.negative;
     final bg = decreasing
-        ? context.yucai.positive.withValues(alpha: 0.20)
+        ? onDarkGreen.withValues(alpha: 0.20)
         : context.yucai.negative.withValues(alpha: 0.20);
     final icon = decreasing ? LucideIcons.arrowDown : LucideIcons.arrowUp;
     return Container(
@@ -414,7 +417,7 @@ class DebtDetailHero extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 10.5,
-              color: context.yucai.muted,
+              color: YucaiTheme.dark().muted,
               letterSpacing: 0.6,
             ),
           ),
