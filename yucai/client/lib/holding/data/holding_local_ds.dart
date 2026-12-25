@@ -566,13 +566,14 @@ class HoldingLocalDataSource {
         .toList();
   }
 
+  /// F83 FR-5:匹配任意位置(不分大小写),游客模式与联网时口径一致;服务端不动。
   Future<List<Security>> searchSecurities(String query) async {
     final q = query.toLowerCase();
     final rows = await _reference.getAllSecurities();
     return rows
         .where((r) =>
-            r.symbol.toLowerCase().startsWith(q) ||
-            r.name.toLowerCase().startsWith(q))
+            r.symbol.toLowerCase().contains(q) ||
+            r.name.toLowerCase().contains(q))
         .map(_securityView)
         .toList();
   }
