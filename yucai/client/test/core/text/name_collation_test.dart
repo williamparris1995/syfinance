@@ -53,12 +53,18 @@ void main() {
     expect(nameSortKey('女王卡'), 'nua wang ka');
     expect(nameSortKey('略微'), 'lue wei');
     expect(nameSortKey('虐待'), 'nue dai');
+    // 同一段拉丁文字里既有 ü 又有 v:只改上面这些音节,其余原样(v 不动)。
+    expect(nameSortKey('Müller visa卡'), 'müller visa ka');
   });
   test('繁体按简体读音;首尾空白不进键;空串与符号不坏事', () {
     expect(nameSortKey('儲蓄卡'), 'chu xu ka');
     expect(nameSortKey(' 招行 储蓄 '), 'zhao hang chu xu');
     expect(nameSortKey(''), '');
     expect(nameSortKey('---'), '---');
+    // 名称里有 emoji(增补平面,一个字占两个码元):拼音包会把结果末尾多截一个
+    // 码元,最后一个音节缺尾(「yin han」)。入参末尾补一个制表符规避。
+    expect(nameSortKey('😀银行'), '😀 yin hang');
+    expect(nameSortKey('😀😀银行'), '😀😀 yin hang');
   });
   test('词典里没有的字不抛,按原名称排', () {
     expect(() => nameSortKey('\u{30000}卡'), returnsNormally);

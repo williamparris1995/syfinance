@@ -4,6 +4,8 @@
 //  + styles.css + mock-data.js。**大 UI 对齐原型**(2026-07):
 //   - topbar:title + sub(共 N 个)+ 刷新 icon-btn + btn-gold「新建目标」。
 //   - 类型筛选 chips:全部 / 储蓄 / 债务清偿 / 投资(原型 nav-sec 类型筛选)。
+//   - F83(2026-12):筛选条上方加搜索行 —— 搜索框(看名称和备注)+ 右端的排序
+//     控件;选了排序卡片平铺,不再分组。
 //   - 完成/进行中 分组(原型 section-group)+ 计数 badge。
 //   - ConicProgressRing 卡片(原型 progress-ring conic-gradient)+ 类型徽章 +
 //     current/target + deadline 倒计时 + 左侧 status 色条(原型 goal-card 左 border)。
@@ -43,7 +45,8 @@ import 'package:yucai_client/goal/presentation/bloc/goal_bloc.dart';
 import 'package:yucai_client/goal/presentation/bloc/goal_event.dart';
 import 'package:yucai_client/goal/presentation/bloc/goal_state.dart';
 
-/// 目标列表页。对齐 OD 原型:topbar + 类型筛选 chips + 分组卡片 + btn-gold 新建。
+/// 目标列表页。对齐 OD 原型:topbar + 搜索行(F83:搜索框 + 排序控件)+ 类型筛选
+/// chips + 分组卡片(选了排序则平铺)+ btn-gold 新建。
 class GoalListPage extends StatefulWidget {
   const GoalListPage({super.key});
 
@@ -103,8 +106,7 @@ class _GoalListPageState extends State<GoalListPage> {
     final q = _search.trim().toLowerCase();
     if (q.isEmpty) return source;
     // F83:备注是 null 或空串时恒不匹配:q 非空,空串 contains 不了它。
-    bool hits(String? text) =>
-        text != null && text.trim().toLowerCase().contains(q);
+    bool hits(String? text) => text != null && text.toLowerCase().contains(q);
     return source.where((g) => hits(g.name) || hits(g.notes)).toList();
   }
 

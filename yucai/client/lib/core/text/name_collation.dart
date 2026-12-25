@@ -52,13 +52,20 @@ int compareByCode(String a, String b) {
 }
 
 /// 算键:不带声调的音节用空格连起来;词典里没有的字,整个名称转小写当键。
+///
+/// F83 评审修复:入参末尾补一个制表符。拼音包 3.3.0 在结果以分隔符结尾时,拿
+/// 「码点数」去截字符串的「码元」下标 —— 名称里有增补平面的字符(emoji)时每个
+/// 多截一个码元,最后一个音节缺尾(「yin han」)。末尾是制表符,结果就不以分隔符
+/// 结尾,包里那段截断不执行;制表符自己那一格 trim 之后是空的,被下面的
+/// `s.isEmpty` 丢掉,不进键。
 String _collate(String name) {
   final List<String> plain; // 不带声调:ü 写成 v
   final List<String> marked; // 带声调:ü 写成 ü、ǚ 这些,英文字母原样
+  final padded = '$name\t';
   try {
-    plain = PinyinHelper.getPinyin(name, separator: _sep).split(_sep);
+    plain = PinyinHelper.getPinyin(padded, separator: _sep).split(_sep);
     marked = PinyinHelper.getPinyin(
-      name,
+      padded,
       separator: _sep,
       format: PinyinFormat.WITH_TONE_MARK,
     ).split(_sep);
@@ -72,13 +79,19 @@ String _collate(String name) {
     // 两份输出的音节一一对应(同一段切分逻辑),带声调的按下标取。
     // 只有带声调的输出里写着 ü 的音节才动 v——英文字母 v(VISA)原样;
     // lv、nv 写成 lua、nua,让旅、女这类音排在 lu 之后、luan 之前(空格小于字母)。
+    // F83 评审修复:带 ü 的音节就这几个,逐个写出来;拉丁文字里的 ü(Müller)
+    // 所在的那一格原样放行,不再把同一格里的 v 也换成 u。
     if (!_umlauts.runes.any(marked[i].runes.contains)) {
       out.add(s);
     } else {
       out.add(switch (s) {
         'lv' => 'lua',
         'nv' => 'nua',
-        _ => s.replaceAll('v', 'u'),
+        'lve' => 'lue',
+        'nve' => 'nue',
+        'cvan' => 'cuan',
+        'lvn' => 'lun',
+        _ => s,
       });
     }
   }

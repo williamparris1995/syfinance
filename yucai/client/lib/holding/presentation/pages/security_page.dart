@@ -123,7 +123,7 @@ class _SecurityPageState extends State<SecurityPage> {
 
   /// F83 FR-2:排的是类型筛选之后的 [source]。没选排序时原样返回(本页原本不排,
   /// 按仓库返回的先后 —— 默认顺序一个字不改);选了排序才复制一份再排,值相同
-  /// 的按名称升序,名称也相同按 id(FR-3)。
+  /// 的按名称升序,名称也相同按 id(FR-2 的第三条)。
   List<Security> _sortedOf(List<Security> source) {
     final s = _sort;
     if (s == null) return source;
@@ -216,8 +216,8 @@ class _SecurityPageState extends State<SecurityPage> {
               children: [
                 _PageHead(count: securities.length),
                 const SizedBox(height: AppSpacing.md),
-                // F83 FR-1:搜索框改成搜索行 —— 搜索框占满,右端是排序控件
-                // (裁定⑨、design ADR-2)。搜索框自己不动,300 毫秒即时筛照旧。
+                // F83(裁定⑨、design ADR-2):搜索框改成搜索行 —— 搜索框占满,
+                // 右端是排序控件。搜索框自己不动,300 毫秒即时筛照旧。
                 Row(
                   children: [
                     Expanded(child: _searchField()),

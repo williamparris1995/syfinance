@@ -324,9 +324,9 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // F9 FR-3 列表头部搜索框(提交制,core 通用 SearchField)。
-                      // F83 FR-1:搜索框改成搜索行 —— 搜索框占满,右端是排序控件
-                      // (裁定⑨、design ADR-2)。换排序 = 换一种全序:游标栈里的
-                      // 页起点作废,回第 1 页。
+                      // F83(裁定⑨、design ADR-2):搜索框改成搜索行 —— 搜索框占满,
+                      // 右端是排序控件。换排序 = 换一种全序:游标栈里的页起点作废,
+                      // 回第 1 页。
                       Row(
                         children: [
                           Expanded(
@@ -461,7 +461,7 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
 
   /// F83 FR-2:排的是筛选、搜索之后的 [source]。没选排序时照旧按市值(preferred
   /// 口径)降序 —— 比较器是从 _content 原样挪过来的,一个字不改;选了排序才按
-  /// 选的那一项比,值相同的按名称升序,名称也相同按 id(FR-3)。
+  /// 选的那一项比,值相同的按名称升序,名称也相同按 id(FR-2 的第三条)。
   List<Holding> _sortedOf(
     List<Holding> source,
     int Function(int, String) toPreferred,

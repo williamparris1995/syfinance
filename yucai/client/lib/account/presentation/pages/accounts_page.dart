@@ -140,7 +140,10 @@ class AccountDebtInfo {
   final int count; // 关联债务笔数
 }
 
-/// 卡面主数字口径的余额(分,账户原货币):负债类挂了债的走派生估值或债务聚合,其余走 [_displayValueCents]。
+/// 分组小计里逐账户的那一项(分,账户原货币):负债类先看派生估值,再看债务聚合,
+/// 都没有走余额;其余账户走 [_displayValueCents]。和卡面主数字同源,只有两处存量
+/// 边界不一样(F83 评审核过):没挂债的贷款账户,卡面写 loanRemainingCents、这里
+/// 取余额;记在债务聚合表里的资产账户,卡面写聚合的剩余应还、这里不看它。
 ///
 /// F83:从分组小计的 fold 里原样抽出来(小计的结果不变)—— 小计和余额排序
 /// ([_AccountsPageState._balanceOf])从此用同一个式子。
@@ -848,8 +851,8 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
                   ),
                   // F9 FR-5 头部搜索框（提交制，core 通用 SearchField；无排序
                   // 无分页 —— 矩阵定案，低增长页保持简洁）。
-                  // F83 FR-1:搜索框改成搜索行 —— 搜索框占满,右端是排序控件
-                  // (F9 的「无排序」自此作废;裁定⑨、design ADR-2)。
+                  // F83(裁定⑨、design ADR-2):搜索框改成搜索行 —— 搜索框占满,
+                  // 右端是排序控件(F9 的「无排序」自此作废)。
                   Row(
                     children: [
                       Expanded(
@@ -895,8 +898,8 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
                   ),
                   // F83 FR-1:没选排序 → 按类别分组(组标题 + 小计),照旧;
                   // 选了排序 → 筛选、搜索之后的整张表平铺成一个块,不带组
-                  // 标题和小计(块的类别只用来定图标配色)。空表先判,平铺
-                  // 分支才不会去取第一行。
+                  // 标题和小计(平铺时块的类别不参与显示:组标题不画,卡片各按
+                  // 自己的类别配色)。空表先判,平铺分支才不会去取第一行。
                   if (sorted.isEmpty)
                     Padding(
                       padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
@@ -904,9 +907,11 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
                         child: Text('该筛选下暂无账户',
                             style: TextStyle(color: context.yucai.muted))),
                     )
-                  else if (_sort != null)
-                    block(sorted.first.category, sorted, showHeader: false)
-                  else
+                  else if (_sort != null) ...[
+                    block(sorted.first.category, sorted, showHeader: false),
+                    // 和分组时每个块后面一样留一段,页面底部两种样子一致。
+                    const SizedBox(height: AppSpacing.lg),
+                  ] else
                     for (final entry in groups.entries) ...[
                       block(entry.key, entry.value),
                       // .group margin-top:28px（首个由 _content padding 提供，后续由此 SizedBox 提供）。
@@ -1660,7 +1665,7 @@ class _GroupBlock extends StatelessWidget {
   final List<Account> accounts;
 
   /// F83 FR-1:画不画组标题(类别名、N 个账户、小计)。选了排序的平铺列表传
-  /// false —— 只剩卡片网格,类别只用来定图标配色。
+  /// false —— 只剩卡片网格,块的类别不参与显示(卡片各按自己的类别配色)。
   final bool showHeader;
   final String Function(int, String) formatCents;
   final AccountDebtInfo? Function(Account) debtInfoFor;

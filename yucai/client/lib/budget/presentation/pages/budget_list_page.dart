@@ -5,6 +5,8 @@
 //   - topbar:title「预算管理」+ sub(月度预算 · 共 N 个)+ 月份切换(← yyyy-MM →,
 //     budget 特有)+ 刷新 icon-btn + btn-gold「新建预算」(替 FAB)。
 //   - 状态筛选 chips:全部 / 超支 / 正常(原型 nav-sec 状态筛选 + 计数)。
+//   - F83(2026-12):状态筛选条上方加搜索行 —— 搜索框(只看预算名)+ 右端的排序
+//     控件;选了排序卡片平铺,不再分组。
 //   - 分组(超支 / 正常):ConicProgressRing 卡片(超支红 / 正常金)+ Name + Month +
 //     UsagePct% pill + TotalActual/TotalAmount + 剩余/超支 + 左侧 status 色条。
 //
@@ -43,8 +45,8 @@ import 'package:yucai_client/currency/domain/currency_convert.dart';
 // F4-P2:超支红原 brief 色 #C0392B 已语义令牌化 → context.yucai.negative
 // (v2 亮=玫红 / 暗=提亮红,与全应用支出红统一;顶层常量删除)。
 
-/// 预算列表页。对齐 OD 原型:topbar + 月份切换 + 状态筛选 chips + conic 环卡片 +
-/// btn-gold 新建。
+/// 预算列表页。对齐 OD 原型:topbar + 月份切换 + 搜索行(F83:搜索框 + 排序控件)+
+/// 状态筛选 chips + conic 环卡片(选了排序则平铺)+ btn-gold 新建。
 class BudgetListPage extends StatefulWidget {
   const BudgetListPage({super.key});
 
