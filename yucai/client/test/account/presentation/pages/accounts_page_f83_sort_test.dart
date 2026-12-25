@@ -71,9 +71,11 @@ Account _acct(
   status: AccountStatus.active,
 );
 
-/// 七个资产账户,余额从大到小正好是 a1…a7。基金账户另填了市值 20,000 元(余额是
-/// 80,000 元):它的卡面值是市值,不是余额 —— 余额排序按卡面值比([cardValueOf]),
-/// 只看余额的话它会排到股票账户前面。
+/// 七个资产账户,显示值照 spec FR-2:工资卡 ¥128,000.00、储蓄卡 ¥96,480.00、基金账户
+/// ¥80,000.00、股票账户 ¥30,000.00、证券账户 ¥11,000.00、应收借款 ¥2,000.00、
+/// 零花钱 ¥500.00 —— 卡面值从大到小正好是 a1…a7。基金账户的余额故意和卡面值不同
+/// (余额 20,000 元、市值 80,000 元):它的卡面值是市值,不是余额 —— 余额排序按卡面值
+/// 比([cardValueOf]),只看余额的话它会掉到股票账户后面。
 final seven = [
   _acct('a1', '工资卡', AccountCategory.savings, 12800000),
   _acct('a2', '储蓄卡', AccountCategory.savings, 9648000),
@@ -81,8 +83,8 @@ final seven = [
     'a3',
     '基金账户',
     AccountCategory.investment,
-    8000000,
-    investMarketValueCents: 2000000,
+    2000000,
+    investMarketValueCents: 8000000,
   ),
   _acct('a4', '股票账户', AccountCategory.investment, 3000000),
   _acct('a5', '证券账户', AccountCategory.investment, 1100000),
@@ -100,8 +102,9 @@ int cardValueOf(Account a) {
       : a.currentBalanceCents;
 }
 
-/// 夹具按卡面值排出来的名字顺序:[desc] 从大到小,否则从小到大(值没有重复的)。
-List<String> byBalance(List<Account> accounts, {required bool desc}) {
+/// 夹具(或其中一部分)按卡面值排出来的名字顺序:[desc] 从大到小,否则从小到大
+/// (值没有重复的)。
+List<String> byBalance(Iterable<Account> accounts, {required bool desc}) {
   final sorted = [...accounts]
     ..sort(
       (p, q) => desc
@@ -114,12 +117,6 @@ List<String> byBalance(List<Account> accounts, {required bool desc}) {
 /// 七个名字按拼音升序(照读音排:chu xu、gong zi、gu piao、ji jin、ling hua、
 /// ying shou、zheng quan)。
 const nameAsc = ['储蓄卡', '工资卡', '股票账户', '基金账户', '零花钱', '应收借款', '证券账户'];
-
-/// [of] 里的名字按拼音升序(从 [nameAsc] 里照原顺序挑出来)。
-List<String> pinyinAsc(Iterable<String> of) => [
-  for (final n in nameAsc)
-    if (of.contains(n)) n,
-];
 
 /// 每个名字在屏幕上的位置(先上后左)排出阅读顺序;列表和网格都适用。
 List<String> visualOrder(WidgetTester t, List<String> names) {
@@ -312,23 +309,50 @@ void main() {
     addTearDown(t.view.resetPhysicalSize);
     await t.pumpWidget(_harness(seven));
     await t.pumpAndSettle();
-    // 选按名称排:它的顺序在下面三处(「投资」筛选、搜「卡」、清掉搜索后的整表)
-    // 都和默认的分组顺序不同 —— 换筛选、搜索之后这个顺序还在,才说明排序没丢。
-    await pickSort(t, '名称升序');
+    // 先记下默认(分组)的样子,下面的「平铺」断言才有得比:每组一个标题、一个计数、
+    // 一个小计。
+    expect(find.text('投资'), findsNWidgets(2)); // 筛选片 + 组标题
+    expect(find.text('3 个账户'), findsNWidgets(2));
+    expect(find.textContaining('小计'), findsNWidgets(3));
+    // 照 spec FR-2 的场景走。选着「余额降序」,把分类筛选切到「投资」:列表是
+    // 基金账户、股票账户、证券账户,仍是余额降序。
+    await pickSort(t, '余额降序');
     await t.tap(find.text('投资'));
     await t.pumpAndSettle();
-    const invest = ['基金账户', '股票账户', '证券账户'];
-    expect(visualOrder(t, invest), pinyinAsc(invest));
-    expect(find.text('3 个账户'), findsNothing, reason: '平铺,没有组标题');
+    final invest = byBalance(
+      seven.where((a) => a.category == AccountCategory.investment),
+      desc: true,
+    );
+    expect(visualOrder(t, invest), invest);
+    // 余额降序下的这几张和默认分组里的先后一样,靠「平铺」区分:组标题、计数、小计
+    // 都不在,「投资」只剩筛选片一个。筛选要是把排序冲掉了,分组就回来,这里就红。
+    expect(find.text('3 个账户'), findsNothing);
+    expect(find.textContaining('小计'), findsNothing);
+    expect(find.text('投资'), findsOneWidget);
+    // 切回「全部」,再在搜索框输入「卡」并提交:列表是 工资卡、储蓄卡两张,仍是
+    // 余额降序。
     await t.tap(find.text('全部'));
     await t.pumpAndSettle();
     await search(t, '卡');
-    const ka = ['工资卡', '储蓄卡'];
-    expect(visualOrder(t, ka), pinyinAsc(ka));
+    final ka = byBalance(seven.where((a) => a.name.contains('卡')), desc: true);
+    expect(visualOrder(t, ka), ka);
     expect(find.text('零花钱'), findsNothing);
-    expect(find.text('名称升序'), findsOneWidget);
+    expect(find.text('2 个账户'), findsNothing);
+    expect(find.textContaining('小计'), findsNothing);
+    expect(find.text('储蓄'), findsOneWidget); // 只剩筛选片
+    expect(find.text('余额降序'), findsOneWidget); // FR-6:换筛选、搜索之后排序还在
+    // 清掉搜索:整张表平铺,余额从大到小;没有组标题回来。
     await t.tap(find.byTooltip('清除搜索'));
     await t.pumpAndSettle();
+    expect(visualOrder(t, names), byBalance(seven, desc: true));
+    for (final label in ['储蓄', '投资', '其他资产']) {
+      expect(find.text(label), findsOneWidget, reason: '$label:只剩筛选片');
+    }
+    expect(find.text('3 个账户'), findsNothing);
+    expect(find.text('1 个账户'), findsNothing);
+    expect(find.textContaining('小计'), findsNothing);
+    // 规格场景到此为止。排序还活着:再换成按名称排,同一批卡片按名称换位。
+    await pickSort(t, '名称升序');
     expect(visualOrder(t, names), nameAsc);
   });
 
