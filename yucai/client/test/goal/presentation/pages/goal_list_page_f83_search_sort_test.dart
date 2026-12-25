@@ -276,6 +276,8 @@ void main() {
     expect(find.text('未找到匹配的目标'), findsOneWidget);
     expect(find.text('该类型下无目标'), findsNothing);
     expect(find.text('全部'), findsOneWidget);
+    // 「全部」片的计数是单独一个 Text,仍按全部目标算,不随搜索变(F83 FR-4)。
+    expect(find.text('7'), findsOneWidget);
     expect(find.text('搜索目标名、备注…'), findsOneWidget);
     await t.tap(find.byTooltip('清除搜索'));
     await t.pumpAndSettle();
@@ -295,6 +297,25 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('默认顺序'), findsOneWidget);
     expect(find.text('进行中'), findsOneWidget);
+    // 回到的是原来的顺序:排序没动上游的列表(已完成的两张仍是给孩子存教育金在前;
+    // 按「截止日降序」排过时是买台新电脑在前)(F83 FR-1、FR-6)。
+    expect(visualOrder(t, ['买台新电脑', '给孩子存教育金']), ['给孩子存教育金', '买台新电脑']);
+  });
+
+  testWidgets('空状态的两句话随搜索词切换;排序选着、筛选后为空,那句话照出(F83 FR-1、FR-4)', (t) async {
+    // 七张里「投资」只有买台新电脑一张:去掉它的六张,选「投资」一片都没有。
+    await openPage(t, seven.take(6).toList());
+    await pickSort(t, '截止日升序');
+    await t.tap(find.text('投资'));
+    await t.pumpAndSettle();
+    expect(find.text('该类型下无目标'), findsOneWidget);
+    expect(find.text('未找到匹配的目标'), findsNothing);
+    await search(t, 'zzz');
+    expect(find.text('截止日升序'), findsOneWidget);
+    expect(find.text('未找到匹配的目标'), findsOneWidget);
+    await t.tap(find.byTooltip('清除搜索'));
+    await t.pumpAndSettle();
+    expect(find.text('该类型下无目标'), findsOneWidget);
   });
 
   testWidgets('窄窗口:搜索行放得下', (t) async {

@@ -102,7 +102,7 @@ class _GoalListPageState extends State<GoalListPage> {
   List<GoalView> _searchedOf(List<GoalView> source) {
     final q = _search.trim().toLowerCase();
     if (q.isEmpty) return source;
-    // 备注是 null 或空串时恒不匹配:q 非空,空串 contains 不了它。
+    // F83:备注是 null 或空串时恒不匹配:q 非空,空串 contains 不了它。
     bool hits(String? text) =>
         text != null && text.trim().toLowerCase().contains(q);
     return source.where((g) => hits(g.name) || hits(g.notes)).toList();
