@@ -77,6 +77,11 @@ void main() {
     expect(thenByName(3, '乙', '2', '甲', '1'), 3);
     expect(thenByName(-3, '甲', '1', '乙', '2'), -3);
     expect(thenByName(0, '乙', '2', '甲', '1'), greaterThan(0));
+    expect(
+      thenByName(0, '甲', '2', '乙', '1'),
+      lessThan(0),
+      reason: '先比名称,名称说了算,轮不到 id',
+    );
     expect(thenByName(0, 'ab', '2', 'ab', '1'), greaterThan(0));
   });
   test('代码不分大小写:先比小写,相同再比原样(F83 design ADR-3)', () {
@@ -88,5 +93,8 @@ void main() {
     expect(compareByCode('510300', '600519'), lessThan(0));
     expect(compareByCode('600519', 'AAPL'), lessThan(0));
     expect(compareByCode('aapl', 'AAPL'), greaterThan(0));
+    // 下面两条只有「先比小写」才过:按原样比的话 B < a。
+    expect(compareByCode('B', 'a'), greaterThan(0));
+    expect(compareByCode('a', 'B'), lessThan(0));
   });
 }
