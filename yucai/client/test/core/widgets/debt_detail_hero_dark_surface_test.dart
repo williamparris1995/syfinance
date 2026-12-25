@@ -77,7 +77,10 @@ void main() {
       expect(
           t.widget<Text>(find.text(sem.detailHeroRemainingLabel)).style?.color,
           onDark.muted);
-      for (final text in textsOf(t, find.textContaining('36 期'))) {
+      // 先确认找得到再断言:遍历写法在找不到时会一声不响地跳过。
+      final periods = find.textContaining('36 期');
+      expect(periods, findsWidgets);
+      for (final text in textsOf(t, periods)) {
         expect(text.style?.color, onDark.muted, reason: '「${text.data}」');
       }
       expect(
@@ -88,7 +91,9 @@ void main() {
           onDark.muted);
 
       // 整张大卡上没有任何字用亮色主题的绿或灰(四格标签、元信息行都在内)。
-      for (final text in textsOf(t, hero)) {
+      final allTexts = textsOf(t, hero).toList();
+      expect(allTexts, isNotEmpty);
+      for (final text in allTexts) {
         final what = text.data ?? text.textSpan?.toPlainText() ?? '';
         expect(text.style?.color, isNot(YucaiTheme.light().muted),
             reason: '「$what」用了亮色主题的灰');
