@@ -22,11 +22,13 @@ import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/selection/tracked_list_view.dart';
+import 'package:yucai_client/core/text/name_collation.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/core/widgets/page_cursor_stack.dart';
 import 'package:yucai_client/core/widgets/pager_bar.dart';
 import 'package:yucai_client/core/widgets/search_field.dart';
+import 'package:yucai_client/core/widgets/sort_control.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
@@ -50,6 +52,18 @@ class HoldingsPage extends StatefulWidget {
   State<HoldingsPage> createState() => _HoldingsPageState();
 }
 
+/// F83:持仓页的排序项,声明顺序就是菜单顺序(design ADR-3)。
+enum _HoldingSort {
+  mvDesc('市值降序'),
+  mvAsc('市值升序'),
+  pnlDesc('盈亏降序'),
+  pnlAsc('盈亏升序'),
+  codeAsc('代码升序'),
+  codeDesc('代码降序');
+  const _HoldingSort(this.label);
+  final String label;
+}
+
 class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
   // ───── F9 FR-3 查询/分页态(页面 Stateful 管理,不必 bloc 化)─────
   // 理由:页面现有结构 = bloc 一次全量 LoadHoldings(bloc/repo 契约不动,
@@ -60,6 +74,10 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
   /// 提交制搜索词('' = 无;匹配 symbol/name contains 忽略大小写)。
   String _search = '';
 
+  /// F83:选中的排序,null = 默认顺序(市值降序,走原来的比较器)。页面自己的
+  /// 状态,和搜索、筛选一起留着(FR-6);页面重新建立时回到默认。
+  _HoldingSort? _sort;
+
   /// 当前页码(0 起)。
   int _pageIndex = 0;
 
@@ -68,12 +86,13 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
   static const _pageSize = 20;
 
   /// 分页游标栈(F9 共享 PageCursorStack):第 i 页起始 offset token,第 0 页
-  /// 恒空串;仅搜索/typeFilter 变化 clear 重置(换了查询就作废历史页 token;
-  /// 与 PageCursorStack 头注释「Load 事件清栈」表述的偏离是有意的 —— 本页
-  /// token 是 offset 串,对同一查询天然有效,价格刷新等重载不清栈)。
+  /// 恒空串;仅搜索/typeFilter 变化、F83 换排序时 clear 重置(换了查询或
+  /// 全序就作废历史页 token;与 PageCursorStack 头注释「Load 事件清栈」表述的
+  /// 偏离是有意的 —— 本页 token 是 offset 串,对同一查询、同一全序天然有效,
+  /// 价格刷新等重载不清栈)。
   final PageCursorStack _cursors = PageCursorStack();
 
-  /// 重置分页(搜索提交 / typeFilter 切换时)。
+  /// 重置分页(搜索提交 / typeFilter 切换 / F83 换排序时)。
   void _resetPaging() {
     _cursors.clear();
     _pageIndex = 0;
@@ -252,15 +271,12 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
 
     // F9 FR-3 搜索 + 分页管道(与 DS listPaged 同口径,页面 in-memory 应用,
     // NFR-3):搜索(symbol/name contains 忽略大小写)→ 市值降序(preferred,
-    // 口径照旧,从 _HoldingList 提升到此处 —— 分页切片必须作用于已排序全序)
+    // 口径照旧,从 _HoldingList 提升到此处 —— 分页切片必须作用于已排序全序;
+    // F83 起选了排序就按所选的排,见 _sortedOf)
     // → offset 切片(token 来自共享 PageCursorStack)。
     // 饼图/StatCard/多币种汇总仍按全量 holdings 计算,搜索只作用于持仓明细。
     final searched = _searchedOf(_filtered(loaded));
-    final sorted = [...searched]..sort((a, b) {
-        final av = toPreferred(a.marketValueCents, a.currency ?? 'CNY');
-        final bv = toPreferred(b.marketValueCents, b.currency ?? 'CNY');
-        return bv - av;
-      });
+    final sorted = _sortedOf(searched, toPreferred);
     final offset = int.tryParse(_cursors.tokenFor(_pageIndex) ?? '') ?? 0;
     final end = (offset + _pageSize).clamp(0, sorted.length);
     final page = offset >= sorted.length
@@ -308,13 +324,34 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       // F9 FR-3 列表头部搜索框(提交制,core 通用 SearchField)。
-                      SearchField(
-                        value: _search,
-                        onCommit: (v) => setState(() {
-                          _search = v;
-                          _resetPaging();
-                        }),
-                        hintText: '搜索 symbol / 名称…',
+                      // F83 FR-1:搜索框改成搜索行 —— 搜索框占满,右端是排序控件
+                      // (裁定⑨、design ADR-2)。换排序 = 换一种全序:游标栈里的
+                      // 页起点作废,回第 1 页。
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SearchField(
+                              value: _search,
+                              onCommit: (v) => setState(() {
+                                _search = v;
+                                _resetPaging();
+                              }),
+                              hintText: '搜索 symbol / 名称…',
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          SortControl<_HoldingSort>(
+                            options: [
+                              for (final s in _HoldingSort.values)
+                                SortOption(value: s, label: s.label),
+                            ],
+                            value: _sort,
+                            onChanged: (v) => setState(() {
+                              _sort = v;
+                              _resetPaging();
+                            }),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       _ChipsRow(
@@ -330,7 +367,7 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
                         },
                       ),
                       const SizedBox(height: AppSpacing.sm),
-                      _SectionHead(count: searched.length),
+                      _SectionHead(count: searched.length, sortLabel: _sort?.label),
                       const SizedBox(height: AppSpacing.sm),
                       if (searched.isEmpty)
                         // 搜索/筛选后空结果 → 友好空提示(对齐 security_page 口径;
@@ -420,6 +457,69 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
             h.securitySymbol.toLowerCase().contains(q) ||
             h.securityName.toLowerCase().contains(q))
         .toList();
+  }
+
+  /// F83 FR-2:排的是筛选、搜索之后的 [source]。没选排序时照旧按市值(preferred
+  /// 口径)降序 —— 比较器是从 _content 原样挪过来的,一个字不改;选了排序才按
+  /// 选的那一项比,值相同的按名称升序,名称也相同按 id(FR-3)。
+  List<Holding> _sortedOf(
+    List<Holding> source,
+    int Function(int, String) toPreferred,
+  ) {
+    final sorted = [...source];
+    final s = _sort;
+    if (s == null) {
+      sorted.sort((a, b) {
+        final av = toPreferred(a.marketValueCents, a.currency ?? 'CNY');
+        final bv = toPreferred(b.marketValueCents, b.currency ?? 'CNY');
+        return bv - av;
+      });
+    } else {
+      sorted.sort(
+        (a, b) => thenByName(
+          _primaryOf(a, b, s, toPreferred),
+          a.securityName,
+          a.id,
+          b.securityName,
+          b.id,
+        ),
+      );
+    }
+    return sorted;
+  }
+
+  /// F83 FR-2、FR-3:主比较键。市值、盈亏先换算到首选货币再比(和默认顺序同
+  /// 口径,币种缺省 CNY);代码不分大小写([compareByCode]);降序 = 升序的结果
+  /// 取负。值相同的收尾(名称升序,再按 id)由 [thenByName] 做。
+  int _primaryOf(
+    Holding a,
+    Holding b,
+    _HoldingSort s,
+    int Function(int, String) toPreferred,
+  ) {
+    final asc = switch (s) {
+      _HoldingSort.mvDesc || _HoldingSort.mvAsc => toPreferred(
+        a.marketValueCents,
+        a.currency ?? 'CNY',
+      ).compareTo(toPreferred(b.marketValueCents, b.currency ?? 'CNY')),
+      _HoldingSort.pnlDesc || _HoldingSort.pnlAsc => toPreferred(
+        a.unrealizedPnlCents,
+        a.currency ?? 'CNY',
+      ).compareTo(toPreferred(b.unrealizedPnlCents, b.currency ?? 'CNY')),
+      _HoldingSort.codeAsc || _HoldingSort.codeDesc => compareByCode(
+        a.securitySymbol,
+        b.securitySymbol,
+      ),
+    };
+    final desc = switch (s) {
+      _HoldingSort.mvDesc ||
+      _HoldingSort.pnlDesc ||
+      _HoldingSort.codeDesc => true,
+      _HoldingSort.mvAsc ||
+      _HoldingSort.pnlAsc ||
+      _HoldingSort.codeAsc => false,
+    };
+    return desc ? -asc : asc;
   }
 
   /// F9 FR-3 翻页(下一页):压入下一页起始 offset token(覆写同值幂等,
@@ -841,8 +941,11 @@ class _Chip extends StatelessWidget {
 // ───────────────────────── 区头 ─────────────────────────
 
 class _SectionHead extends StatelessWidget {
-  const _SectionHead({required this.count});
+  const _SectionHead({required this.count, this.sortLabel});
   final int count;
+
+  /// F83:说明行里的排序名;null = 默认顺序,写「按市值」。
+  final String? sortLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -859,7 +962,7 @@ class _SectionHead extends StatelessWidget {
           child: Divider(height: 1, color: context.yucai.border),
         ),
         const SizedBox(width: 8),
-        Text('$count 笔 · 按市值',
+        Text('$count 笔 · ${sortLabel ?? '按市值'}',
             style: TextStyle(
                 fontSize: 12, color: context.yucai.muted)),
       ],
