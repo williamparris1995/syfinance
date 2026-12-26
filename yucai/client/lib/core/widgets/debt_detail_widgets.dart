@@ -681,9 +681,9 @@ class _StatCard extends StatelessWidget {
             Text(data.sub,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 11,
-                  color: context.yucai.muted,
+                style: TextStyle(
+                    fontSize: 11,
+                    color: context.yucai.muted,
                     fontFeatures: AppTypography.tabularFigures))
           else
             Text.rich(
@@ -1365,33 +1365,33 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
                 Expanded(
                     child: _cardAmtCell(sem.tableCol2Header,
                         sharedFmtSymbol(e.principalCents, widget.preferred))),
-              // F77(9/10):结清期次利息=实还−本金、不带「优惠 …」副行;
-              // 合计=实还、不带「毛额 …」副行。
+                // F77(9/10):结清期次利息=实还−本金、不带「优惠 …」副行;
+                // 合计=实还、不带「毛额 …」副行。
                 Expanded(
                     child: _cardAmtCell(
                         sem.tableCol3Header,
-                      isSettled
-                          ? sharedFmtSymbol(
-                              actualPaidInterestCents(
-                                  e, settlementTransactionId: settlementTxnId),
-                              widget.preferred)
-                          : sharedFmtSymbol(
-                              e.interestCents - e.discountCents,
-                              widget.preferred),
-                      sub: !isSettled && e.discountCents > 0
+                        isSettled
+                            ? sharedFmtSymbol(
+                                actualPaidInterestCents(
+                                    e, settlementTransactionId: settlementTxnId),
+                                widget.preferred)
+                            : sharedFmtSymbol(
+                                e.interestCents - e.discountCents,
+                                widget.preferred),
+                        sub: !isSettled && e.discountCents > 0
                             ? '优惠 ${sharedFmtSymbol(e.discountCents, widget.preferred)}'
                             : null)),
                 Expanded(
                     child: _cardAmtCell(
                         '合计',
                         sharedFmtSymbol(
-                          isSettled
-                              ? actualPaidCents(
-                                  e, settlementTransactionId: settlementTxnId)
-                              : e.totalCents - e.discountCents,
-                          widget.preferred),
+                            isSettled
+                                ? actualPaidCents(
+                                    e, settlementTransactionId: settlementTxnId)
+                                : e.totalCents - e.discountCents,
+                            widget.preferred),
                         total: true,
-                      sub: !isSettled && e.discountCents > 0
+                        sub: !isSettled && e.discountCents > 0
                             ? '毛额 ${sharedFmtSymbol(e.totalCents, widget.preferred)}'
                             : null)),
               ],

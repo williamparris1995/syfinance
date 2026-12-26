@@ -1619,7 +1619,7 @@ void main() {
         }
         await t.pumpWidget(_harness(detail: detail));
         await t.pumpAndSettle();
-}
+      }
 
       t.view.physicalSize = desktop;
       t.view.devicePixelRatio = 1.0;

@@ -317,7 +317,7 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
       context
           .read<TransactionBloc>()
           .add(DeleteTransactionRequested(txn.id));
-      }
+    }
   }
 }
 
@@ -631,7 +631,7 @@ class _DetailContent extends StatelessWidget {
                 title: '删除交易',
                 sub: '将生成冲销分录',
                 onTap: isDeleting ? null : () => _delete(context),
-            ),
+              ),
           ],
         ),
       );
@@ -859,7 +859,7 @@ class _DetailContent extends StatelessWidget {
         description: txn.description, link: settlementLink);
     if (ok && context.mounted) {
       context.read<TransactionBloc>().add(DeleteTransactionRequested(txn.id));
-      }
+    }
   }
 }
 

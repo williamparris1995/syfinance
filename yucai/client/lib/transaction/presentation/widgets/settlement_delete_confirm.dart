@@ -15,10 +15,10 @@ SettlementTransactionLookup? settlementLookupOrNull() =>
         ? GetIt.instance<SettlementTransactionLookup>()
         : null;
 
-/// F77(7/10) 共用删除确认框(交易详情页悬浮簇/快捷项、交易列表页右键
-/// 「删除」三处同源):[link] 为空 = 普通交易,标题、正文、按钮与旧确认框
-/// 逐字相同;非空 = 结清交易,换成结清专用文案(删了会撤销结清,用户要
-/// 先知道)。返回真 = 用户确认删除。
+/// F77(7/10) 共用删除确认框(交易详情页悬浮簇/快捷项、交易列表页与账户
+/// 详情页「近期交易」的行右键「删除」):[link] 为空 = 普通交易,标题、
+/// 正文、按钮与旧确认框逐字相同;非空 = 结清交易,换成结清专用文案(删了
+/// 会撤销结清,用户要先知道)。返回真 = 用户确认删除。
 Future<bool> confirmDeleteTransaction(
   BuildContext context, {
   required String description,

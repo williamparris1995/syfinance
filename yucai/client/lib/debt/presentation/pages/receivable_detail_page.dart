@@ -173,24 +173,24 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
               AppToast.show(context, _sem.deletedToast,
                   type: ToastType.success);
               context.go(_sem.listRoutePrefix);
-            return;
-          }
-          // F77(9/10) 结清流(先于收款支判:成功信号相同,提示语不同)。
-          // 借出款侧记账成功原本不 bump,结清这一支照样加上 —— 结清会改
-          // 账户余额。
-          if (_settlePending && state is DebtDetailLoaded) {
-            setState(() => _settlePending = false);
-            _loadAccounts();
-            try {
-              GetIt.instance<DataRefreshNotifier>().bump();
-            } catch (_) {}
-            AppToast.show(context, '已结清。记错了,删除那笔结清交易就能撤销。',
-                type: ToastType.success);
-            return;
-          }
-          if (_settlePending && state is DebtError) {
-            setState(() => _settlePending = false);
-            AppToast.show(context, state.message, type: ToastType.error);
+              return;
+            }
+            // F77(9/10) 结清流(先于收款支判:成功信号相同,提示语不同)。
+            // 借出款侧记账成功原本不 bump,结清这一支照样加上 —— 结清会改
+            // 账户余额。
+            if (_settlePending && state is DebtDetailLoaded) {
+              setState(() => _settlePending = false);
+              _loadAccounts();
+              try {
+                GetIt.instance<DataRefreshNotifier>().bump();
+              } catch (_) {}
+              AppToast.show(context, '已结清。记错了,删除那笔结清交易就能撤销。',
+                  type: ToastType.success);
+              return;
+            }
+            if (_settlePending && state is DebtError) {
+              setState(() => _settlePending = false);
+              AppToast.show(context, state.message, type: ToastType.error);
               return;
             }
             if (state is DebtDetailLoaded) {

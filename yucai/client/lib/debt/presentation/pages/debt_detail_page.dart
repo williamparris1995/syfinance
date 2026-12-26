@@ -188,23 +188,23 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
               AppToast.show(context, _sem.deletedToast,
                   type: ToastType.success);
               context.go(_sem.listRoutePrefix);
-            return;
-          }
-          // F77(9/10) 结清流(先于记账支判:成功信号相同,提示语不同)。
-          if (_settlePending && state is DebtDetailLoaded) {
-            setState(() => _settlePending = false);
-            _loadAccounts();
-            // 跨页广播:结清记一笔交易并改账户余额与统计。
-            try {
-              GetIt.instance<DataRefreshNotifier>().bump();
-            } catch (_) {}
-            AppToast.show(context, '已结清。记错了,删除那笔结清交易就能撤销。',
-                type: ToastType.success);
-            return;
-          }
-          if (_settlePending && state is DebtError) {
-            setState(() => _settlePending = false);
-            AppToast.show(context, state.message, type: ToastType.error);
+              return;
+            }
+            // F77(9/10) 结清流(先于记账支判:成功信号相同,提示语不同)。
+            if (_settlePending && state is DebtDetailLoaded) {
+              setState(() => _settlePending = false);
+              _loadAccounts();
+              // 跨页广播:结清记一笔交易并改账户余额与统计。
+              try {
+                GetIt.instance<DataRefreshNotifier>().bump();
+              } catch (_) {}
+              AppToast.show(context, '已结清。记错了,删除那笔结清交易就能撤销。',
+                  type: ToastType.success);
+              return;
+            }
+            if (_settlePending && state is DebtError) {
+              setState(() => _settlePending = false);
+              AppToast.show(context, state.message, type: ToastType.error);
               return;
             }
             if (state is DebtDetailLoaded) {
@@ -327,7 +327,7 @@ class _DebtDetailPageState extends State<DebtDetailPage> with RouteAware {
                 disabledReason:
                     boundOnline ? '登录在线模式下暂不支持提前结清' : null,
                 disabledReasonColor: boundOnline ? context.yucai.warn : null,
-            ),
+              ),
           ],
           muted: [
             DockAction(
