@@ -1414,6 +1414,10 @@ void main() {
       expect(inLoanCard('按日计息'), findsNothing);
 
       GetIt.instance.unregister<AccountRepository>();
+      // 两遍之间先卸载:同形树连着 pumpWidget 会保留页面的 State 与 bloc,
+      // 第二遍仍在渲染第一遍的数据(F77 自己的测试当时被同一机制咬过)。
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump();
       await pumpDebt(t, _debt(
           subtype: DebtSubtypes.creditLoan,
           cycle: RecurrenceCycle.weekly.index + 1,
@@ -1430,6 +1434,10 @@ void main() {
       expect(inLoanCard('按日计息'), findsNothing);
 
       GetIt.instance.unregister<AccountRepository>();
+      // 两遍之间先卸载:同形树连着 pumpWidget 会保留页面的 State 与 bloc,
+      // 第二遍仍在渲染第一遍的数据(F77 自己的测试当时被同一机制咬过)。
+      await t.pumpWidget(const SizedBox.shrink());
+      await t.pump();
       await pumpDebt(t, _debt(
           subtype: DebtSubtypes.cardLoan,
           interestRule: InterestRule.daily));
