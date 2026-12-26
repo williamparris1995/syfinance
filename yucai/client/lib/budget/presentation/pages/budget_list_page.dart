@@ -5,6 +5,8 @@
 //   - topbar:title「预算管理」+ sub(月度预算 · 共 N 个)+ 月份切换(← yyyy-MM →,
 //     budget 特有)+ 刷新 icon-btn + btn-gold「新建预算」(替 FAB)。
 //   - 状态筛选 chips:全部 / 超支 / 正常(原型 nav-sec 状态筛选 + 计数)。
+//   - F83(2026-12):状态筛选条上方加搜索行 —— 搜索框(只看预算名)+ 右端的排序
+//     控件;选了排序卡片平铺,不再分组。
 //   - 分组(超支 / 正常):ConicProgressRing 卡片(超支红 / 正常金)+ Name + Month +
 //     UsagePct% pill + TotalActual/TotalAmount + 剩余/超支 + 左侧 status 色条。
 //
@@ -32,16 +34,19 @@ import 'package:yucai_client/budget/presentation/bloc/budget_state.dart';
 import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/text/name_collation.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
+import 'package:yucai_client/core/widgets/search_field.dart';
+import 'package:yucai_client/core/widgets/sort_control.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 
 // F4-P2:超支红原 brief 色 #C0392B 已语义令牌化 → context.yucai.negative
 // (v2 亮=玫红 / 暗=提亮红,与全应用支出红统一;顶层常量删除)。
 
-/// 预算列表页。对齐 OD 原型:topbar + 月份切换 + 状态筛选 chips + conic 环卡片 +
-/// btn-gold 新建。
+/// 预算列表页。对齐 OD 原型:topbar + 月份切换 + 搜索行(F83:搜索框 + 排序控件)+
+/// 状态筛选 chips + conic 环卡片(选了排序则平铺)+ btn-gold 新建。
 class BudgetListPage extends StatefulWidget {
   const BudgetListPage({super.key});
 
@@ -52,10 +57,27 @@ class BudgetListPage extends StatefulWidget {
 /// 状态筛选枚举(对齐原型 nav-sec 状态筛选 + 全部)。
 enum _StatusFilter { all, over, normal }
 
+/// F83:预算页的排序项,声明顺序就是菜单顺序(design ADR-3)。
+enum _BudgetSort {
+  usageDesc('已用比例降序'),
+  usageAsc('已用比例升序'),
+  amountDesc('预算金额降序'),
+  amountAsc('预算金额升序'),
+  nameDesc('名称降序'),
+  nameAsc('名称升序');
+  const _BudgetSort(this.label);
+  final String label;
+}
+
 class _BudgetListPageState extends State<BudgetListPage> {
   /// 选中的月份(yyyy-MM),默认当月。客户端 filter budgets by month。
   late String _selectedMonth = _monthOf(DateTime.now());
   _StatusFilter _statusFilter = _StatusFilter.all;
+  /// F83 FR-4:提交制搜索词('' = 无;只看预算名,不分大小写、匹配任意位置)。
+  String _search = '';
+  /// F83:选中的排序,null = 默认顺序(先「超支」组后「正常」组,走原来的代码)。
+  /// 页面自己的状态,和搜索、筛选、月份一起留着(FR-6);页面重新建立时回到默认。
+  _BudgetSort? _sort;
 
   @override
   void initState() {
@@ -79,6 +101,46 @@ class _BudgetListPageState extends State<BudgetListPage> {
       case _StatusFilter.normal:
         return monthBudgets.where((b) => !b.isOverBudget).toList();
     }
+  }
+
+  /// F83 FR-4:搜索只看预算名,不分大小写、匹配任意位置;搜索词为空原样返回。
+  List<BudgetView> _searchedOf(List<BudgetView> source) {
+    final q = _search.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    return source.where((b) => b.name.toLowerCase().contains(q)).toList();
+  }
+
+  /// F83 FR-2:排的是状态筛选、搜索之后的 [source]。没选排序原样返回(页面照旧
+  /// 分组渲染);选了就复制一份再排,不动上游的列表。
+  List<BudgetView> _sortedOf(List<BudgetView> source) {
+    final s = _sort;
+    if (s == null) return source;
+    return [...source]..sort(
+      (a, b) => thenByName(_primaryOf(a, b, s), a.name, a.id, b.name, b.id),
+    );
+  }
+
+  /// F83 FR-2、FR-3:主比较键。已用比例比 usagePct、预算金额比 totalAmountCents
+  /// (都是卡面上的数),名称按拼音比([compareByName]);降序 = 升序的结果取负。
+  /// 值相同的收尾(名称升序,再按 id)由 [thenByName] 做。
+  int _primaryOf(BudgetView a, BudgetView b, _BudgetSort s) {
+    final asc = switch (s) {
+      _BudgetSort.usageDesc ||
+      _BudgetSort.usageAsc => a.usagePct.compareTo(b.usagePct),
+      _BudgetSort.amountDesc ||
+      _BudgetSort.amountAsc => a.totalAmountCents.compareTo(b.totalAmountCents),
+      _BudgetSort.nameDesc ||
+      _BudgetSort.nameAsc => compareByName(a.name, b.name),
+    };
+    final desc = switch (s) {
+      _BudgetSort.usageDesc ||
+      _BudgetSort.amountDesc ||
+      _BudgetSort.nameDesc => true,
+      _BudgetSort.usageAsc ||
+      _BudgetSort.amountAsc ||
+      _BudgetSort.nameAsc => false,
+    };
+    return desc ? -asc : asc;
   }
 
   @override
@@ -191,9 +253,13 @@ class _BudgetListPageState extends State<BudgetListPage> {
     return const Center(child: CircularProgressIndicator());
   }
 
-  // ───────────────────────── 主内容(状态筛选 + 分组卡片) ─────────────────────────
+  // ───────────────────────── 主内容(搜索行 + 状态筛选 + 卡片) ─────────────────────────
 
   Widget _content(List<BudgetView> monthBudgets) {
+    // F83:管道是 月份 → 状态筛选 → 搜索 → 排序(design ADR-7)。筛选条的计数
+    // 仍按本月全部算,不随搜索变。
+    final searched = _searchedOf(_applyStatusFilter(monthBudgets));
+    final sorted = _sortedOf(searched);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.sm, AppSpacing.lg, AppSpacing.xl),
@@ -205,14 +271,47 @@ class _BudgetListPageState extends State<BudgetListPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                _searchRow(),
+                const SizedBox(height: AppSpacing.sm),
                 _statusFilterRow(monthBudgets),
                 const SizedBox(height: AppSpacing.sm),
-                _groups(_applyStatusFilter(monthBudgets)),
+                // F83 FR-1:空表先判(两句话随搜索词切换,平铺分支才不会去碰空表);
+                // 选了排序 → 平铺成一列;没选排序 → 照旧分「超支 / 正常」两组。
+                if (sorted.isEmpty)
+                  _noMatch()
+                else if (_sort != null)
+                  _flat(sorted)
+                else
+                  _groups(sorted),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  /// F83 FR-1 / FR-4:搜索行 —— 搜索框占满,右端是排序控件(裁定⑨、design ADR-2)。
+  Widget _searchRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: SearchField(
+            value: _search,
+            onCommit: (v) => setState(() => _search = v),
+            hintText: '搜索预算名…',
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        SortControl<_BudgetSort>(
+          options: [
+            for (final s in _BudgetSort.values)
+              SortOption(value: s, label: s.label),
+          ],
+          value: _sort,
+          onChanged: (v) => setState(() => _sort = v),
+        ),
+      ],
     );
   }
 
@@ -245,16 +344,6 @@ class _BudgetListPageState extends State<BudgetListPage> {
   Widget _groups(List<BudgetView> budgets) {
     final overList = budgets.where((b) => b.isOverBudget).toList();
     final normalList = budgets.where((b) => !b.isOverBudget).toList();
-    if (overList.isEmpty && normalList.isEmpty) {
-      // 状态筛选下无匹配。
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-        child: Center(
-          child: Text('该状态本月无预算',
-              style: TextStyle(color: context.yucai.muted, fontSize: 13)),
-        ),
-      );
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -284,6 +373,34 @@ class _BudgetListPageState extends State<BudgetListPage> {
           ],
         ],
       ],
+    );
+  }
+
+  /// F83 FR-1(design ADR-4):选了排序之后平铺 —— 一列卡片,卡间 12(和组内卡片
+  /// 的间距相同),不带「超支 / 正常」组标题;卡片本身不改,超支标记照旧。
+  Widget _flat(List<BudgetView> budgets) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < budgets.length; i++) ...[
+          _BudgetCard(budget: budgets[i]),
+          if (i < budgets.length - 1) const SizedBox(height: AppSpacing.sm),
+        ],
+      ],
+    );
+  }
+
+  /// F83(design ADR-7):列表位置的空状态。搜索词为空写今天的「该状态本月无预算」
+  /// (状态筛选下一片都没有);搜索词不为空写「未找到匹配的预算」。
+  Widget _noMatch() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      child: Center(
+        child: Text(
+          _search.trim().isEmpty ? '该状态本月无预算' : '未找到匹配的预算',
+          style: TextStyle(color: context.yucai.muted, fontSize: 13),
+        ),
+      ),
     );
   }
 
