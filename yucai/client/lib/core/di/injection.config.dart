@@ -63,6 +63,8 @@ import '../../debt/data/debt_remote_ds.dart' as _i243;
 import '../../debt/data/debt_repository_impl.dart' as _i1060;
 import '../../debt/data/receivables_summary_data_source.dart' as _i536;
 import '../../debt/data/receivables_summary_repository_impl.dart' as _i31;
+// F77 手工补齐,下次再生时由注解产出等价绑定:结清回看 + 结清关联查询实现。
+import '../../debt/data/settlement_revoker.dart' as _i1061;
 import '../../debt/domain/repositories/debt_repository.dart' as _i670;
 import '../../debt/domain/repositories/receivables_summary_repository.dart'
     as _i322;
@@ -102,6 +104,10 @@ import '../../transaction/data/mappers/transaction_mapper.dart' as _i667;
 import '../../transaction/data/transaction_local_ds.dart' as _i991;
 import '../../transaction/data/transaction_remote_ds.dart' as _i666;
 import '../../transaction/data/transaction_repository_impl.dart' as _i733;
+// F77 手工补齐,下次再生时由注解产出等价绑定:交易删除回看端口(注册见
+// SettlementRemovalListener / SettlementLinkLookup 两条)。
+import '../../transaction/domain/repositories/transaction_removal_listener.dart'
+    as _i1062;
 import '../../transaction/domain/repositories/transaction_repository.dart'
     as _i822;
 import '../../transaction/presentation/bloc/category_bloc.dart' as _i159;
@@ -160,6 +166,13 @@ extension GetItInjectableX on _i174.GetIt {
     );
     gh.lazySingleton<_i270.AccountCloser>(
       () => _i697.AccountCloserImpl(gh<_i581.AppDatabase>()),
+    );
+    // F77 手工补齐,下次再生时由注解产出等价绑定:结清回看 + 结清关联查询。
+    gh.lazySingleton<_i1062.TransactionRemovalListener>(
+      () => _i1061.SettlementRemovalListener(gh<_i581.AppDatabase>()),
+    );
+    gh.lazySingleton<_i1062.SettlementTransactionLookup>(
+      () => _i1061.SettlementLinkLookup(gh<_i581.AppDatabase>()),
     );
     gh.lazySingleton<_i507.BoundMirror>(
       () => _i507.BoundMirror(gh<_i581.AppDatabase>()),
@@ -225,6 +238,8 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i581.AppDatabase>(),
         gh<_i917.BalanceLocalUpdater>(),
         uuid: gh<_i706.Uuid>(),
+        // F77 手工补齐,下次再生时由注解产出等价绑定:删除交易时回看结清。
+        removalListener: gh<_i1062.TransactionRemovalListener>(),
       ),
     );
     gh.lazySingleton<_i877.BackupRemoteDataSource>(
@@ -440,6 +455,9 @@ extension GetItInjectableX on _i174.GetIt {
         gh<_i991.TransactionLocalDataSource>(),
         gh<_i781.SessionModeTracker>(),
         gh<_i507.BoundMirror>(),
+        // F77 手工补齐,下次再生时由注解产出等价绑定:登录在线删除结清
+        // 交易的拒绝判定。
+        gh<_i1062.SettlementTransactionLookup>(),
       ),
     );
     gh.factory<_i803.AccountBloc>(

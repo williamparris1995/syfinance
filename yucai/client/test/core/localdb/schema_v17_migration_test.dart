@@ -78,7 +78,8 @@ void main() {
 
   test('v16→v17 迁移:debts 多出 interest_rule 列,存量行是 0,期表零丢失', () async {
     final db = await migrateV16ToV17();
-    expect(await userVersion(db), 17);
+    expect(await userVersion(db), greaterThanOrEqualTo(17),
+        reason: 'schemaVersion 必须 ≥ 17 才会触发本步迁移(F77 起库版本更高)');
     final row = (await db.debtDao.getDebtById('d1'))!;
     expect(row.interestRule, 0);
     expect(row.counterparty, '银行');
@@ -89,13 +90,14 @@ void main() {
 
   test('迁移幂等:重复启动无副作用', () async {
     final first = await migrateV16ToV17();
-    expect(await userVersion(first), 17);
+    expect(await userVersion(first), greaterThanOrEqualTo(17),
+        reason: 'schemaVersion 必须 ≥ 17 才会触发本步迁移(F77 起库版本更高)');
     await first.close();
     // 再开两次:版本不动、数据不丢不重。
     for (var i = 0; i < 2; i++) {
       final again = AppDatabase(NativeDatabase(file));
       await again.customSelect('SELECT 1').get();
-      expect(await userVersion(again), 17);
+      expect(await userVersion(again), greaterThanOrEqualTo(17));
       expect((await again.debtDao.getDebtById('d1'))!.interestRule, 0);
       expect(await again.debtDao.getScheduleByDebt('d1'), hasLength(2));
       await again.close();

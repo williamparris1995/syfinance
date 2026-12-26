@@ -1,6 +1,7 @@
 import 'package:dartz/dartz.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
+import 'package:yucai_client/debt/domain/early_settlement.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
@@ -117,6 +118,25 @@ abstract class DebtRepository {
     required List<({String debtId, String entryId})> items,
     required String fromAccountId,
     String? description,
+  });
+
+  /// F77 提前结清估算(读侧):恒读本机(无对应服务端 RPC,不路由);
+  /// 拒绝在返回值上,不抛。「今天」经 [now] 传入(可空,缺省取当前时间)。
+  Future<Either<Failure, EarlySettlementEstimate>> estimateSettlement({
+    required String debtId,
+    required DateTime settlementDate,
+    DateTime? now,
+  });
+
+  /// F77 提前结清:三态写路由;远端 proto 无对应 RPC,在线分支显式拒绝
+  /// (照 importBankSchedule)。返回结清交易的 id。「今天」经 [now] 传入
+  /// (可空,缺省取当前时间)。
+  Future<Either<Failure, String>> settleDebt({
+    required String debtId,
+    required DateTime settlementDate,
+    required String counterAccountId,
+    required int interestCents,
+    DateTime? now,
   });
 
   /// 单期改日(未还期次;已还期次冻结,目标日期撞已有期次会被拒绝)。

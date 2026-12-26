@@ -13,6 +13,7 @@ import 'package:yucai_client/core/widgets/debt_view_semantics.dart';
 import 'package:yucai_client/core/widgets/gold_amount.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
+import 'package:yucai_client/debt/domain/early_settlement.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
@@ -506,9 +507,13 @@ List<DebtStatCardData> buildDebtDetailStats(
       schedule.where((e) => e.paid).fold<int>(0, (s, e) => s + e.principalCents);
   // v15b:利息/合计净额化(毛息−期表优惠),与银行 App「利息/每期还款」同口径;
   // 毛息照旧入账(毛息腿+优惠腿),仅显示层取净。
-  final paidInterest = schedule
-      .where((e) => e.paid)
-      .fold<int>(0, (s, e) => s + e.interestCents - e.discountCents);
+  // F77(9/10):已还利息逐期取实还 —— 挂在结清交易上的期次按实还付息
+  //(实还 − 本金),其余已还期次仍是「利息 − 优惠」:没结清过的贷款数字不变。
+  final paidInterest = schedule.where((e) => e.paid).fold<int>(
+      0,
+      (s, e) => s +
+          actualPaidInterestCents(
+              e, settlementTransactionId: debt.settlementTransactionId));
   final paidTotal = paidPrincipal + paidInterest;
   final unpaidEntries = schedule.where((e) => !e.paid);
   final pendingPrincipal =
@@ -535,6 +540,13 @@ List<DebtStatCardData> buildDebtDetailStats(
   final pendingBreakdown = sem.statPendingBreakdownPattern
       .replaceAll('{p}', sharedFmtSymbol(pendingPrincipal, preferred))
       .replaceAll('{i}', sharedFmtSymbol(pendingInterest, preferred));
+  // F77(9/10):比原计划少付的利息(任务 1 的口径);没有结清标记、贷款没
+  // 结清或不大于 0 时为空 → 五张卡与现在逐位相同。
+  final savedInterest = savedInterestCents(
+    schedule: schedule,
+    settlementTransactionId: debt.settlementTransactionId,
+    settled: debt.remainingPrincipalCents <= 0,
+  );
 
   return <DebtStatCardData>[
     DebtStatCardData(
@@ -564,6 +576,10 @@ List<DebtStatCardData> buildDebtDetailStats(
       icon: LucideIcons.trendingUp,
       value: sharedFmtSymbol(paidInterest, preferred),
       sub: '年化 ${(debt.interestRate * 100).toStringAsFixed(2)}%',
+      // F77(9/10):少付利息脚注(金额不带货币符号,与对话框拆解小字同口径)。
+      subHighlight: savedInterest == null
+          ? null
+          : '${sem.settleSavedPrefix} ${sharedFmtAmtNoSymbol(savedInterest)}',
       valueColor: paidInterest > 0
           ? sem.interestIncomeColor.resolve(context)
           : null,
@@ -585,12 +601,16 @@ class DebtStatCardData {
     required this.value,
     required this.sub,
     this.valueColor,
+    // F77(9/10):脚注强调句(如「比原计划少付 1,369.93」);缺省空 = 照旧
+    // 渲染普通 sub。
+    this.subHighlight,
   });
   final String label;
   final IconData icon;
   final String value;
   final String sub;
   final Color? valueColor;
+  final String? subHighlight;
 }
 
 /// 5 StatCards 金额维度 grid(对齐 OD .stats grid 5 列)。desktop 5 列 / tablet-mobile 2 列。
@@ -654,13 +674,39 @@ class _StatCard extends StatelessWidget {
                 fontFeatures: AppTypography.tabularFigures,
               )),
           const SizedBox(height: 4),
-          Text(data.sub,
+          // F77(9/10):subHighlight 为空时照旧(普通 Text,样式一字不改);
+          // 非空时渲染成「sub · subHighlight」一行,分隔符与后半句用
+          // accentDeep 加粗;maxLines: 2 与省略号保留。
+          if (data.subHighlight == null)
+            Text(data.sub,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 11,
+                    color: context.yucai.muted,
+                    fontFeatures: AppTypography.tabularFigures))
+          else
+            Text.rich(
+              TextSpan(
+                text: data.sub,
+                style: TextStyle(
+                    fontSize: 11,
+                    color: context.yucai.muted,
+                    fontFeatures: AppTypography.tabularFigures),
+                children: [
+                  TextSpan(
+                    text: ' · ${data.subHighlight}',
+                    style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: context.yucai.accentDeep,
+                        fontFeatures: AppTypography.tabularFigures),
+                  ),
+                ],
+              ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 11,
-                  color: context.yucai.muted,
-                  fontFeatures: AppTypography.tabularFigures)),
+            ),
         ],
       ),
     );
@@ -727,6 +773,43 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
       paymentEntryStatusMap(widget.schedule,
           cardLoanBilling: widget.debt.subtype == DebtSubtypes.cardLoan);
   PaymentStatus _st(PaymentEntry e) => _statuses()[e.id] ?? e.status;
+
+  /// F77(9/10):这期是否挂在本债的结清交易上(ADR-8 实还口径的判定):
+  /// 期次已还、transactionId 非空串,且等于 debt.settlementTransactionId
+  /// (它也非空)。不是结清期次的行一个像素都不变。
+  bool _isSettlementEntry(PaymentEntry e) {
+    final s = widget.debt.settlementTransactionId;
+    return e.paid && s != null && s.isNotEmpty && e.transactionId == s;
+  }
+
+  /// F77(9/10):结清期次状态徽标旁的小标签「结清」(样式照状态徽标:胶囊
+  /// accent 12% 底、12 号半粗、字色 accentDeep)。
+  Widget _settleTag() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+          color: context.yucai.accent.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(9999)),
+      child: Text('结清',
+          style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: context.yucai.accentDeep)),
+    );
+  }
+
+  /// 状态徽标 + 结清期次时右边多一枚小标签(间距 6)。
+  Widget _statusBadges(PaymentEntry e, DebtViewSemantics sem) {
+    if (!_isSettlementEntry(e)) return _statusBadge(e, sem);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _statusBadge(e, sem),
+        const SizedBox(width: 6),
+        _settleTag(),
+      ],
+    );
+  }
 
   @override
   void didUpdateWidget(DebtDetailSchedule oldWidget) {
@@ -1139,11 +1222,17 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
     final isLast = idx == total;
     final isOverdue = _st(e) == PaymentStatus.overdue && !e.paid;
     final isPaid = e.paid;
+    // F77(9/10):结清期次行底色 accent 6% 派生(桌面表格行)。
+    final isSettled = _isSettlementEntry(e);
+    // F77:结清交易 id(实还口径函数的参数,与 _isSettlementEntry 同源)。
+    final settlementTxnId = widget.debt.settlementTransactionId;
     // 行分隔线 = 语义 border(原 v1 米白 #EFECE5 硬编码,暗色下会刺眼)。
     final border = BorderSide(color: context.yucai.border);
-    final rowBg = isPaid
-        ? context.yucai.surface
-        : (isOverdue ? context.yucai.surface : null);
+    final rowBg = isSettled
+        ? context.yucai.accent.withValues(alpha: 0.06)
+        : isPaid
+            ? context.yucai.surface
+            : (isOverdue ? context.yucai.surface : null);
     final cellFg = isPaid ? context.yucai.muted : context.yucai.fg;
     final sem = widget.sem;
     return TableRow(
@@ -1171,16 +1260,27 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
         _cellRight(sharedFmtSymbol(e.principalCents, widget.preferred),
             color: cellFg, bold: true),
         // v15b:银行净额口径 —— 利息=实息(毛−优),有优惠附后缀;合计=每期还款。
+        // F77(9/10):结清期次显示实还 —— 利息=实还−本金(不带「·优」后缀)。
         _cellRight(
-            '${sharedFmtSymbol(e.interestCents - e.discountCents, widget.preferred)}'
-            '${e.discountCents > 0 ? ' ·优${sharedFmtSymbol(e.discountCents, widget.preferred)}' : ''}',
+            isSettled
+                ? sharedFmtSymbol(
+                    actualPaidInterestCents(
+                        e, settlementTransactionId: settlementTxnId),
+                    widget.preferred)
+                : '${sharedFmtSymbol(e.interestCents - e.discountCents, widget.preferred)}'
+                    '${e.discountCents > 0 ? ' ·优${sharedFmtSymbol(e.discountCents, widget.preferred)}' : ''}',
             color: cellFg),
+        // F77(9/10):结清期次合计=实还金额。
         _cellRight(
-            sharedFmtSymbol(e.totalCents - e.discountCents, widget.preferred),
+            sharedFmtSymbol(
+                isSettled
+                    ? actualPaidCents(e, settlementTransactionId: settlementTxnId)
+                    : e.totalCents - e.discountCents,
+                widget.preferred),
             color: isOverdue ? context.yucai.negative : cellFg, bold: true),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-          child: _statusBadge(e, sem),
+          child: _statusBadges(e, sem),
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
@@ -1223,6 +1323,10 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
   Widget _scheduleCard(PaymentEntry e, int idx) {
     final sem = widget.sem;
     final status = _st(e);
+    // F77(9/10):结清期次卡底色 accent 6% 派生(窄屏卡片;已还不逾期)。
+    final isSettled = _isSettlementEntry(e);
+    // F77:结清交易 id(实还口径函数的参数,与 _isSettlementEntry 同源)。
+    final settlementTxnId = widget.debt.settlementTransactionId;
     // F82:列表里的一项,复制出来占一行。
     return CopyRow(
       child: Container(
@@ -1230,9 +1334,11 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
         decoration: BoxDecoration(
           // 逾期卡底/描边 = negative 令牌 3%/20% 派生(原 v1 红 3%/20% 透底),
           // 暗色下跟随主题(暗色 negative 为提亮档,可辨识且不刺眼)。
-          color: status == PaymentStatus.overdue
-              ? context.yucai.negative.withValues(alpha: 0.03)
-              : context.yucai.surface,
+          color: isSettled
+              ? context.yucai.accent.withValues(alpha: 0.06)
+              : status == PaymentStatus.overdue
+                  ? context.yucai.negative.withValues(alpha: 0.03)
+                  : context.yucai.surface,
           border: Border.all(
               color: status == PaymentStatus.overdue
                   ? context.yucai.negative.withValues(alpha: 0.20)
@@ -1250,7 +1356,7 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
                       label: '第 $idx 期 · ${sharedFmtDate(e.paymentDate)}',
                       fontSize: 13),
                 ),
-                _statusBadge(e, sem),
+                _statusBadges(e, sem),
               ],
             ),
             const SizedBox(height: 10),
@@ -1259,21 +1365,33 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
                 Expanded(
                     child: _cardAmtCell(sem.tableCol2Header,
                         sharedFmtSymbol(e.principalCents, widget.preferred))),
+                // F77(9/10):结清期次利息=实还−本金、不带「优惠 …」副行;
+                // 合计=实还、不带「毛额 …」副行。
                 Expanded(
                     child: _cardAmtCell(
                         sem.tableCol3Header,
-                        sharedFmtSymbol(
-                            e.interestCents - e.discountCents, widget.preferred),
-                        sub: e.discountCents > 0
+                        isSettled
+                            ? sharedFmtSymbol(
+                                actualPaidInterestCents(
+                                    e, settlementTransactionId: settlementTxnId),
+                                widget.preferred)
+                            : sharedFmtSymbol(
+                                e.interestCents - e.discountCents,
+                                widget.preferred),
+                        sub: !isSettled && e.discountCents > 0
                             ? '优惠 ${sharedFmtSymbol(e.discountCents, widget.preferred)}'
                             : null)),
                 Expanded(
                     child: _cardAmtCell(
                         '合计',
                         sharedFmtSymbol(
-                            e.totalCents - e.discountCents, widget.preferred),
+                            isSettled
+                                ? actualPaidCents(
+                                    e, settlementTransactionId: settlementTxnId)
+                                : e.totalCents - e.discountCents,
+                            widget.preferred),
                         total: true,
-                        sub: e.discountCents > 0
+                        sub: !isSettled && e.discountCents > 0
                             ? '毛额 ${sharedFmtSymbol(e.totalCents, widget.preferred)}'
                             : null)),
               ],

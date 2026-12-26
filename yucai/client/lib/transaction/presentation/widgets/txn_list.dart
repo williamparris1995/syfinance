@@ -578,6 +578,12 @@ class TxnListEntryView extends StatelessWidget {
             : ColoredBox(
                 color: context.yucai.surface,
                 child: TxnWideRow(
+                  // F77(评审修复 1):State 里缓存的是**这一笔交易**的结清
+                  // 关联;ListView.builder 按下标复用元素,不按交易 id 设 key
+                  // 的话,列表变动(删除回拉/换筛选/排序)后旧交易的关联会被
+                  // 错挂到占这个行位的另一笔交易上。key 保证一个 State 不换
+                  // 交易,无需 didUpdateWidget 重查。
+                  key: ValueKey('txn-${txn.id}'),
                   txn: txn,
                   accountNameOf: accountNameOf,
                   accountOf: accountOf,

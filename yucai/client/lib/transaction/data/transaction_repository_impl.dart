@@ -15,6 +15,7 @@ import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/data/transaction_remote_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
 /// 绑定在线下远端写成功之后、模块重建之前要做的事(F81 ADR-14:把这一次
@@ -23,12 +24,17 @@ typedef _AfterRemoteWrite<T> = Future<void> Function(T value);
 
 @LazySingleton(as: TransactionRepository)
 class TransactionRepositoryImpl implements TransactionRepository {
-  TransactionRepositoryImpl(this._remote, this._local, this._tracker, [this._mirror]);
+  TransactionRepositoryImpl(this._remote, this._local, this._tracker,
+      [this._mirror, this.settlementLookup]);
 
   final TransactionRemoteDataSource _remote;
   final TransactionLocalDataSource _local;
   final SessionModeTracker _tracker;
   final BoundMirror? _mirror;
+
+  /// F77 结清关联查询端口(可空,缺省空):登录在线删除时先回看这笔交易
+  /// 是不是结清交易;替身仓库未注入时不查(行为逐位不变)。
+  final SettlementTransactionLookup? settlementLookup;
 
   /// F10 FR-1:三态数据路由(guestLocal / boundRemote / boundOfflineLocal)。
   /// guest 或 bound-offline(断网 / 离线冷启动)走本地 drift;仅绑定在线走
@@ -98,6 +104,27 @@ class TransactionRepositoryImpl implements TransactionRepository {
 
   @override
   Future<Either<Failure, void>> delete(String id) async {
+    // F77(ADR-7):登录在线删除结清交易被拒 —— 路由判定在线时先查回看
+    // 端口,是结清交易就直接拒绝,不碰远端也不碰本机(走不到 FR-1b 降级
+    // 那一步;判定离线时本来就走本机)。端口为空(替身仓库)不查。
+    if (_tracker.resolveDataRoute() == DataRoute.boundRemote &&
+        settlementLookup != null) {
+      // F77 整体评审修复:回看这一问本身也会抛(两笔债务指向同一结清
+      // 交易 id 时 getSingleOrNull 的 StateError、数据库级故障等),与
+      // 方法其余路径同一口径经 _guard 包住 —— 抛错按删除失败返回 Left
+      // (Failure 原样透传,其它异常 UnexpectedFailure + 英文日志),不碰
+      // 远端也不碰本机;绝不能当成「不是结清交易」放行,查不到就放行会
+      // 在不确定的情况下删掉服务端的交易而本机的结清没有撤销。
+      final answer =
+          await _guard(() => settlementLookup!.settlementLinkFor(id));
+      if (answer.isLeft()) {
+        // Left 时 map 恒等,只是把右侧类型收窄到 void 后原样返回。
+        return answer.map((_) {});
+      }
+      if (answer.getOrElse(() => null) != null) {
+        return const Left(ServerFailure('登录在线模式下暂不支持撤销提前结清'));
+      }
+    }
     if (await _isPendingInBoundOnline(id)) {
       return _guard(() => _local.delete(id, writeTombstone: true));
     }

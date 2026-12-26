@@ -60,6 +60,7 @@ Future<void> _seedDebt(
   int billingDay = 0,
   int flatFeeCents = 0,
   int interestRule = 0,
+  String? settlementTxnId,
 }) =>
     database.debtDao.insertDebt(db.DebtsCompanion.insert(
       id: id,
@@ -79,6 +80,7 @@ Future<void> _seedDebt(
       billingDay: Value(billingDay),
       flatFeeCents: Value(flatFeeCents),
       interestRule: Value(interestRule),
+      settlementTxnId: Value(settlementTxnId),
       version: 1,
       createdAt: DateTime.utc(2026, 9, 1),
       updatedAt: DateTime.utc(2026, 9, 1),
@@ -178,6 +180,32 @@ void main() {
       final fresh = (await database.debtDao.getDebtById('d-server-new'))!;
       expect(fresh.interestRule, 0);
     });
+
+    // F77:结清交易 id(settlement_txn_id)同样是本地私有列,镜像重建
+    // keep-existing;服务端新行(本地没有)不传 = 空。
+    test('F77:重建行保留本机的结清交易 id;服务端新行是空', () async {
+      await _seedDebt(database, 'd-settled',
+          countsTowardCardLimit: true,
+          subtype: DebtSubtypes.creditLoan,
+          settlementTxnId: 'txn-settle');
+      final serverIds = ['d-settled', 'd-server-new'];
+      final repo = _MockDebtRepo();
+      when(() => repo.list()).thenAnswer(
+          (_) async => dz.Right([for (final id in serverIds) _serverDebt(id)]));
+      when(() => repo.get(any())).thenAnswer((inv) async =>
+          dz.Right(DebtDetail(
+              debt: _serverDebt(inv.positionalArguments[0] as String),
+              schedule: const [])));
+      getIt.registerSingleton<DebtRepository>(repo);
+
+      await BoundMirror(database).refreshModule(MirrorModule.debt);
+
+      final kept = (await database.debtDao.getDebtById('d-settled'))!;
+      expect(kept.settlementTxnId, 'txn-settle',
+          reason: '镜像重建不得抹掉本机的结清交易 id');
+      final fresh = (await database.debtDao.getDebtById('d-server-new'))!;
+      expect(fresh.settlementTxnId, isNull);
+    });
   });
 
   group('PullApplier(增量 upsert)keep-existing', () {
@@ -258,6 +286,52 @@ void main() {
       ]);
       final fresh = await database.debtDao.getDebtById('d-new');
       expect(fresh!.countsTowardCardLimit, isTrue);
+    });
+
+    // F77:结清交易 id(settlement_txn_id)同样是本地私有列,增量拉取同 id
+    // 覆盖后本机现值保留 —— 「重启后仍在」的第三条保留路径(备份数据包与
+    // 镜像重建在前两个组);服务端新来的行(本地没有)这一列是空。
+    test('F77:同 id 下行覆盖:本机的结清交易 id 保留;新行是空', () async {
+      // 本地行 v1 已结清(带结清交易 id);下行 v2(他设备改名,无此键)。
+      await _seedDebt(database, 'd-pull',
+          countsTowardCardLimit: true, settlementTxnId: 'txn-settle');
+      final env = envelopeOf('d-pull', version: 2);
+      expect(env.containsKey('SettlementTxnId'), isFalse,
+          reason: '本地私有列不得进入 envelope 契约');
+      final result = await applier.apply([
+        PulledChange(
+          module: SyncModule.debt,
+          entityId: 'd-pull',
+          isDelete: false,
+          payload: utf8.encode(jsonEncode(env)),
+          logVersion: 1,
+          deviceId: 'device-B',
+        ),
+      ]);
+
+      expect(result.applied, 1);
+      final kept = await database.debtDao.getDebtById('d-pull');
+      expect(kept!.version, 2); // 覆盖确实生效
+      expect(kept.settlementTxnId, 'txn-settle',
+          reason: 'absent 列不在 DO UPDATE SET 内 = keep-existing');
+      // 保留的不止列值:按结清交易 id 反查(撤销结清的定位口)仍指向这行。
+      expect((await database.debtDao.getDebtBySettlementTxnId('txn-settle'))!
+          .id,
+          'd-pull');
+
+      // 新行(本地不存在):insert 走列默认空。
+      await applier.apply([
+        PulledChange(
+          module: SyncModule.debt,
+          entityId: 'd-new',
+          isDelete: false,
+          payload: utf8.encode(jsonEncode(envelopeOf('d-new'))),
+          logVersion: 2,
+          deviceId: 'device-B',
+        ),
+      ]);
+      final fresh = await database.debtDao.getDebtById('d-new');
+      expect(fresh!.settlementTxnId, isNull);
     });
   });
 }

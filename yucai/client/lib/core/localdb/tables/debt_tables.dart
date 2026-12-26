@@ -24,6 +24,9 @@ class Debts extends Table {
   // 本地私有列 —— 不在 proto 契约;备份 envelope 带键(缺键不覆盖)、镜像
   // 重建回填(与 billing_day 同一套做法)。NOT NULL DEFAULT 0,存量行 = 按期。
   IntColumn get interestRule => integer().withDefault(const Constant(0))();
+  // F77 结清交易 id:提前结清生成的交易 id;空 = 没有做过提前结清。本机私有
+  // 列,不在协议里;备份数据包有值才带键,镜像重建回填。可空,存量行为空。
+  TextColumn get settlementTxnId => text().nullable()();
   // F50 卡贷额度占用债级开关:剩余本金是否计入挂接卡可用额度(true = 计入,
   // 备用金类独立额度置 false)。本地私有列 —— 不在 proto/envelope 契约,
   // sync 重建 keep-existing(见 mirror_mappers / envelope_row_codec 注释)。

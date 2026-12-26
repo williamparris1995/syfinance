@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
 
@@ -143,6 +144,7 @@ class TransactionDetailLoaded extends TransactionState {
   const TransactionDetailLoaded({
     required this.transaction,
     this.recent = const [],
+    this.settlementLink,
   });
 
   final Transaction transaction;
@@ -151,8 +153,13 @@ class TransactionDetailLoaded extends TransactionState {
   /// Excludes [transaction] itself. Best-effort: empty when unavailable.
   final List<Transaction> recent;
 
+  /// F77(7/10) 结清关联:「这笔交易是不是某笔债务的结清交易」;null = 不是
+  /// (或查询失败,附加信息不阻塞详情)。详情页两处删除钮据此换确认文案
+  /// /登录在线禁用。仅在 [TransactionBloc.settlementLookup] 非空时查询。
+  final SettlementLink? settlementLink;
+
   @override
-  List<Object?> get props => [transaction, recent];
+  List<Object?> get props => [transaction, recent, settlementLink];
 }
 
 class TransactionDetailError extends TransactionState {

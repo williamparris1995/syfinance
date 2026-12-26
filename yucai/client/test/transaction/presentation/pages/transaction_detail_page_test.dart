@@ -33,21 +33,35 @@ import 'package:yucai_client/account/domain/repositories/account_repository.dart
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_detail_page.dart';
+import 'package:yucai_client/transaction/presentation/widgets/settlement_delete_confirm.dart';
 import '../../../core/selection/selection_test_support.dart';
 
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 class _FakeAcctRepo extends Mock implements AccountRepository {}
 class _FakeTagRepo extends Mock implements TagRepository {}
+
+/// F77:结清关联查询端口替身(任务 3 的接口,构造照定义)。
+class _FakeLookup extends Mock implements SettlementTransactionLookup {}
+
+/// F77 结清关联夹具:借入款「银行A」,结清时勾了 3 期。
+const _settlementLink = SettlementLink(
+  debtId: 'd1',
+  debtName: '银行A',
+  isReceivable: false,
+  settledPeriodCount: 3,
+);
 
 final DateTime _date = DateTime(2026, 6, 19);
 
@@ -169,6 +183,7 @@ void main() {
     Size size, {
     bool selfDriveOnly = false,
     Transaction Function()? txnOverride,
+    SettlementTransactionLookup? settlementLookup,
   }) async {
     if (txnOverride != null) {
       when(() => txnRepo.getById(any()))
@@ -187,7 +202,8 @@ void main() {
         ],
         child: BlocProvider<TransactionBloc>(
           create: (_) {
-            final b = TransactionBloc(txnRepo);
+            final b = TransactionBloc(txnRepo,
+                settlementLookup: settlementLookup);
             if (!selfDriveOnly) {
               b.add(const LoadTransactionDetail('t1'));
             }
@@ -773,5 +789,174 @@ void main() {
       '分笔明细 · 复式分录\tDOUBLE-ENTRY',
       '借方合计\t贷方合计',
     ]));
+  });
+
+  // ───────────────── F77(7/10):删除结清交易 ─────────────────
+
+  group('F77 删除结清交易', () {
+    testWidgets(
+      '结清交易:悬浮簇与快捷项的确认框都是「删除结清交易」,按钮是「删除并撤销结清」',
+      (tester) async {
+        final lookup = _FakeLookup();
+        when(() => lookup.settlementLinkFor(any()))
+            .thenAnswer((_) async => _settlementLink);
+        await pumpPage(tester, const Size(1440, 900),
+            settlementLookup: lookup);
+
+        // 悬浮簇那枚「删除交易」→ 结清专用确认框。
+        await tester.tap(find.byTooltip('删除交易'));
+        await tester.pumpAndSettle();
+        expect(find.text('删除结清交易'), findsOneWidget);
+        expect(
+            find.text(
+                '这是「银行A」的结清交易。删除后,3 期会退回未还,还款账户和贷款账户的余额回到结清之前。'),
+            findsOneWidget);
+        expect(find.text('删除并撤销结清'), findsOneWidget);
+        // 取消 → 不删除。
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        verifyNever(() => txnRepo.delete(any()));
+
+        // 内容卡快捷项「删除交易」→ 同一个确认框。
+        await tester.tap(find.text('删除交易'));
+        await tester.pumpAndSettle();
+        expect(find.text('删除结清交易'), findsOneWidget);
+        expect(find.text('删除并撤销结清'), findsOneWidget);
+        expect(
+            find.text(
+                '这是「银行A」的结清交易。删除后,3 期会退回未还,还款账户和贷款账户的余额回到结清之前。'),
+            findsOneWidget);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
+        verifyNever(() => txnRepo.delete(any()));
+      },
+    );
+
+    testWidgets('结清交易、登录在线:两处删除钮都不能点,写明「登录在线模式下暂不支持撤销提前结清」',
+        (tester) async {
+      // 登录在线:tracker 注册进 GetIt,isGuest=false(online 缺省真)。
+      getIt.registerSingleton<SessionModeTracker>(
+          SessionModeTracker()..isGuest = false);
+      addTearDown(() => getIt.unregister<SessionModeTracker>());
+
+      final lookup = _FakeLookup();
+      when(() => lookup.settlementLinkFor(any()))
+          .thenAnswer((_) async => _settlementLink);
+      await pumpPage(tester, const Size(1440, 900),
+          settlementLookup: lookup);
+
+      // 悬浮簇那枚:onTap 空 + 禁用原因(设计定的琥珀色)。
+      final dock =
+          tester.widget<FloatingActionDock>(find.byType(FloatingActionDock));
+      final deleteAction =
+          dock.muted.singleWhere((a) => a.tooltip == '删除交易');
+      expect(deleteAction.onTap, isNull, reason: '在线:悬浮簇删除不可点');
+      expect(deleteAction.disabledReason, kSettlementDeleteOnlineNote);
+      expect(deleteAction.disabledReasonColor,
+          YucaiTheme.light().warn);
+
+      // 快捷项:onTap 空、副标题换成原因句、外面套 0.55 透明度。
+      final qaText = find.text('删除交易');
+      final opacities = tester.widgetList<Opacity>(
+          find.ancestor(of: qaText, matching: find.byType(Opacity)));
+      expect(opacities.any((o) => o.opacity == 0.55), isTrue,
+          reason: '在线:快捷项外套 Opacity(0.55)');
+      final qaItem = tester.widget<InkWell>(find.ancestor(
+          of: qaText,
+          matching: find.byType(InkWell)).first);
+      expect(qaItem.onTap, isNull, reason: '在线:快捷项删除不可点');
+
+      // 两处各渲染一次原因句(悬浮簇左侧常显 + 快捷项副标题)。
+      expect(find.text(kSettlementDeleteOnlineNote), findsNWidgets(2));
+
+      // 点了不出确认框、不删除。
+      await tester.tap(find.byTooltip('删除交易'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除交易'));
+      await tester.pumpAndSettle();
+      expect(find.text('删除结清交易'), findsNothing,
+          reason: '在线:两处删除钮都不出确认框');
+      verifyNever(() => txnRepo.delete(any()));
+    });
+
+    testWidgets('不是结清交易:确认框与现在逐字相同', (tester) async {
+      final lookup = _FakeLookup();
+      when(() => lookup.settlementLinkFor(any()))
+          .thenAnswer((_) async => null);
+      await pumpPage(tester, const Size(1440, 900),
+          settlementLookup: lookup);
+
+      await tester.tap(find.text('删除交易')); // 快捷项
+      await tester.pumpAndSettle();
+      // 对话框标题 + 快捷项标题各一处。
+      expect(find.text('删除交易'), findsNWidgets(2));
+      expect(
+          find.text(
+              '删除「晚餐 餐厅」将生成一条冲销分录，撤销该笔借贷记录。此操作不可撤销。'),
+          findsOneWidget);
+      expect(find.text('取消'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+      // 「删除」照旧红字。
+      final delBtn = tester.widget<Text>(find.text('删除'));
+      expect(delBtn.style?.color, YucaiTheme.light().negative);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      verifyNever(() => txnRepo.delete(any()));
+    });
+
+    testWidgets('不是结清交易、备注为空:正文用「此交易」(逐字沿用旧文案)',
+        (tester) async {
+      final lookup = _FakeLookup();
+      when(() => lookup.settlementLinkFor(any()))
+          .thenAnswer((_) async => null);
+      await pumpPage(
+        tester,
+        const Size(1440, 900),
+        txnOverride: () => Transaction(
+          id: 't1',
+          transactionDate: _date,
+          description: '',
+          entries: const [
+            TransactionEntry(
+                accountId: 'exp-food', debitCents: 38000, creditCents: 0),
+            TransactionEntry(
+                accountId: 'acc-cmb', debitCents: 0, creditCents: 38000),
+          ],
+        ),
+        settlementLookup: lookup,
+      );
+      await tester.tap(find.text('删除交易'));
+      await tester.pumpAndSettle();
+      expect(
+          find.text(
+              '删除「此交易」将生成一条冲销分录，撤销该笔借贷记录。此操作不可撤销。'),
+          findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('结清交易(借出款):正文用「退回未收,收款账户和借出款账户」',
+        (tester) async {
+      final lookup = _FakeLookup();
+      when(() => lookup.settlementLinkFor(any())).thenAnswer(
+          (_) async => const SettlementLink(
+                debtId: 'd2',
+                debtName: '同事B',
+                isReceivable: true,
+                settledPeriodCount: 2,
+              ));
+      await pumpPage(tester, const Size(1440, 900),
+          settlementLookup: lookup);
+
+      await tester.tap(find.byTooltip('删除交易'));
+      await tester.pumpAndSettle();
+      expect(
+          find.text(
+              '这是「同事B」的结清交易。删除后,2 期会退回未收,收款账户和借出款账户的余额回到结清之前。'),
+          findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      verifyNever(() => txnRepo.delete(any()));
+    });
   });
 }

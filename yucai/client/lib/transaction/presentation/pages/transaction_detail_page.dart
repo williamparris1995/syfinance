@@ -13,6 +13,7 @@ import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/selection/tracked_list_view.dart';
+import 'package:yucai_client/core/session_mode/online_mode.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
@@ -22,12 +23,14 @@ import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
 import 'package:yucai_client/tag/domain/tag_color.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dart';
 import 'package:yucai_client/transaction/presentation/widgets/journal_entry.dart';
 import 'package:yucai_client/transaction/presentation/widgets/responsive_layout.dart';
+import 'package:yucai_client/transaction/presentation/widgets/settlement_delete_confirm.dart';
 
 /// 交易详情页（Task 3.2 + OD detail 对齐）。
 ///
@@ -203,6 +206,14 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
                     ? state.transaction
                     : (state is TransactionDeleting ? state.previous : null);
                 if (txn != null) {
+                  // F77(7/10) 结清关联查询只在状态里算一次(TransactionDetailLoaded
+                  // 携带);禁删判定式在 build 与 _dock 两个 BlocBuilder 里各算
+                  // 一遍(同源同一份状态,口径一致)。_DetailContent 收这里
+                  // 算好的参数,自己不查 GetIt。
+                  final link = state is TransactionDetailLoaded
+                      ? state.settlementLink
+                      : null;
+                  final deleteBlocked = link != null && isBoundOnline();
                   return Stack(
                     children: [
                       _PageShell(
@@ -215,6 +226,8 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
                           accountTypeOf: _accountTypeOf,
                           accountOf: _accountOf,
                           tags: _tags,
+                          settlementLink: link,
+                          deleteBlocked: deleteBlocked,
                         ),
                       ),
                       // 交易名经帧回调幂等注入顶栏当前级;放滚动容器外
@@ -242,6 +255,8 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
   ///    (clone-to-new,与 col3 复制同语义);
   ///  - muted 删除交易:确认 dialog → [DeleteTransactionRequested]
   ///    (危险项渲染置顶,离主钮最远)。
+  /// F77(7/10):登录在线且是结清交易时这枚禁用,左侧常显一句原因(琥珀色,
+  /// 任务 6 的 disabledReason);正在删除中照旧只是禁用、不带原因。
   /// 未加载(loading/error)或删除进行中(isDeleting)全禁用。
   Widget _dock() {
     return BlocBuilder<TransactionBloc, TransactionState>(
@@ -255,6 +270,12 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
             ? state.transaction
             : (state is TransactionDeleting ? state.previous : null);
         final enabled = txn != null && state is! TransactionDeleting;
+        // F77(7/10):与 build 里同一份判定式(build 与 _dock 两个 BlocBuilder
+        // 各算一遍,同源同一份 bloc 状态,口径一致)。
+        final link = state is TransactionDetailLoaded
+            ? state.settlementLink
+            : null;
+        final deleteBlocked = link != null && isBoundOnline();
         return FloatingActionDock(
           primary: DockAction(
             icon: LucideIcons.pencil,
@@ -270,7 +291,13 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
             DockAction(
               icon: LucideIcons.trash2,
               tooltip: '删除交易',
-              onTap: enabled ? () => _confirmDelete(txn) : null,
+              onTap: enabled && !deleteBlocked
+                  ? () => _confirmDelete(txn, link)
+                  : null,
+              disabledReason:
+                  deleteBlocked ? kSettlementDeleteOnlineNote : null,
+              disabledReasonColor:
+                  deleteBlocked ? context.yucai.warn : null,
             ),
           ],
         );
@@ -278,35 +305,19 @@ class _TransactionDetailPageState extends State<TransactionDetailPage>
     );
   }
 
-  /// dock 删除确认(文案与 col3 qa-item / 原菜单删除一致):确认 →
-  /// dispatch DeleteTransactionRequested(删除后回列表走既有 listener)。
-  void _confirmDelete(Transaction txn) {
-    showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('删除交易'),
-        content: Text('删除「${txn.description.isEmpty ? '此交易' : txn.description}」'
-            '将生成一条冲销分录，撤销该笔借贷记录。此操作不可撤销。'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dctx, false),
-              child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, true),
-            child: Text('删除',
-                style: TextStyle(color: context.yucai.negative)),
-          ),
-        ],
-      ),
-    ).then((ok) {
-      if (ok == true && mounted) {
-        final state = context.read<TransactionBloc>().state;
-        if (state is TransactionDeleting) return;
-        context
-            .read<TransactionBloc>()
-            .add(DeleteTransactionRequested(txn.id));
-      }
-    });
+  /// dock 删除确认(F77:改走共用的 [confirmDeleteTransaction],结清交易
+  /// 换结清专用文案):确认 → dispatch DeleteTransactionRequested(删除后
+  /// 回列表走既有 listener)。
+  Future<void> _confirmDelete(Transaction txn, SettlementLink? link) async {
+    final ok = await confirmDeleteTransaction(context,
+        description: txn.description, link: link);
+    if (ok && mounted) {
+      final state = context.read<TransactionBloc>().state;
+      if (state is TransactionDeleting) return;
+      context
+          .read<TransactionBloc>()
+          .add(DeleteTransactionRequested(txn.id));
+    }
   }
 }
 
@@ -383,6 +394,10 @@ class _DetailContent extends StatelessWidget {
     required this.accountTypeOf,
     required this.accountOf,
     this.tags = const [],
+    // F77(7/10):结清关联与「登录在线禁删」由页面状态类算好传入,本组件
+    // 不查 GetIt、不算登录状态。
+    this.settlementLink,
+    this.deleteBlocked = false,
   });
 
   final Transaction txn;
@@ -392,6 +407,12 @@ class _DetailContent extends StatelessWidget {
   final AccountType? Function(String accountId) accountTypeOf;
   final Account? Function(String accountId) accountOf;
   final List<Tag> tags;
+
+  /// F77(7/10) 这笔交易的结清关联(空 = 不是结清交易)。
+  final SettlementLink? settlementLink;
+
+  /// F77(7/10) 登录在线且是结清交易:两处删除钮禁用并写明原因。
+  final bool deleteBlocked;
 
   @override
   Widget build(BuildContext context) {
@@ -593,12 +614,24 @@ class _DetailContent extends StatelessWidget {
               onTap: () => _viewAccount(context),
             ),
             const SizedBox(height: 8),
-            _QaItem.danger(
-              icon: LucideIcons.trash2,
-              title: '删除交易',
-              sub: '将生成冲销分录',
-              onTap: isDeleting ? null : () => _delete(context),
-            ),
+            // F77(7/10):登录在线且是结清交易 → 不可点,副标题换成原因句、
+            // 外面套 Opacity(0.55)(没被拦时不套)。
+            if (deleteBlocked)
+              const Opacity(
+                opacity: 0.55,
+                child: _QaItem.danger(
+                  icon: LucideIcons.trash2,
+                  title: '删除交易',
+                  sub: kSettlementDeleteOnlineNote,
+                ),
+              )
+            else
+              _QaItem.danger(
+                icon: LucideIcons.trash2,
+                title: '删除交易',
+                sub: '将生成冲销分录',
+                onTap: isDeleting ? null : () => _delete(context),
+              ),
           ],
         ),
       );
@@ -819,29 +852,14 @@ class _DetailContent extends StatelessWidget {
     context.go('/transactions');
   }
 
-  void _delete(BuildContext context) {
-    showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('删除交易'),
-        content: Text('删除「${txn.description.isEmpty ? '此交易' : txn.description}」'
-            '将生成一条冲销分录，撤销该笔借贷记录。此操作不可撤销。'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(dctx, false),
-              child: const Text('取消')),
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, true),
-            child: Text('删除',
-                style: TextStyle(color: context.yucai.negative)),
-          ),
-        ],
-      ),
-    ).then((ok) {
-      if (ok == true && context.mounted) {
-        context.read<TransactionBloc>().add(DeleteTransactionRequested(txn.id));
-      }
-    });
+  /// F77(7/10):改走共用的 [confirmDeleteTransaction](结清交易换结清专用
+  /// 文案);确认 → dispatch DeleteTransactionRequested。
+  Future<void> _delete(BuildContext context) async {
+    final ok = await confirmDeleteTransaction(context,
+        description: txn.description, link: settlementLink);
+    if (ok && context.mounted) {
+      context.read<TransactionBloc>().add(DeleteTransactionRequested(txn.id));
+    }
   }
 }
 

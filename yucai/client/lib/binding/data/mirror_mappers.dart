@@ -101,19 +101,20 @@ db.TransactionEntriesCompanion mirrorEntryToRow(
 
 /// 债务实体 → drift 行(mirror 重建用)。
 ///
-/// 四个**本地私有列**,不在 proto 契约:[countsTowardCardLimit](F50 债级开关)、
+/// 五个**本地私有列**,不在 proto 契约:[countsTowardCardLimit](F50 债级开关)、
 /// [billingDay](F75 还款日;卡贷这一列是账单日)、[flatFeeCents](F48 卡贷固定
-/// 手续费)、[interestRule](F76 计息规则)。proto 重建的实体只带缺省值(true /
-/// 0 / 0 / 按期),直接落库会覆写本地用户已置的值。调用方
-/// (BoundMirror._refreshDebts)须把重建前快照的本地现值显式透传进来
-/// (keep-existing);本地不存在的服务端新行透传列缺省(true / 0 / 0 / 0)。
-/// 这些字段 proto 化后相应参数与快照逻辑一并移除。
+/// 手续费)、[interestRule](F76 计息规则)、[settlementTxnId](F77 结清交易 id)。
+/// proto 重建的实体只带缺省值(true / 0 / 0 / 按期 / 空),直接落库会覆写本地
+/// 用户已置的值。调用方(BoundMirror._refreshDebts)须把重建前快照的本地现值
+/// 显式透传进来(keep-existing);本地不存在的服务端新行透传列缺省
+/// (true / 0 / 0 / 0 / 空)。这些字段 proto 化后相应参数与快照逻辑一并移除。
 db.DebtsCompanion mirrorDebtToRow(
   Debt d, {
   bool? countsTowardCardLimit,
   int? billingDay,
   int? flatFeeCents,
   InterestRule? interestRule,
+  String? settlementTxnId,
 }) =>
     db.DebtsCompanion.insert(
       id: d.id,
@@ -149,6 +150,10 @@ db.DebtsCompanion mirrorDebtToRow(
       interestRule: interestRule == null
           ? const Value<int>.absent()
           : Value(interestRule.code),
+      // F77:结清交易 id 没传时不设这一列(Value.absent);传了才写。
+      settlementTxnId: settlementTxnId == null
+          ? const Value<String>.absent()
+          : Value(settlementTxnId),
     );
 
 db.PaymentScheduleEntriesCompanion mirrorScheduleToRow(

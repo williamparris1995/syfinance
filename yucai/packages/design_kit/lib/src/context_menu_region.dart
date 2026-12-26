@@ -96,6 +96,11 @@ Future<void> showContextMenuAt(
       overlay.size.width - position.dx,
       overlay.size.height - position.dy,
     ),
+    // F77:宽度上限从框架缺省 280(5×56)放到 336(6×56)—— 17 个汉字的
+    // 说明行(图标 15 + 间距 10 + 17×(13.5 字号 + 0.1 字距) = 256.2)
+    // 超过原项内预算 256 共 0.2px;336 档给足 287 文字预算。下限沿用
+    // 框架缺省 112:短文案菜单宽度仍由内容决定,外观不变。
+    constraints: const BoxConstraints(minWidth: 112, maxWidth: 336),
     // design-v2 令牌:菜单面走主题 popupMenuTheme(AppTheme 配好
     // surface/圆角/黑阴影豁免);项内图标/文案色全部 context.designTokens
     // 语义令牌(零裸色)。
@@ -111,13 +116,21 @@ Future<void> showContextMenuAt(
                     ? (item.destructive ? t.negative : t.fg)
                     : t.muted),
             const SizedBox(width: 10),
-            Text(item.label,
+            // F77:文字收进 Expanded 并单行省略号 —— 更长的标签截断显示,
+            // 不再报布局溢出(兜底;图标 15、间距 10、字号 13.5 均不变)。
+            Expanded(
+              child: Text(
+                item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 13.5,
                   color: item.enabled
                       ? (item.destructive ? t.negative : t.fg)
                       : t.muted,
-                )),
+                ),
+              ),
+            ),
           ]),
         ),
     ],

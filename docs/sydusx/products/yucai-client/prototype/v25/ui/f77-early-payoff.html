@@ -1,0 +1,1378 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>御财 v2 · 提前结清 形态对比</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem('yc2-theme') || 'dark';</script>
+<link rel="stylesheet" href="../../../../../../../design-output-v2/ab/assets/theme.css?v=4">
+<style>
+  /* ============================================================
+     页面专属:提前结清 形态对比(F77)
+     骨架自 base.html fork,零硬编码色值,全 var(--*)
+     页面类前缀 es-;字号只用底版出现过的值
+     ============================================================ */
+  .rd-wrap{max-width:1100px;margin:0 auto}
+  .du-sec{margin-bottom:30px}
+
+  /* —— 区块头(照底版) —— */
+  .sec-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+  .sec-idx{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);flex:none}
+  .sec-title{font-size:16px;font-weight:700}
+  .sec-sub{font-size:12px;color:var(--muted)}
+  .badge-rec{margin-left:auto;font-size:11.5px;font-weight:800;padding:4px 12px;border-radius:999px;background:var(--btn-bg);color:var(--btn-fg);box-shadow:var(--btn-shadow);letter-spacing:1px}
+
+  /* —— 背景卡行(照底版) —— */
+  .vio-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+  .vio-row:last-child{border-bottom:0}
+  .vno{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);margin-top:1px}
+  .vio-row b{font-size:13px}
+  .vio-row p{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.65}
+
+  /* —— 网格(三候选 / 五状态) —— */
+  .rd-grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .rd-grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .cu-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px}
+  .cu-head h3{font-size:13.5px;font-weight:700}
+  .cap{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:12px}
+
+  /* —— 通用小件(照底版) —— */
+  .rd-ph{color:var(--muted);opacity:.5}
+  .rd-hi{border-color:var(--acc)}
+  .rd-diff{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:3px}
+  .rd-diff .cap{margin:0}
+  .rd-field-hint{margin:0}
+
+  /* —— 表单骨架:标签在上的字段块(照底版) —— */
+  .ir-field{margin-bottom:18px}
+  .ir-field:last-child{margin-bottom:0}
+  .ir-fl{font-size:12.5px;font-weight:600;color:var(--fg);display:block;margin-bottom:8px}
+  .ir-fl em{color:var(--neg);font-style:normal}
+  .ir-in{display:flex;align-items:center;gap:8px;border:1px solid var(--border);background:var(--surface);border-radius:11px;padding:11px 14px}
+  .ir-in input{border:0;outline:0;background:transparent;color:var(--fg);font-size:14px;font-weight:600;width:100%;font-family:inherit}
+  .ir-in .sf{color:var(--muted);font-size:14px;font-weight:600;flex:none}
+  .ir-hint{font-size:11.5px;color:var(--muted);margin-top:6px;line-height:1.6}
+
+  /* —— 期表(复用 .cmp 收紧) —— */
+  .ir-scope .cmp{font-size:12px}
+  .ir-scope .cmp th{font-size:11px;padding:6px 8px}
+  .ir-scope .cmp td{padding:7px 8px}
+  .ir-scope .cmp th.n,.ir-scope .cmp td.n{text-align:right}
+  .ir-scope .cmp th,.ir-scope .cmp td{white-space:nowrap}
+  .ir-tr-hi td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+
+  /* —— 详情页缩略里的数字小卡与键值表(照底版) —— */
+  .ir-strip{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:12px 0}
+  .ir-mini{background:var(--surface-2);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+  .ir-mini .fl{font-size:11px;color:var(--muted);font-weight:600;letter-spacing:.5px;display:block}
+  .ir-mini .v{font-size:13.5px;font-weight:700;margin-top:3px}
+  .kv{display:grid;gap:0}
+  .kv .row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .kv .row:last-child{border-bottom:0}
+  .kv .k{color:var(--muted)}
+  .kv .v{font-weight:600;text-align:right}
+  .ir-hl{color:var(--acc-deep);font-weight:700}
+  .ir-hl-bg{background:color-mix(in srgb,var(--acc) 8%,transparent)}
+
+  /* —— 对比表与小注(照底版) —— */
+  .cmp{width:100%;border-collapse:collapse;font-size:12.5px}
+  .cmp th,.cmp td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;line-height:1.65}
+  .cmp thead th{font-size:11.5px;color:var(--muted);letter-spacing:.5px;font-weight:700}
+  .cmp .col-r{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+  .tab-note{font-size:11.5px;color:var(--muted);margin-top:12px;line-height:1.7}
+
+  /* ============================================================
+     es:本页专属
+     ============================================================ */
+
+  /* —— es:单列堆叠(详情页缩略与对话框按应用里的真实宽度画,一行一个候选) —— */
+  .es-stack{display:grid;gap:16px}
+  .es-stack > .card{min-width:0}
+
+  /* —— 长页面:让壳的侧栏随滚动吸顶(壳的 body{height:100%} 在内容超高时会让侧栏跟着滚走) —— */
+  body{height:auto}
+  .du-sec[id]{scroll-margin-top:76px}
+
+  /* —— es:详情页缩略(结清前)。底部留白给右下角的悬浮簇 —— */
+  .es-dp{position:relative;margin-top:4px;background:var(--bg);border:1px solid var(--border);border-radius:16px;padding:16px 16px 312px}
+  .es-dp-nm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:700}
+  .es-dp-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:10px}
+  .es-dp-hero .hero-amount{margin-top:2px}
+  .es-dp-side{font-size:12px;color:var(--muted);text-align:right;line-height:1.7}
+  .es-dp .ir-strip{grid-template-columns:repeat(4,1fr)}
+  .es-dp-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;align-items:start}
+  .es-box{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px}
+  .es-box .card-head{margin-bottom:8px}
+  .es-box .card-head h2{font-size:13.5px}
+
+  /* —— es:悬浮簇(主钮在最下,次级圆钮往上,淡显的删除在最上) —— */
+  .es-dock{position:absolute;right:16px;bottom:16px;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+  .es-dock-row{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+  .es-docklb{font-size:11.5px;color:var(--muted);text-align:right}
+  .es-docklb.hi{color:var(--acc-deep);font-weight:700}
+  .es-dockrs{font-size:12px;color:var(--warn);text-align:right}
+  .es-dock-sep{width:20px;height:1px;background:var(--border)}
+  .es-fab{width:52px;height:52px;border-radius:50%;background:var(--acc);color:var(--acc-text);display:grid;place-items:center;box-shadow:var(--fab-shadow);flex:none}
+  .es-fab .ic{width:22px;height:22px}
+  .es-sub{width:44px;height:44px;border-radius:50%;background:var(--surface);border:1px solid var(--border);color:var(--muted);display:grid;place-items:center;flex:none}
+  .es-pill{display:inline-flex;align-items:center;gap:6px;height:52px;padding:0 18px;border-radius:999px;background:var(--surface);border:1px solid var(--border);color:var(--fg);font-size:13.5px;font-weight:700;flex:none}
+  .es-new{border-color:var(--acc)}
+  .es-new .ic{color:var(--acc-deep)}
+  .es-fade{opacity:.5}
+  .es-off{opacity:.45;pointer-events:none}
+  .es-btn-off{opacity:.45}
+  .es-textbtn{display:inline-flex;align-items:center;font-size:12.5px;font-weight:700;color:var(--acc-deep);border:1px solid var(--acc);border-radius:999px;padding:4px 12px}
+
+  /* —— es:对话框与它盖在详情页上的半透明底 —— */
+  .es-mask{display:flex;justify-content:center;background:color-mix(in srgb,var(--bg) 72%,transparent);border-radius:12px;padding:24px}
+  .es-dlg{width:520px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:var(--shadow)}
+  .es-dlg.w760{width:760px}
+  .es-dlg-hd{margin-bottom:18px}
+  .es-dlg-tt{font-size:16px;font-weight:700}
+  .es-dlg-sub{font-size:12px;color:var(--muted);margin-top:2px}
+  .es-frow2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .es-in .ic{margin-left:auto;color:var(--muted)}
+  .es-in .chev{width:14px;height:14px}
+  .es-v{font-size:14px;font-weight:600}
+  .es-ro{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--border);border-radius:11px;padding:11px 14px;background:var(--surface-2);margin-bottom:18px}
+  .es-ro .k{font-size:12.5px;color:var(--muted)}
+  .es-ro .v{font-size:13.5px;font-weight:700}
+  .es-sum{background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:12px;padding:12px 14px}
+  .es-amt-row{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+  .es-amt{font-size:24px;font-weight:800;color:var(--fg)}
+  .es-amt-note{font-size:12px;color:var(--muted)}
+  .es-sep{height:1px;background:var(--line);margin:18px 0}
+  .es-note{font-size:12px;color:var(--muted);line-height:1.7;margin-bottom:16px}
+  .es-actions{display:flex;justify-content:flex-end;gap:10px}
+  .es-cols{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:start}
+  .es-after{background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:12px;padding:12px 14px}
+  .es-after .tt{font-size:12.5px;font-weight:700;margin-bottom:4px}
+  .es-after .row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+  .es-after .row:last-child{border-bottom:0}
+  .es-after .k{color:var(--muted)}
+  .es-after .v{font-weight:700;text-align:right}
+  .es-steps{display:flex;align-items:center;justify-content:center;gap:16px;flex-wrap:wrap}
+  .es-step{width:300px;padding:18px}
+  .es-stepno{font-size:11.5px;color:var(--muted);font-weight:600;letter-spacing:.5px}
+  .es-arrow{width:22px;height:22px;color:var(--muted);flex:none}
+
+  /* —— es:状态特写里的小框、原因句、并排的小簇 —— */
+  .es-boxes{display:grid;gap:12px}
+  .es-mini{background:var(--chip-bg);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+  .es-mini-tt{font-size:12px;color:var(--muted);font-weight:600;margin-bottom:10px}
+  .es-mini .ir-field{margin-bottom:0}
+  .es-mini .es-actions{margin-top:14px}
+  .es-err{font-size:12px;color:var(--neg);margin-top:6px;line-height:1.6}
+  .es-in-err{border-color:var(--neg)}
+  .es-st-sub{margin:0 0 14px}
+  .es-step .es-note{margin-top:16px}
+  .es-dock-in{position:static}
+  .es-clusters{display:flex;align-items:flex-end;gap:28px;flex-wrap:wrap}
+  .es-cluster{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+  .es-cap{font-size:12px;color:var(--muted);font-weight:600;align-self:flex-start}
+  .es-foot{font-size:12px;color:var(--muted);line-height:1.6}
+  .es-grid5{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  .es-grid5 > .card{min-width:0}
+  .es-span{grid-column:1 / -1}
+
+  /* —— 窄窗格(<900px)压回桌面布局:侧栏与面包屑保持可见 —— */
+  @media (max-width:900px){
+    body{display:grid;grid-template-columns:236px 1fr}
+    .sidebar{display:flex}
+    .crumb{display:block}
+    .topbar{padding:14px 32px}
+    .search{width:280px;flex:none}
+    .page{padding:28px 32px 48px}
+    .page-head{flex-direction:row;align-items:flex-end;gap:16px}
+    .page-head h1{font-size:24px}
+    .bottom-nav{display:none}
+    .es-dp .ir-strip{grid-template-columns:repeat(2,1fr)}
+    .es-dp-grid{grid-template-columns:1fr}
+    .es-mask{padding:14px}
+    .es-dlg{padding:18px}
+    .es-frow2{grid-template-columns:1fr}
+    .es-cols{grid-template-columns:1fr}
+    .es-grid5{grid-template-columns:1fr}
+  }
+
+  /* ============================================================
+     第二跑追加(区块四至区块七)
+     ============================================================ */
+
+  /* —— es:结清后的详情页缩略——五张带脚注的统计卡、金色小标签、期表的省略行 —— */
+  .es-dp .ir-strip.es-strip5{grid-template-columns:repeat(5,1fr)}
+  .es-mini-ft{display:block;font-size:11px;color:var(--muted);margin-top:2px;line-height:1.5}
+  .es-chip-hl{color:var(--acc-deep);font-weight:700;background:color-mix(in srgb,var(--acc) 10%,transparent);border-color:transparent}
+  .es-tx-dot{padding-left:14px;color:var(--muted);opacity:.5}
+
+  /* —— es:流程行(详情页缩略 → 对话框)。两者按实际宽度并排放不下,上下排,箭头朝下 —— */
+  .es-flow{display:flex;flex-direction:column;gap:16px}
+  .es-flow-arrow{width:22px;height:22px;color:var(--muted);flex:none;align-self:center;transform:rotate(90deg)}
+
+  /* —— es:撤销——交易详情页缩略、删除确认框 —— */
+  .es-undo{display:grid;gap:28px}
+  .es-undo-cap{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+  .es-undo-cap h3{font-size:13.5px;font-weight:700}
+  .es-undo-row{display:grid;grid-template-columns:1fr 420px;gap:24px;align-items:center}
+  .es-tx{position:relative;max-width:360px;background:var(--chip-bg);border:1px solid var(--border);border-radius:14px;padding:14px 16px 12px}
+  .es-tx-nm{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13.5px;font-weight:700}
+  .es-tx-nm .dt{font-size:12px;color:var(--muted);font-weight:400;margin-left:auto}
+  .es-tx .es-amt{display:block;margin:8px 0 6px}
+  .es-tx .kv .row{padding:8px 0;font-size:12.5px}
+  .es-tx-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px}
+  .es-alert{width:420px;max-width:100%}
+  .es-alert-body{font-size:13.5px;line-height:1.7;margin-bottom:18px}
+  .es-danger{color:var(--neg)}
+
+  /* —— es:速览对比表(照底版 .cmp / .col-r / .mini-badge) —— */
+  .card.es-tbl{padding:14px 16px}
+  .es-tbl .cu-head{margin-bottom:8px}
+  .cmp td.dim{font-weight:700;white-space:nowrap;color:var(--fg)}
+  .cmp thead th.col-r{color:var(--nav-active-fg);border-bottom:2px solid var(--acc)}
+  .cmp .es-dim{width:170px}
+  .mini-badge{display:inline-block;font-size:11px;font-weight:800;color:var(--btn-fg);background:var(--btn-bg);border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:1px}
+
+  /* —— 第二跑的窄窗格规则(<900px) —— */
+  @media (max-width:900px){
+    .es-dp .ir-strip.es-strip5{grid-template-columns:repeat(2,1fr)}
+    .es-undo-row{grid-template-columns:1fr}
+  }
+</style>
+</head>
+<body>
+
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><line x1="3" y1="21" x2="21" y2="21"/><line x1="7" y1="21" x2="7" y2="13"/><line x1="12" y1="21" x2="12" y2="5"/><line x1="17" y1="21" x2="17" y2="9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></symbol>
+  <symbol id="i-landmark" viewBox="0 0 24 24"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></symbol>
+  <symbol id="i-upright" viewBox="0 0 24 24"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 0 0 0 12 2v10z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.42 0l8.58-8.58a1 1 0 0 0 0-1.42L12 2z"/><circle cx="7" cy="7" r="1.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="19.1" x2="6.7" y2="17.3"/><line x1="17.3" y1="6.7" x2="19.1" y2="4.9"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></symbol>
+  <symbol id="i-eq" viewBox="0 0 24 24"><line x1="4" y1="10" x2="20" y2="10"/><line x1="4" y1="14" x2="20" y2="14"/></symbol>
+  <symbol id="i-desc" viewBox="0 0 24 24"><line x1="5" y1="21" x2="5" y2="14"/><line x1="12" y1="21" x2="12" y2="10"/><line x1="19" y1="21" x2="19" y2="6"/></symbol>
+  <symbol id="i-waves" viewBox="0 0 24 24"><path d="M3 12c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/><path d="M3 17c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="8" rx="2"/><line x1="4" y1="12" x2="20" y2="12"/></symbol>
+</svg>
+
+<!-- 本页新增的图标(壳的 symbol 表零改动,单独追加;描边风格与壳里的 svg.ic 一致) -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+  <symbol id="i-es-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></symbol>
+  <symbol id="i-es-download" viewBox="0 0 24 24"><path d="M12 3v12"/><polyline points="7 10 12 15 17 10"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+  <symbol id="i-es-arrow" viewBox="0 0 24 24"><line x1="4" y1="12" x2="20" y2="12"/><polyline points="14 6 20 12 14 18"/></symbol>
+</svg>
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark">御</div>
+    <div>
+      <div class="brand-name">御财</div>
+      <div class="brand-sub">YUCAI FINANCE</div>
+    </div>
+  </div>
+  <nav>
+    <div class="nav-group">
+      <div class="g-label">概览</div>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-chart"/></svg>报表分析</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">资产</div>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-wallet"/></svg>账户管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-trend"/></svg>投资组合</a>
+      <a class="nav-item active" href="#"><svg class="ic"><use href="#i-landmark"/></svg>债务管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-upright"/></svg>债权管理</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">收支</div>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-receipt"/></svg>交易记录</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-pie"/></svg>预算管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-target"/></svg>目标追踪</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">工具</div>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-tag"/></svg>标签</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-layers"/></svg>模板</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-sliders"/></svg>设置</a>
+    </div>
+  </nav>
+  <div class="user">
+    <div class="avatar">A</div>
+    <div>
+      <div class="user-name">Andy</div>
+      <div class="user-mail">andy@yucai.app</div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div class="crumb">资产 <span class="sep">›</span> 债务管理 <span class="sep">›</span> <b>提前结清 形态对比</b></div>
+    <div class="topbar-right">
+      <div class="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input placeholder="搜索…">
+      </div>
+      <button class="icon-btn" id="themeToggle" aria-label="切换亮暗主题" title="切换亮暗主题">
+        <svg class="ic ic-sun"><use href="#i-sun"/></svg>
+        <svg class="ic ic-moon"><use href="#i-moon"/></svg>
+      </button>
+      <button class="icon-btn" aria-label="通知"><svg class="ic"><use href="#i-bell"/></svg><i class="dot"></i></button>
+    </div>
+  </header>
+
+  <div class="page">
+    <div class="rd-wrap">
+      <div class="page-head">
+        <div>
+          <h1>提前结清 形态对比</h1>
+          <p class="date">借款与借出款详情页 · 入口 · 对话框 · 状态</p>
+        </div>
+      </div>
+
+      <!-- ============ 背景卡 ============ -->
+      <section class="du-sec" id="f77-bg" data-od-id="f77-bg">
+        <div class="card">
+          <div class="card-head"><h2>背景 · 为什么要做「提前结清」</h2><span class="chip">借款与借出款详情页</span></div>
+          <div class="vio-row">
+            <span class="vno">1</span>
+            <div><b>现状</b><p>一笔贷款想一次还清剩下的全部,现在只能把剩下的期次逐期「标记已还」——每一期都按计划利息记,等于多记了还没发生的利息;或者删掉贷款重建,丢掉整笔历史。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">2</span>
+            <div><b>真实场景</b><p>示例贷款第 <span class="num">1</span> 期已还,<span class="num">2027-02-05</span> 想一次还清。银行只收到结清日的前一天:尾段利息 = <span class="num">9,656.24</span> × <span class="num">0.04%</span> × <span class="num">26</span> 天 = <span class="num">100.42</span>,结清金额 <span class="num">9,756.66</span>。原计划其余 <span class="num">23</span> 期还有 <span class="num">1,470.35</span> 的利息,不用付了。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">3</span>
+            <div><b>本票要做的</b><p>借款和借出款的详情页各加一个「提前结清」:选结清日和还款(收款)账户,利息由应用估一个默认值、可以改;确认后记一笔结清交易,剩余期次全部转为已还,贷款显示已结清。删除那笔结清交易就是撤销。信用卡分期、卡贷不做;登录在线时入口灰显。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块一:入口放哪里 ============ -->
+      <section class="du-sec" id="f77-sec1" data-od-id="f77-sec1">
+        <div class="sec-head">
+          <span class="sec-idx">1</span>
+          <span class="sec-title">详情页的入口放在哪里</span>
+          <span class="sec-sub">右下角的悬浮簇:主钮在下,次级圆钮依次往上,淡显的删除在最上面</span>
+        </div>
+        <p class="tab-note">悬浮簇现在的样子 · 自上而下:删除(淡显)· 导入银行计划 · 编辑 · 主钮「立即记账」。下面三张是同一笔贷款结清前的详情页,按应用里的实际宽度画,金色描边的是新加的「提前结清」。</p>
+
+        <div class="es-stack">
+          <!-- 候选 甲 -->
+          <div class="card" data-od-id="f77-dp-a">
+            <div class="sec-head">
+              <span class="sec-idx">甲</span>
+              <span class="sec-title">候选 甲 · 悬浮簇里加一枚圆钮(已选定)</span>
+              <span class="badge-rec">推荐</span>
+            </div>
+            <div class="es-dp" data-od-id="f77-dp-a-view">
+              <div class="es-dp-nm">示例贷款 <span class="chip">信用贷款</span></div>
+              <div class="es-dp-hero">
+                <div>
+                  <div class="hero-label">剩余本金</div>
+                  <div class="hero-amount sm num">¥9,656.24</div>
+                </div>
+                <div class="es-dp-side num">已还 1 / 24 期<br>待还 ¥11,126.59</div>
+              </div>
+              <div class="ir-strip">
+                <div class="ir-mini"><span class="fl">年利率</span><span class="v num">14.40%</span></div>
+                <div class="ir-mini"><span class="fl">月供</span><span class="v num">¥483.76</span></div>
+                <div class="ir-mini"><span class="fl">到期日</span><span class="v num">2028-12-10</span></div>
+                <div class="ir-mini"><span class="fl">计息规则</span><span class="v">按日计息</span></div>
+              </div>
+              <div class="es-dp-grid">
+                <div class="es-box">
+                  <div class="card-head"><h2>还款计划</h2></div>
+                  <div class="ir-scope">
+                    <table class="cmp">
+                      <thead><tr><th>期次</th><th>还款日</th><th class="n">本金</th><th class="n">利息</th><th class="n">合计</th><th class="st">状态</th></tr></thead>
+                      <tbody>
+                        <tr><td class="num">01</td><td class="num">2027-01-10</td><td class="num n">343.76</td><td class="num n">140.00</td><td class="num n">483.76</td><td class="st"><span class="chip">已还</span></td></tr>
+                        <tr><td class="num">02</td><td class="num">2027-02-10</td><td class="num n">364.02</td><td class="num n">119.74</td><td class="num n">483.76</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                        <tr><td class="num">03</td><td class="num">2027-03-10</td><td class="num n">379.69</td><td class="num n">104.07</td><td class="num n">483.76</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="es-box">
+                  <div class="card-head"><h2>借款信息</h2></div>
+                  <div class="kv">
+                    <div class="row"><span class="k">对方</span><span class="v">示例债权方</span></div>
+                    <div class="row"><span class="k">借款日期</span><span class="v num">2026-12-05</span></div>
+                    <div class="row"><span class="k">到期日期</span><span class="v num">2028-12-10</span></div>
+                    <div class="row"><span class="k">摊还方法</span><span class="v">等额本息</span></div>
+                    <div class="row"><span class="k">计息规则</span><span class="v">按日计息</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="es-dock" data-od-id="f77-dock-a">
+                <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                <div class="es-dock-sep"></div>
+                <div class="es-dock-row"><span class="es-docklb hi">提前结清</span><span class="es-sub es-new"><svg class="ic"><use href="#i-check"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 能——悬浮簇里多一枚圆钮,鼠标停上去显示名字;图标本身不写「结清」两个字,第一次用要靠提示。</p>
+              <p class="cap"><b>点选要几步</b> · 一步——点一下圆钮。</p>
+              <p class="cap"><b>与详情页其他操作是否一致</b> · 一致——编辑、导入银行计划都是这种圆钮;不常用的排在离主钮远的一端。</p>
+              <p class="cap"><b>实现改动面</b> · 小——悬浮簇的次级操作列表加一项。</p>
+            </div>
+          </div>
+
+          <!-- 候选 乙 -->
+          <div class="card" data-od-id="f77-dp-b">
+            <div class="sec-head">
+              <span class="sec-idx">乙</span>
+              <span class="sec-title">候选 乙 · 主钮旁边并排一枚带文字的胶囊钮</span>
+            </div>
+            <div class="es-dp" data-od-id="f77-dp-b-view">
+              <div class="es-dp-nm">示例贷款 <span class="chip">信用贷款</span></div>
+              <div class="es-dp-hero">
+                <div>
+                  <div class="hero-label">剩余本金</div>
+                  <div class="hero-amount sm num">¥9,656.24</div>
+                </div>
+                <div class="es-dp-side num">已还 1 / 24 期<br>待还 ¥11,126.59</div>
+              </div>
+              <div class="ir-strip">
+                <div class="ir-mini"><span class="fl">年利率</span><span class="v num">14.40%</span></div>
+                <div class="ir-mini"><span class="fl">月供</span><span class="v num">¥483.76</span></div>
+                <div class="ir-mini"><span class="fl">到期日</span><span class="v num">2028-12-10</span></div>
+                <div class="ir-mini"><span class="fl">计息规则</span><span class="v">按日计息</span></div>
+              </div>
+              <div class="es-dp-grid">
+                <div class="es-box">
+                  <div class="card-head"><h2>还款计划</h2></div>
+                  <div class="ir-scope">
+                    <table class="cmp">
+                      <thead><tr><th>期次</th><th>还款日</th><th class="n">本金</th><th class="n">利息</th><th class="n">合计</th><th class="st">状态</th></tr></thead>
+                      <tbody>
+                        <tr><td class="num">01</td><td class="num">2027-01-10</td><td class="num n">343.76</td><td class="num n">140.00</td><td class="num n">483.76</td><td class="st"><span class="chip">已还</span></td></tr>
+                        <tr><td class="num">02</td><td class="num">2027-02-10</td><td class="num n">364.02</td><td class="num n">119.74</td><td class="num n">483.76</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                        <tr><td class="num">03</td><td class="num">2027-03-10</td><td class="num n">379.69</td><td class="num n">104.07</td><td class="num n">483.76</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="es-box">
+                  <div class="card-head"><h2>借款信息</h2></div>
+                  <div class="kv">
+                    <div class="row"><span class="k">对方</span><span class="v">示例债权方</span></div>
+                    <div class="row"><span class="k">借款日期</span><span class="v num">2026-12-05</span></div>
+                    <div class="row"><span class="k">到期日期</span><span class="v num">2028-12-10</span></div>
+                    <div class="row"><span class="k">摊还方法</span><span class="v">等额本息</span></div>
+                    <div class="row"><span class="k">计息规则</span><span class="v">按日计息</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="es-dock" data-od-id="f77-dock-b">
+                <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                <div class="es-dock-sep"></div>
+                <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab"><svg class="ic"><use href="#i-plus"/></svg></span><span class="es-pill es-new"><svg class="ic"><use href="#i-check"/></svg>提前结清</span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 最容易——带文字的胶囊钮,写着「提前结清」。</p>
+              <p class="cap"><b>点选要几步</b> · 一步。</p>
+              <p class="cap"><b>与详情页其他操作是否一致</b> · 不一致——悬浮簇里其他钮都只有图标,它是唯一带文字的;悬浮簇是竖排一列,并排一枚会破掉这个形状。</p>
+              <p class="cap"><b>实现改动面</b> · 中——悬浮簇组件要新增一种「主钮旁的带文字钮」。</p>
+            </div>
+          </div>
+
+          <!-- 候选 丙 -->
+          <div class="card" data-od-id="f77-dp-c">
+            <div class="sec-head">
+              <span class="sec-idx">丙</span>
+              <span class="sec-title">候选 丙 · 期表卡的标题行放一个文字按钮</span>
+            </div>
+            <div class="es-dp" data-od-id="f77-dp-c-view">
+              <div class="es-dp-nm">示例贷款 <span class="chip">信用贷款</span></div>
+              <div class="es-dp-hero">
+                <div>
+                  <div class="hero-label">剩余本金</div>
+                  <div class="hero-amount sm num">¥9,656.24</div>
+                </div>
+                <div class="es-dp-side num">已还 1 / 24 期<br>待还 ¥11,126.59</div>
+              </div>
+              <div class="ir-strip">
+                <div class="ir-mini"><span class="fl">年利率</span><span class="v num">14.40%</span></div>
+                <div class="ir-mini"><span class="fl">月供</span><span class="v num">¥483.76</span></div>
+                <div class="ir-mini"><span class="fl">到期日</span><span class="v num">2028-12-10</span></div>
+                <div class="ir-mini"><span class="fl">计息规则</span><span class="v">按日计息</span></div>
+              </div>
+              <div class="es-dp-grid">
+                <div class="es-box">
+                  <div class="card-head"><h2>还款计划</h2><span class="es-textbtn">提前结清 ›</span></div>
+                  <div class="ir-scope">
+                    <table class="cmp">
+                      <thead><tr><th>期次</th><th>还款日</th><th class="n">本金</th><th class="n">利息</th><th class="n">合计</th><th class="st">状态</th></tr></thead>
+                      <tbody>
+                        <tr><td class="num">01</td><td class="num">2027-01-10</td><td class="num n">343.76</td><td class="num n">140.00</td><td class="num n">483.76</td><td class="st"><span class="chip">已还</span></td></tr>
+                        <tr><td class="num">02</td><td class="num">2027-02-10</td><td class="num n">364.02</td><td class="num n">119.74</td><td class="num n">483.76</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                        <tr><td class="num">03</td><td class="num">2027-03-10</td><td class="num n">379.69</td><td class="num n">104.07</td><td class="num n">483.76</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="es-box">
+                  <div class="card-head"><h2>借款信息</h2></div>
+                  <div class="kv">
+                    <div class="row"><span class="k">对方</span><span class="v">示例债权方</span></div>
+                    <div class="row"><span class="k">借款日期</span><span class="v num">2026-12-05</span></div>
+                    <div class="row"><span class="k">到期日期</span><span class="v num">2028-12-10</span></div>
+                    <div class="row"><span class="k">摊还方法</span><span class="v">等额本息</span></div>
+                    <div class="row"><span class="k">计息规则</span><span class="v">按日计息</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="es-dock" data-od-id="f77-dock-c">
+                <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                <div class="es-dock-sep"></div>
+                <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 能——在期表的标题行,是文字按钮。</p>
+              <p class="cap"><b>点选要几步</b> · 一步。</p>
+              <p class="cap"><b>与详情页其他操作是否一致</b> · 不一致——详情页的操作都收在右下角悬浮簇,期表标题行现在没有按钮;视线要离开操作区去找。</p>
+              <p class="cap"><b>实现改动面</b> · 小——期表卡的卡头加一个按钮。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块二:结清对话框的形态 ============ -->
+      <section class="du-sec" id="f77-sec2" data-od-id="f77-sec2">
+        <div class="sec-head">
+          <span class="sec-idx">2</span>
+          <span class="sec-title">结清对话框的形态</span>
+          <span class="sec-sub">同一笔贷款、同一组数,只有排法不同</span>
+        </div>
+        <p class="tab-note">对话框按应用里的实际宽度画(候选 甲 <span class="num">520</span>,候选 乙 <span class="num">760</span>,候选 丙 是两张窄卡),一行放不下三个,所以一行一个候选;半透明底表示它盖在详情页上面。</p>
+
+        <div class="es-stack">
+          <!-- 候选 甲 -->
+          <div class="card" data-od-id="f77-dlg-a">
+            <div class="sec-head">
+              <span class="sec-idx">甲</span>
+              <span class="sec-title">候选 甲 · 单栏,从上到下三段(已选定)</span>
+              <span class="badge-rec">推荐</span>
+            </div>
+            <div class="es-mask">
+              <div class="es-dlg" role="group" aria-labelledby="es-tt-a" data-od-id="f77-dlg-a-box">
+                <div class="es-dlg-hd">
+                  <div class="es-dlg-tt" id="es-tt-a">提前结清</div>
+                  <div class="es-dlg-sub num">示例贷款 · 剩余 23 期</div>
+                </div>
+                <div class="es-frow2">
+                  <div class="ir-field">
+                    <span class="ir-fl">结清日 <em>*</em></span>
+                    <span class="ir-in es-in"><span class="es-v num">2027-02-05</span><svg class="ic"><use href="#i-cal"/></svg></span>
+                  </div>
+                  <div class="ir-field">
+                    <span class="ir-fl">还款账户 <em>*</em></span>
+                    <span class="ir-in es-in"><span class="es-v">储蓄卡</span><svg class="ic chev"><use href="#i-chev"/></svg></span>
+                    <p class="ir-hint num">余额 20,000.00</p>
+                  </div>
+                </div>
+                <div class="es-ro"><span class="k">剩余本金</span><span class="v num">¥9,656.24</span></div>
+                <div class="ir-field">
+                  <label class="ir-fl" for="es-int-a">结清利息 <em>*</em></label>
+                  <span class="ir-in"><input id="es-int-a" class="num" value="100.42" inputmode="decimal" autocomplete="off"><span class="sf">¥</span></span>
+                  <p class="ir-hint num">估算:尾段 9,656.24 × 0.04% × 26 天 = 100.42(算到结清日的前一天)。以银行实际扣款为准,可以改。</p>
+                </div>
+                <div class="es-sum">
+                  <div class="hero-label">结清金额</div>
+                  <div class="es-amt-row"><span class="es-amt num" id="es-amt-a">¥9,756.66</span><span class="es-amt-note">= 剩余本金 + 结清利息</span></div>
+                </div>
+                <div class="es-sep"></div>
+                <p class="es-note">确认后:剩余 23 期全部转为已还,记一笔「提前结清 示例贷款」。记错了,删除那笔交易就能撤销。</p>
+                <div class="es-actions"><span class="btn-ghost">取消</span><span class="btn-primary">确认结清</span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>要付多少是否一眼看清</b> · 能——结清金额是全对话框最大的字。</p>
+              <p class="cap"><b>一共几步</b> · 一步——填完直接确认。</p>
+              <p class="cap"><b>与现有对话框是否一致</b> · 一致——「立即记账」的对话框也是单栏、字段从上到下。</p>
+              <p class="cap"><b>实现改动面</b> · 小——照现有的记账对话框搭。</p>
+            </div>
+          </div>
+
+          <!-- 候选 乙 -->
+          <div class="card" data-od-id="f77-dlg-b">
+            <div class="sec-head">
+              <span class="sec-idx">乙</span>
+              <span class="sec-title">候选 乙 · 左右两栏</span>
+            </div>
+            <div class="es-mask">
+              <div class="es-dlg w760" role="group" aria-labelledby="es-tt-b" data-od-id="f77-dlg-b-box">
+                <div class="es-dlg-hd">
+                  <div class="es-dlg-tt" id="es-tt-b">提前结清</div>
+                  <div class="es-dlg-sub num">示例贷款 · 剩余 23 期</div>
+                </div>
+                <div class="es-cols">
+                  <div>
+                    <div class="ir-field">
+                      <span class="ir-fl">结清日 <em>*</em></span>
+                      <span class="ir-in es-in"><span class="es-v num">2027-02-05</span><svg class="ic"><use href="#i-cal"/></svg></span>
+                    </div>
+                    <div class="ir-field">
+                      <span class="ir-fl">还款账户 <em>*</em></span>
+                      <span class="ir-in es-in"><span class="es-v">储蓄卡</span><svg class="ic chev"><use href="#i-chev"/></svg></span>
+                      <p class="ir-hint num">余额 20,000.00</p>
+                    </div>
+                    <div class="es-ro"><span class="k">剩余本金</span><span class="v num">¥9,656.24</span></div>
+                    <div class="ir-field">
+                      <span class="ir-fl">结清利息 <em>*</em></span>
+                      <span class="ir-in"><span class="es-v num">100.42</span><span class="sf">¥</span></span>
+                      <p class="ir-hint num">估算:尾段 9,656.24 × 0.04% × 26 天 = 100.42(算到结清日的前一天)。以银行实际扣款为准,可以改。</p>
+                    </div>
+                    <div class="es-sum">
+                      <div class="hero-label">结清金额</div>
+                      <div class="es-amt-row"><span class="es-amt num">¥9,756.66</span><span class="es-amt-note">= 剩余本金 + 结清利息</span></div>
+                    </div>
+                  </div>
+                  <div class="es-after">
+                    <div class="tt">结清之后</div>
+                    <div class="row"><span class="k num">剩余 23 期</span><span class="v">全部转为已还</span></div>
+                    <div class="row"><span class="k">新增一笔交易</span><span class="v num">提前结清 示例贷款 · 9,756.66</span></div>
+                    <div class="row"><span class="k">储蓄卡</span><span class="v num">20,000.00 → 10,243.34</span></div>
+                    <div class="row"><span class="k">比原计划少付利息</span><span class="v num">1,369.93</span></div>
+                  </div>
+                </div>
+                <div class="es-sep"></div>
+                <p class="es-note">确认后:剩余 23 期全部转为已还,记一笔「提前结清 示例贷款」。记错了,删除那笔交易就能撤销。</p>
+                <div class="es-actions"><span class="btn-ghost">取消</span><span class="btn-primary">确认结清</span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>要付多少是否一眼看清</b> · 能——左栏大字,右栏还列出了之后的每一个结果。</p>
+              <p class="cap"><b>一共几步</b> · 一步。</p>
+              <p class="cap"><b>与现有对话框是否一致</b> · 不一致——现有对话框都是单栏,这张宽出一倍多。</p>
+              <p class="cap"><b>实现改动面</b> · 中——多一张「结清之后」的清单,里面的数都要现算。</p>
+            </div>
+          </div>
+
+          <!-- 候选 丙 -->
+          <div class="card" data-od-id="f77-dlg-c">
+            <div class="sec-head">
+              <span class="sec-idx">丙</span>
+              <span class="sec-title">候选 丙 · 分两步</span>
+            </div>
+            <div class="es-mask">
+              <div class="es-steps" role="group" aria-label="候选 丙 分两步" data-od-id="f77-dlg-c-box">
+                <div class="es-dlg es-step">
+                  <div class="es-dlg-hd">
+                    <div class="es-stepno">第一步</div>
+                    <div class="es-dlg-tt">选日期和账户</div>
+                  </div>
+                  <div class="ir-field">
+                    <span class="ir-fl">结清日 <em>*</em></span>
+                    <span class="ir-in es-in"><span class="es-v num">2027-02-05</span><svg class="ic"><use href="#i-cal"/></svg></span>
+                  </div>
+                  <div class="ir-field">
+                    <span class="ir-fl">还款账户 <em>*</em></span>
+                    <span class="ir-in es-in"><span class="es-v">储蓄卡</span><svg class="ic chev"><use href="#i-chev"/></svg></span>
+                    <p class="ir-hint num">余额 20,000.00</p>
+                  </div>
+                  <div class="es-ro"><span class="k">剩余本金</span><span class="v num">¥9,656.24</span></div>
+                  <div class="es-actions"><span class="btn-primary">下一步</span></div>
+                </div>
+                <svg class="ic es-arrow"><use href="#i-es-arrow"/></svg>
+                <div class="es-dlg es-step">
+                  <div class="es-dlg-hd">
+                    <div class="es-stepno">第二步</div>
+                    <div class="es-dlg-tt">核对金额</div>
+                  </div>
+                  <div class="ir-field">
+                    <span class="ir-fl">结清利息 <em>*</em></span>
+                    <span class="ir-in"><span class="es-v num">100.42</span><span class="sf">¥</span></span>
+                    <p class="ir-hint num">估算:尾段 9,656.24 × 0.04% × 26 天 = 100.42(算到结清日的前一天)。以银行实际扣款为准,可以改。</p>
+                  </div>
+                  <div class="es-sum">
+                    <div class="hero-label">结清金额</div>
+                    <div class="es-amt-row"><span class="es-amt num">¥9,756.66</span><span class="es-amt-note">= 剩余本金 + 结清利息</span></div>
+                  </div>
+                  <p class="es-note">确认后:剩余 23 期全部转为已还,记一笔「提前结清 示例贷款」。记错了,删除那笔交易就能撤销。</p>
+                  <div class="es-actions"><span class="btn-ghost">上一步</span><span class="btn-primary">确认结清</span></div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>要付多少是否一眼看清</b> · 第二步才看到,第一步只有本金。</p>
+              <p class="cap"><b>一共几步</b> · 两步。</p>
+              <p class="cap"><b>与现有对话框是否一致</b> · 不一致——现有对话框都是一步。</p>
+              <p class="cap"><b>实现改动面</b> · 中——多一个步骤状态和来回切换。</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块三:状态特写 ============ -->
+      <section class="du-sec" id="f77-sec3" data-od-id="f77-sec3">
+        <div class="sec-head">
+          <span class="sec-idx">3</span>
+          <span class="sec-title">对话框的几种状态</span>
+          <span class="sec-sub">以候选 甲 为例;候选 乙、丙 的规则相同</span>
+        </div>
+        <div class="es-grid5">
+          <!-- 1 手改利息 -->
+          <div class="card" data-od-id="f77-st-1">
+            <div class="cu-head"><h3>手改利息</h3><span class="chip">以银行为准</span></div>
+            <div class="ir-field">
+              <span class="ir-fl">结清利息 <em>*</em></span>
+              <span class="ir-in"><span class="es-v num">95.00</span><span class="sf">¥</span></span>
+              <p class="ir-hint num">按结清日估算 100.42 · 已手改</p>
+            </div>
+            <div class="es-sum">
+              <div class="hero-label">结清金额</div>
+              <div class="es-amt-row"><span class="es-amt num">¥9,751.24</span><span class="es-amt-note">= 剩余本金 + 结清利息</span></div>
+            </div>
+          </div>
+
+          <!-- 2 有已到期还没还的期次 -->
+          <div class="card" data-od-id="f77-st-2">
+            <div class="cu-head"><h3>有已到期还没还的期次</h3><span class="chip">利息分两段</span></div>
+            <p class="es-dlg-sub es-st-sub num">示例贷款 · 剩余 24 期</p>
+            <div class="ir-field">
+              <span class="ir-fl">结清日 <em>*</em></span>
+              <span class="ir-in es-in"><span class="es-v num">2027-01-25</span><svg class="ic"><use href="#i-cal"/></svg></span>
+            </div>
+            <div class="es-ro"><span class="k">剩余本金</span><span class="v num">¥10,000.00</span></div>
+            <div class="ir-field">
+              <span class="ir-fl">结清利息 <em>*</em></span>
+              <span class="ir-in"><span class="es-v num">197.94</span><span class="sf">¥</span></span>
+              <p class="ir-hint num">估算:已到期 1 期的利息 140.00 + 尾段 9,656.24 × 0.04% × 15 天 = 57.94</p>
+            </div>
+            <div class="es-sum">
+              <div class="hero-label">结清金额</div>
+              <div class="es-amt-row"><span class="es-amt num">¥10,197.94</span><span class="es-amt-note">= 剩余本金 + 结清利息</span></div>
+            </div>
+          </div>
+
+          <!-- 3 结清日不合法 -->
+          <div class="card" data-od-id="f77-st-3">
+            <div class="cu-head"><h3>结清日不合法</h3><span class="chip warn">不能确认</span></div>
+            <div class="es-boxes">
+              <div class="es-mini">
+                <div class="es-mini-tt">晚于今天</div>
+                <div class="ir-field">
+                  <span class="ir-fl">结清日 <em>*</em></span>
+                  <span class="ir-in es-in es-in-err"><span class="es-v num">2027-02-06</span><svg class="ic"><use href="#i-cal"/></svg></span>
+                  <p class="es-err num">结清日不能晚于今天(2027-02-05)</p>
+                </div>
+                <div class="es-actions"><span class="btn-primary es-btn-off">确认结清</span></div>
+              </div>
+              <div class="es-mini">
+                <div class="es-mini-tt">早于最后一个已还期次的还款日</div>
+                <div class="ir-field">
+                  <span class="ir-fl">结清日 <em>*</em></span>
+                  <span class="ir-in es-in es-in-err"><span class="es-v num">2027-01-09</span><svg class="ic"><use href="#i-cal"/></svg></span>
+                  <p class="es-err num">结清日不能早于最后一个已还期次的还款日(2027-01-10)</p>
+                </div>
+                <div class="es-actions"><span class="btn-primary es-btn-off">确认结清</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 4 利息是负数、没选账户 -->
+          <div class="card" data-od-id="f77-st-4">
+            <div class="cu-head"><h3>利息是负数、没选账户</h3><span class="chip warn">不能确认</span></div>
+            <div class="es-boxes">
+              <div class="es-mini">
+                <div class="es-mini-tt">利息填成了负数</div>
+                <div class="ir-field">
+                  <span class="ir-fl">结清利息 <em>*</em></span>
+                  <span class="ir-in es-in-err"><span class="es-v num">−5.00</span><span class="sf">¥</span></span>
+                  <p class="es-err">利息不能是负数</p>
+                </div>
+                <div class="es-actions"><span class="btn-primary es-btn-off">确认结清</span></div>
+              </div>
+              <div class="es-mini">
+                <div class="es-mini-tt">还款账户空着</div>
+                <div class="ir-field">
+                  <span class="ir-fl">还款账户 <em>*</em></span>
+                  <span class="ir-in es-in es-in-err"><span class="es-v rd-ph">请选择</span><svg class="ic chev"><use href="#i-chev"/></svg></span>
+                  <p class="es-err">请选择还款账户</p>
+                </div>
+                <div class="es-actions"><span class="btn-primary es-btn-off">确认结清</span></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 5 入口的三种样子 -->
+          <div class="card es-span" data-od-id="f77-st-5">
+            <div class="cu-head"><h3>入口的三种样子</h3><span class="chip">悬浮簇特写</span></div>
+            <div class="es-clusters">
+              <div class="es-cluster" data-od-id="f77-dock-on">
+                <span class="es-cap">可用</span>
+                <div class="es-dock es-dock-in">
+                  <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                  <div class="es-dock-sep"></div>
+                  <div class="es-dock-row"><span class="es-docklb hi">提前结清</span><span class="es-sub es-new"><svg class="ic"><use href="#i-check"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+                </div>
+              </div>
+              <div class="es-cluster" data-od-id="f77-dock-off">
+                <span class="es-cap">登录在线(原因句常显,已选定)</span>
+                <div class="es-dock es-dock-in">
+                  <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                  <div class="es-dock-sep"></div>
+                  <div class="es-dock-row"><span class="es-dockrs">登录在线模式下暂不支持提前结清</span><span class="es-docklb">提前结清</span><span class="es-sub es-off"><svg class="ic"><use href="#i-check"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+                </div>
+              </div>
+              <div class="es-cluster" data-od-id="f77-dock-none">
+                <span class="es-cap">不出现</span>
+                <div class="es-dock es-dock-in">
+                  <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                  <div class="es-dock-sep"></div>
+                  <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                  <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+                </div>
+                <span class="es-foot">已结清的贷款没有这个入口</span>
+              </div>
+            </div>
+            <p class="cap">簇里没有这枚圆钮的三种情形:信用卡分期、卡贷、期次已全部还清。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块四:结清之后 · 「比原计划少付利息」放在哪里 ============ -->
+      <section class="du-sec" id="f77-sec4" data-od-id="f77-sec4">
+        <div class="sec-head">
+          <span class="sec-idx">4</span>
+          <span class="sec-title">结清之后 · 「比原计划少付利息」放在哪里</span>
+          <span class="sec-sub">同一张详情页,只有这一句的位置不同</span>
+        </div>
+        <p class="tab-note">下面三张是同一笔贷款结清后的详情页,按应用里的实际宽度画,一行一个候选;金色高亮的是那一句。</p>
+
+        <div class="es-stack">
+          <!-- 候选 甲 -->
+          <div class="card" data-od-id="f77-after-a">
+            <div class="sec-head">
+              <span class="sec-idx">甲</span>
+              <span class="sec-title">候选 甲 · 右侧信息栏加一行</span>
+            </div>
+            <div class="es-dp" data-od-id="f77-after-a-view">
+              <div class="es-dp-nm">示例贷款 <span class="chip">信用贷款</span> <span class="chip pos">已结清 ✓</span></div>
+              <div class="es-dp-hero">
+                <div>
+                  <div class="hero-label">剩余本金</div>
+                  <div class="hero-amount sm num">¥0.00</div>
+                </div>
+                <div class="es-dp-side num">已还 24 / 24 期<br>待还 ¥0.00</div>
+              </div>
+              <div class="ir-strip es-strip5">
+                <div class="ir-mini"><span class="fl">本金</span><span class="v num">¥10,000.00</span><span class="es-mini-ft num">2026-12-05 放款</span></div>
+                <div class="ir-mini"><span class="fl">已还本息</span><span class="v num">¥10,240.42</span><span class="es-mini-ft num">本金 10,000.00 · 利息 240.42</span></div>
+                <div class="ir-mini"><span class="fl">待还</span><span class="v num">¥0.00</span></div>
+                <div class="ir-mini"><span class="fl">还息</span><span class="v num">¥240.42</span><span class="es-mini-ft num">年化 14.40%</span></div>
+                <div class="ir-mini"><span class="fl">逾期</span><span class="v num">¥0.00</span><span class="es-mini-ft">无逾期</span></div>
+              </div>
+              <div class="es-dp-grid">
+                <div class="es-box">
+                  <div class="card-head"><h2>还款计划</h2></div>
+                  <div class="ir-scope">
+                    <table class="cmp">
+                      <thead><tr><th>期次</th><th>还款日</th><th class="n">本金</th><th class="n">利息</th><th class="n">合计</th><th class="st">状态</th></tr></thead>
+                      <tbody>
+                        <tr><td class="num">01</td><td class="num">2027-01-10</td><td class="num n">343.76</td><td class="num n">140.00</td><td class="num n">483.76</td><td class="st"><span class="chip">已还</span></td></tr>
+                        <tr class="ir-tr-hi"><td class="num">02</td><td class="num">2027-02-10</td><td class="num n">364.02</td><td class="num n">100.42</td><td class="num n">464.44</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                        <tr class="ir-tr-hi"><td class="num">03</td><td class="num">2027-03-10</td><td class="num n">379.69</td><td class="num n">0.00</td><td class="num n">379.69</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                        <tr><td colspan="6" class="es-tx-dot">…</td></tr>
+                        <tr class="ir-tr-hi"><td class="num">24</td><td class="num">2028-12-10</td><td class="num n">478.13</td><td class="num n">0.00</td><td class="num n">478.13</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="es-box">
+                  <div class="card-head"><h2>借款信息</h2></div>
+                  <div class="kv">
+                    <div class="row"><span class="k">对方</span><span class="v">示例债权方</span></div>
+                    <div class="row"><span class="k">借款日期</span><span class="v num">2026-12-05</span></div>
+                    <div class="row"><span class="k">到期日期</span><span class="v num">2028-12-10</span></div>
+                    <div class="row"><span class="k">摊还方法</span><span class="v">等额本息</span></div>
+                    <div class="row"><span class="k">计息规则</span><span class="v">按日计息</span></div>
+                    <div class="row ir-hl-bg"><span class="k">比原计划少付利息</span><span class="v ir-hl num">1,369.93</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="es-dock" data-od-id="f77-dock-after-a">
+                <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                <div class="es-dock-sep"></div>
+                <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab es-off"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 要把视线移到右栏——它是逐项查事实的地方。</p>
+              <p class="cap"><b>离它说的那件事近不近</b> · 远——它在「计息规则」下面,而利息的数在页面上方的统计卡里。</p>
+              <p class="cap"><b>实现改动面</b> · 最小——信息卡加一行键值(与「计息规则」同一做法)。</p>
+            </div>
+          </div>
+
+          <!-- 候选 乙 -->
+          <div class="card" data-od-id="f77-after-b">
+            <div class="sec-head">
+              <span class="sec-idx">乙</span>
+              <span class="sec-title">候选 乙 · 「还息」统计卡的脚注(已选定)</span>
+              <span class="badge-rec">推荐</span>
+            </div>
+            <div class="es-dp" data-od-id="f77-after-b-view">
+              <div class="es-dp-nm">示例贷款 <span class="chip">信用贷款</span> <span class="chip pos">已结清 ✓</span></div>
+              <div class="es-dp-hero">
+                <div>
+                  <div class="hero-label">剩余本金</div>
+                  <div class="hero-amount sm num">¥0.00</div>
+                </div>
+                <div class="es-dp-side num">已还 24 / 24 期<br>待还 ¥0.00</div>
+              </div>
+              <div class="ir-strip es-strip5">
+                <div class="ir-mini"><span class="fl">本金</span><span class="v num">¥10,000.00</span><span class="es-mini-ft num">2026-12-05 放款</span></div>
+                <div class="ir-mini"><span class="fl">已还本息</span><span class="v num">¥10,240.42</span><span class="es-mini-ft num">本金 10,000.00 · 利息 240.42</span></div>
+                <div class="ir-mini"><span class="fl">待还</span><span class="v num">¥0.00</span></div>
+                <div class="ir-mini"><span class="fl">还息</span><span class="v num">¥240.42</span><span class="es-mini-ft num">年化 14.40% · <span class="ir-hl">比原计划少付 1,369.93</span></span></div>
+                <div class="ir-mini"><span class="fl">逾期</span><span class="v num">¥0.00</span><span class="es-mini-ft">无逾期</span></div>
+              </div>
+              <div class="es-dp-grid">
+                <div class="es-box">
+                  <div class="card-head"><h2>还款计划</h2></div>
+                  <div class="ir-scope">
+                    <table class="cmp">
+                      <thead><tr><th>期次</th><th>还款日</th><th class="n">本金</th><th class="n">利息</th><th class="n">合计</th><th class="st">状态</th></tr></thead>
+                      <tbody>
+                        <tr><td class="num">01</td><td class="num">2027-01-10</td><td class="num n">343.76</td><td class="num n">140.00</td><td class="num n">483.76</td><td class="st"><span class="chip">已还</span></td></tr>
+                        <tr class="ir-tr-hi"><td class="num">02</td><td class="num">2027-02-10</td><td class="num n">364.02</td><td class="num n">100.42</td><td class="num n">464.44</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                        <tr class="ir-tr-hi"><td class="num">03</td><td class="num">2027-03-10</td><td class="num n">379.69</td><td class="num n">0.00</td><td class="num n">379.69</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                        <tr><td colspan="6" class="es-tx-dot">…</td></tr>
+                        <tr class="ir-tr-hi"><td class="num">24</td><td class="num">2028-12-10</td><td class="num n">478.13</td><td class="num n">0.00</td><td class="num n">478.13</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="es-box">
+                  <div class="card-head"><h2>借款信息</h2></div>
+                  <div class="kv">
+                    <div class="row"><span class="k">对方</span><span class="v">示例债权方</span></div>
+                    <div class="row"><span class="k">借款日期</span><span class="v num">2026-12-05</span></div>
+                    <div class="row"><span class="k">到期日期</span><span class="v num">2028-12-10</span></div>
+                    <div class="row"><span class="k">摊还方法</span><span class="v">等额本息</span></div>
+                    <div class="row"><span class="k">计息规则</span><span class="v">按日计息</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="es-dock" data-od-id="f77-dock-after-b">
+                <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                <div class="es-dock-sep"></div>
+                <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab es-off"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 能——统计卡在页面最上面一行,打开就看到。</p>
+              <p class="cap"><b>离它说的那件事近不近</b> · 最近——就写在「还息 240.42」的脚下,两个数对照着看。</p>
+              <p class="cap"><b>实现改动面</b> · 小——一张统计卡的脚注多一句。</p>
+            </div>
+          </div>
+
+          <!-- 候选 丙 -->
+          <div class="card" data-od-id="f77-after-c">
+            <div class="sec-head">
+              <span class="sec-idx">丙</span>
+              <span class="sec-title">候选 丙 · 名称行「已结清」徽标旁</span>
+            </div>
+            <div class="es-dp" data-od-id="f77-after-c-view">
+              <div class="es-dp-nm">示例贷款 <span class="chip">信用贷款</span> <span class="chip pos">已结清 ✓</span> <span class="chip es-chip-hl num">比原计划少付利息 1,369.93</span></div>
+              <div class="es-dp-hero">
+                <div>
+                  <div class="hero-label">剩余本金</div>
+                  <div class="hero-amount sm num">¥0.00</div>
+                </div>
+                <div class="es-dp-side num">已还 24 / 24 期<br>待还 ¥0.00</div>
+              </div>
+              <div class="ir-strip es-strip5">
+                <div class="ir-mini"><span class="fl">本金</span><span class="v num">¥10,000.00</span><span class="es-mini-ft num">2026-12-05 放款</span></div>
+                <div class="ir-mini"><span class="fl">已还本息</span><span class="v num">¥10,240.42</span><span class="es-mini-ft num">本金 10,000.00 · 利息 240.42</span></div>
+                <div class="ir-mini"><span class="fl">待还</span><span class="v num">¥0.00</span></div>
+                <div class="ir-mini"><span class="fl">还息</span><span class="v num">¥240.42</span><span class="es-mini-ft num">年化 14.40%</span></div>
+                <div class="ir-mini"><span class="fl">逾期</span><span class="v num">¥0.00</span><span class="es-mini-ft">无逾期</span></div>
+              </div>
+              <div class="es-dp-grid">
+                <div class="es-box">
+                  <div class="card-head"><h2>还款计划</h2></div>
+                  <div class="ir-scope">
+                    <table class="cmp">
+                      <thead><tr><th>期次</th><th>还款日</th><th class="n">本金</th><th class="n">利息</th><th class="n">合计</th><th class="st">状态</th></tr></thead>
+                      <tbody>
+                        <tr><td class="num">01</td><td class="num">2027-01-10</td><td class="num n">343.76</td><td class="num n">140.00</td><td class="num n">483.76</td><td class="st"><span class="chip">已还</span></td></tr>
+                        <tr class="ir-tr-hi"><td class="num">02</td><td class="num">2027-02-10</td><td class="num n">364.02</td><td class="num n">100.42</td><td class="num n">464.44</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                        <tr class="ir-tr-hi"><td class="num">03</td><td class="num">2027-03-10</td><td class="num n">379.69</td><td class="num n">0.00</td><td class="num n">379.69</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                        <tr><td colspan="6" class="es-tx-dot">…</td></tr>
+                        <tr class="ir-tr-hi"><td class="num">24</td><td class="num">2028-12-10</td><td class="num n">478.13</td><td class="num n">0.00</td><td class="num n">478.13</td><td class="st"><span class="chip">已还</span> <span class="chip">结清</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="es-box">
+                  <div class="card-head"><h2>借款信息</h2></div>
+                  <div class="kv">
+                    <div class="row"><span class="k">对方</span><span class="v">示例债权方</span></div>
+                    <div class="row"><span class="k">借款日期</span><span class="v num">2026-12-05</span></div>
+                    <div class="row"><span class="k">到期日期</span><span class="v num">2028-12-10</span></div>
+                    <div class="row"><span class="k">摊还方法</span><span class="v">等额本息</span></div>
+                    <div class="row"><span class="k">计息规则</span><span class="v">按日计息</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="es-dock" data-od-id="f77-dock-after-c">
+                <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                <div class="es-dock-sep"></div>
+                <div class="es-dock-row"><span class="es-docklb">导入银行计划</span><span class="es-sub"><svg class="ic"><use href="#i-es-download"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">立即记账</span><span class="es-fab es-off"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看到</b> · 最容易——跟着「已结清」徽标,在名称旁边。</p>
+              <p class="cap"><b>离它说的那件事近不近</b> · 远——离利息的数最远;徽标旁边空间有限,金额大时可能折行。</p>
+              <p class="cap"><b>实现改动面</b> · 小到中——徽标旁加一枚标签。</p>
+            </div>
+          </div>
+        </div>
+        <p class="tab-note">结清后:剩余 <span class="num">23</span> 期全部转为已还。期表里这些期次显示的是<b>实还</b>的数,带「结清」小标签——第 <span class="num">2</span> 期本金 <span class="num">364.02</span> + 尾段利息 <span class="num">100.42</span> = <span class="num">464.44</span>,第 <span class="num">3</span> 期起只有本金;<span class="num">24</span> 期已还金额合计 <span class="num">10,240.42</span>。「已还本息」「还息」两张统计卡也按实还计。没有做过提前结清的贷款,期表和统计卡与现在完全相同。</p>
+      </section>
+
+      <!-- ============ 区块五:借出款 ============ -->
+      <section class="du-sec" id="f77-sec5" data-od-id="f77-sec5">
+        <div class="sec-head">
+          <span class="sec-idx">5</span>
+          <span class="sec-title">借出款 · 同一个入口,方向是收款</span>
+          <span class="sec-sub">对方提前还清,钱收进来</span>
+        </div>
+        <div class="card" data-od-id="f77-rc-flow">
+          <div class="es-flow">
+            <!-- 左:结清前的借出款详情页缩略 -->
+            <div class="es-dp" data-od-id="f77-rc-dp">
+              <div class="es-dp-nm">示例借出 <span class="chip">亲友借款</span></div>
+              <div class="es-dp-hero">
+                <div>
+                  <div class="hero-label">剩余应收</div>
+                  <div class="hero-amount sm num">¥100,000.00</div>
+                </div>
+                <div class="es-dp-side num">已收 0 / 2 期<br>待收 ¥105,000.00</div>
+              </div>
+              <div class="ir-strip">
+                <div class="ir-mini"><span class="fl">年利率</span><span class="v num">5.00%</span></div>
+                <div class="ir-mini"><span class="fl">每期收款</span><span class="v num">¥2,500.00</span></div>
+                <div class="ir-mini"><span class="fl">到期日</span><span class="v num">2028-02-21</span></div>
+                <div class="ir-mini"><span class="fl">计息规则</span><span class="v">按期</span></div>
+              </div>
+              <div class="es-dp-grid">
+                <div class="es-box">
+                  <div class="card-head"><h2>收款计划</h2></div>
+                  <div class="ir-scope">
+                    <table class="cmp">
+                      <thead><tr><th>期次</th><th>收款日</th><th class="n">本金</th><th class="n">利息</th><th class="n">合计</th><th class="st">状态</th></tr></thead>
+                      <tbody>
+                        <tr><td class="num">01</td><td class="num">2027-02-21</td><td class="num n">0.00</td><td class="num n">2,500.00</td><td class="num n">2,500.00</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                        <tr><td class="num">02</td><td class="num">2028-02-21</td><td class="num n">100,000.00</td><td class="num n">2,500.00</td><td class="num n">102,500.00</td><td class="st"><span class="rd-ph">未还</span></td></tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div class="es-box">
+                  <div class="card-head"><h2>借出信息</h2></div>
+                  <div class="kv">
+                    <div class="row"><span class="k">对方</span><span class="v">示例借出</span></div>
+                    <div class="row"><span class="k">借出日期</span><span class="v num">2026-08-21</span></div>
+                    <div class="row"><span class="k">到期日期</span><span class="v num">2028-02-21</span></div>
+                    <div class="row"><span class="k">摊还方法</span><span class="v">先息后本</span></div>
+                  </div>
+                </div>
+              </div>
+              <div class="es-dock" data-od-id="f77-dock-rc">
+                <div class="es-dock-row"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                <div class="es-dock-sep"></div>
+                <div class="es-dock-row"><span class="es-docklb hi">提前结清</span><span class="es-sub es-new"><svg class="ic"><use href="#i-check"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">编辑</span><span class="es-sub"><svg class="ic"><use href="#i-sliders"/></svg></span></div>
+                <div class="es-dock-row"><span class="es-docklb">记下一期</span><span class="es-fab"><svg class="ic"><use href="#i-plus"/></svg></span></div>
+              </div>
+            </div>
+            <svg class="ic es-flow-arrow"><use href="#i-es-arrow"/></svg>
+            <!-- 右:结清对话框(区块二候选 甲 的单栏形态) -->
+            <div class="es-mask">
+              <div class="es-dlg" role="group" aria-labelledby="es-tt-rc" data-od-id="f77-dlg-rc">
+                <div class="es-dlg-hd">
+                  <div class="es-dlg-tt" id="es-tt-rc">提前结清</div>
+                  <div class="es-dlg-sub num">示例借出 · 剩余 2 期</div>
+                </div>
+                <div class="es-frow2">
+                  <div class="ir-field">
+                    <span class="ir-fl">结清日 <em>*</em></span>
+                    <span class="ir-in es-in"><span class="es-v num">2027-01-10</span><svg class="ic"><use href="#i-cal"/></svg></span>
+                  </div>
+                  <div class="ir-field">
+                    <span class="ir-fl">收款账户 <em>*</em></span>
+                    <span class="ir-in es-in"><span class="es-v">储蓄卡</span><svg class="ic chev"><use href="#i-chev"/></svg></span>
+                    <p class="ir-hint num">余额 5,000.00</p>
+                  </div>
+                </div>
+                <div class="es-ro"><span class="k">剩余应收</span><span class="v num">¥100,000.00</span></div>
+                <div class="ir-field">
+                  <span class="ir-fl">结清利息 <em>*</em></span>
+                  <span class="ir-in"><span class="es-v num">1,958.33</span><span class="sf">¥</span></span>
+                  <p class="ir-hint num">估算:尾段 100,000.00 × 5% ÷ 360 × 141 天 = 1,958.33(算到结清日的前一天)。以对方实际支付的为准,可以改。</p>
+                </div>
+                <div class="es-sum">
+                  <div class="hero-label">结清金额</div>
+                  <div class="es-amt-row"><span class="es-amt num">¥101,958.33</span><span class="es-amt-note">= 剩余应收 + 结清利息</span></div>
+                </div>
+                <div class="es-sep"></div>
+                <p class="es-note">确认后:剩余 2 期全部转为已收,记一笔「提前结清 示例借出」。记错了,删除那笔交易就能撤销。</p>
+                <div class="es-actions"><span class="btn-ghost">取消</span><span class="btn-primary">确认结清</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="tab-note">借出款用的是同一个入口、同一个对话框,只是方向相反:「还款账户」叫「收款账户」,「剩余本金」叫「剩余应收」,「少付利息」叫「少收利息」。确认后:储蓄卡 <span class="num">5,000.00</span> → <span class="num">106,958.33</span>,借出款账户 <span class="num">100,000.00</span> → <span class="num">0.00</span>。</p>
+      </section>
+
+      <!-- ============ 区块六:撤销 ============ -->
+      <section class="du-sec" id="f77-sec6" data-od-id="f77-sec6">
+        <div class="sec-head">
+          <span class="sec-idx">6</span>
+          <span class="sec-title">撤销 · 到交易详情页删除那笔结清交易</span>
+          <span class="sec-sub">删除 = 期次退回未还,余额回到结清之前</span>
+        </div>
+        <div class="card" data-od-id="f77-undo">
+          <div class="es-undo">
+            <!-- 状态 1:本机或登录离线 -->
+            <div data-od-id="f77-undo-local">
+              <div class="es-undo-cap"><h3>本机或登录离线</h3><span class="chip">确认框写明后果</span></div>
+              <div class="es-undo-row">
+                <div class="es-tx" data-od-id="f77-tx-local">
+                  <div class="es-tx-nm">提前结清 示例贷款 <span class="chip">支出</span><span class="dt num">2027-02-05</span></div>
+                  <span class="es-amt num">¥9,756.66</span>
+                  <div class="kv num">
+                    <div class="row"><span class="k">储蓄卡 · 支出</span><span class="v">9,756.66</span></div>
+                    <div class="row"><span class="k">贷款账户 · 还款</span><span class="v">9,656.24</span></div>
+                    <div class="row"><span class="k">贷款利息 · 支出</span><span class="v">100.42</span></div>
+                  </div>
+                  <div class="es-tx-foot"><span class="es-docklb">删除</span><span class="es-sub es-fade"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                </div>
+                <div class="es-dlg es-alert" role="group" aria-labelledby="es-alert-tt" data-od-id="f77-alert">
+                  <div class="es-dlg-hd">
+                    <div class="es-dlg-tt" id="es-alert-tt">删除结清交易</div>
+                  </div>
+                  <p class="es-alert-body">这是「示例贷款」的结清交易。删除后,<span class="num">23</span> 期会退回未还,储蓄卡和贷款账户的余额回到结清之前。</p>
+                  <div class="es-actions"><span class="btn-ghost">取消</span><span class="btn-ghost es-danger">删除并撤销结清</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 状态 2:登录在线 -->
+            <div data-od-id="f77-undo-online">
+              <div class="es-undo-cap"><h3>登录在线</h3><span class="chip">置灰</span></div>
+              <div class="es-undo-row">
+                <div class="es-tx" data-od-id="f77-tx-online">
+                  <div class="es-tx-nm">提前结清 示例贷款 <span class="chip">支出</span><span class="dt num">2027-02-05</span></div>
+                  <span class="es-amt num">¥9,756.66</span>
+                  <div class="kv num">
+                    <div class="row"><span class="k">储蓄卡 · 支出</span><span class="v">9,756.66</span></div>
+                    <div class="row"><span class="k">贷款账户 · 还款</span><span class="v">9,656.24</span></div>
+                    <div class="row"><span class="k">贷款利息 · 支出</span><span class="v">100.42</span></div>
+                  </div>
+                  <div class="es-tx-foot"><span class="es-dockrs">登录在线模式下暂不支持撤销提前结清</span><span class="es-docklb">删除</span><span class="es-sub es-off"><svg class="ic"><use href="#i-es-trash"/></svg></span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="tab-note">撤销之后:<span class="num">23</span> 期回到未还,日期和金额与结清前逐位相同;储蓄卡回到 <span class="num">20,000.00</span>,贷款账户回到 <span class="num">9,656.24</span>。之后可以重新结清。删除普通的还款交易时,确认框和现在一样,期次仍然算已还。</p>
+      </section>
+
+      <!-- ============ 区块七:速览对比 ============ -->
+      <section class="du-sec" id="f77-sec7" data-od-id="f77-sec7">
+        <div class="sec-head">
+          <span class="sec-idx">7</span>
+          <span class="sec-title">速览对比</span>
+          <span class="sec-sub">三个问题,各选一个</span>
+        </div>
+        <div class="es-stack">
+          <div class="card es-tbl" data-od-id="f77-cmp-1">
+            <div class="cu-head"><h3>入口放哪里</h3></div>
+              <table class="cmp">
+                <thead>
+                  <tr>
+                    <th class="es-dim">维度</th>
+                    <th class="col-r">候选 甲<span class="mini-badge">推荐</span></th>
+                    <th>候选 乙</th>
+                    <th>候选 丙</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="dim">一眼能否看到</td>
+                    <td class="col-r">能——悬浮簇里多一枚圆钮;图标不写字,第一次用靠提示。</td>
+                    <td>最容易——带文字的胶囊钮。</td>
+                    <td>能——期表标题行里的文字按钮。</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">与详情页其他操作是否一致</td>
+                    <td class="col-r">一致——编辑、导入银行计划都是圆钮。</td>
+                    <td>不一致——簇里唯一带文字的钮,还破了竖排的形状。</td>
+                    <td>不一致——操作都收在右下角,它不在。</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">点选要几步</td>
+                    <td class="col-r">一步</td>
+                    <td>一步</td>
+                    <td>一步</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">实现改动面</td>
+                    <td class="col-r">小——次级操作列表加一项。</td>
+                    <td>中——悬浮簇要新增一种带文字的钮。</td>
+                    <td>小——期表卡头加一个按钮。</td>
+                  </tr>
+                </tbody>
+              </table>
+          </div>
+
+          <div class="card es-tbl" data-od-id="f77-cmp-2">
+            <div class="cu-head"><h3>结清对话框的形态</h3></div>
+              <table class="cmp">
+                <thead>
+                  <tr>
+                    <th class="es-dim">维度</th>
+                    <th class="col-r">候选 甲<span class="mini-badge">推荐</span></th>
+                    <th>候选 乙</th>
+                    <th>候选 丙</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="dim">要付多少是否一眼看清</td>
+                    <td class="col-r">能——结清金额是全对话框最大的字。</td>
+                    <td>能——左栏大字,右栏列出之后的每个结果。</td>
+                    <td>第二步才看到。</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">一共几步</td>
+                    <td class="col-r">一步</td>
+                    <td>一步</td>
+                    <td>两步</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">与现有对话框是否一致</td>
+                    <td class="col-r">一致——「立即记账」也是单栏。</td>
+                    <td>不一致——宽出一倍多。</td>
+                    <td>不一致——现有的都是一步。</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">实现改动面</td>
+                    <td class="col-r">小——照现有的记账对话框搭。</td>
+                    <td>中——多一张「结清之后」的清单。</td>
+                    <td>中——多一个步骤状态。</td>
+                  </tr>
+                </tbody>
+              </table>
+          </div>
+
+          <div class="card es-tbl" data-od-id="f77-cmp-3">
+            <div class="cu-head"><h3>比原计划少付利息放哪里</h3></div>
+              <table class="cmp">
+                <thead>
+                  <tr>
+                    <th class="es-dim">维度</th>
+                    <th>候选 甲</th>
+                    <th class="col-r">候选 乙<span class="mini-badge">推荐</span></th>
+                    <th>候选 丙</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="dim">一眼能否看到</td>
+                    <td>要把视线移到右栏。</td>
+                    <td class="col-r">能——在页面最上面一行。</td>
+                    <td>最容易——跟着「已结清」徽标。</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">离它说的那件事近不近</td>
+                    <td>远——在「计息规则」下面。</td>
+                    <td class="col-r">最近——写在「还息」的脚下。</td>
+                    <td>远——离利息的数最远,金额大时可能折行。</td>
+                  </tr>
+                  <tr>
+                    <td class="dim">实现改动面</td>
+                    <td>最小——信息卡加一行。</td>
+                    <td class="col-r">小——一张统计卡的脚注多一句。</td>
+                    <td>小到中——徽标旁加一枚标签。</td>
+                  </tr>
+                </tbody>
+              </table>
+          </div>
+        </div>
+        <p class="tab-note">依据 · 御财交互规范两条:同一页面里,一致高于局部最优;操作收在固定的位置,不让用户到处找。</p>
+      </section>
+      <footer class="foot">御财 v2 设计原型 · 提前结清 形态对比 · 演示数据</footer>
+    </div>
+  </div>
+</main>
+
+<nav class="bottom-nav">
+  <a href="#"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+  <a href="#"><svg class="ic"><use href="#i-receipt"/></svg>交易</a>
+  <a class="fab" href="#"><svg class="ic" style="width:22px;height:22px"><use href="#i-plus"/></svg></a>
+  <a href="#"><svg class="ic"><use href="#i-wallet"/></svg>账户</a>
+  <a href="#"><svg class="ic"><use href="#i-user"/></svg>我的</a>
+</nav>
+
+<script src="../../../../../../../design-output-v2/ab/assets/app.js"></script>
+<script>
+/* 页面轻交互(唯一一处):区块二候选 甲 的「结清利息」改数后重算结清金额 = 9,656.24 + 输入的数(保留两位小数);其余都是静态展示 */
+(function(){
+  var inp = document.getElementById('es-int-a'),
+      amt = document.getElementById('es-amt-a');
+  if(!inp || !amt) return;
+  var principal = 9656.24;
+  function fmt(n){ return '¥' + n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function upd(){
+    var v = parseFloat(inp.value);
+    amt.textContent = isFinite(v) ? fmt(Math.round((principal + v) * 100) / 100) : '—';
+  }
+  inp.addEventListener('input', upd);
+})();
+</script>
+</body>
+</html>

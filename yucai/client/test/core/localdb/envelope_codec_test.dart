@@ -15,6 +15,7 @@
 //   T3 repair 已跑过 marker 不再补——边界见 T8 任务书,不改 repair)。
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
@@ -336,6 +337,60 @@ void main() {
       // 旧备份、服务端下发的行:没有这个键 → 不设这一列。
       final legacy = Map<dynamic, dynamic>.of(env)..remove('InterestRule');
       expect(debtRowFromEnvelope(legacy).interestRule.present, isFalse);
+    });
+
+    // F77:结清交易 id(settlement_txn_id)是本地私有列,有值(非空)才进
+    // 本机备份的数据包;导入有键写值、没键(旧备份、服务端下发的行)不设
+    // 这一列 —— 同 id 覆盖时本机现值保留,新行走列默认空。
+    test('F77:有结清交易 id 才带 SettlementTxnId,往返保留;导入有键写值、没键不设这一列',
+        () {
+      final row = db.Debt(
+        id: 'debt-settled',
+        accountId: 'acc-1',
+        counterparty: '银行',
+        interestRate: 0.144,
+        amortizationMethod: 1,
+        cycle: 2,
+        interval: 1,
+        weekdayMask: 0,
+        monthlyMode: 0,
+        nth: 0,
+        billingDay: 10,
+        flatFeeCents: 0,
+        interestRule: 0,
+        settlementTxnId: 't1',
+        countsTowardCardLimit: true,
+        interestWaivedCents: 0,
+        startDate: DateTime.utc(2026, 12, 5),
+        dueDate: DateTime.utc(2028, 12, 10),
+        totalPrincipalCents: 1000000,
+        debtType: 1,
+        subtype: 'credit_loan',
+        contact: '',
+        contractRef: '',
+        guarantorName: '',
+        guarantorContact: '',
+        collectionAccountId: null,
+        version: 1,
+        createdAt: DateTime.utc(2026, 12, 5),
+        updatedAt: DateTime.utc(2026, 12, 5),
+        syncState: SyncState.pending,
+      );
+
+      // 导出:有值才带键。
+      final env = debtRowToEnvelope(row, const []);
+      expect(env['SettlementTxnId'], 't1');
+      // 往返保留。
+      final back = debtRowFromEnvelope(env);
+      expect(back.settlementTxnId.value, 't1');
+      // 没做过提前结清的行:值为空 → 不带键。
+      final unsettled =
+          row.copyWith(settlementTxnId: const Value<String?>(null));
+      expect(debtRowToEnvelope(unsettled, const [])
+          .containsKey('SettlementTxnId'), isFalse);
+      // 旧备份、服务端下发的行:没有这个键 → 不设这一列。
+      final legacy = Map<dynamic, dynamic>.of(env)..remove('SettlementTxnId');
+      expect(debtRowFromEnvelope(legacy).settlementTxnId.present, isFalse);
     });
   });
 

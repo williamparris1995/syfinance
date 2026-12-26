@@ -286,3 +286,35 @@ class RecordPaymentRequested extends DebtEvent {
   List<Object?> get props =>
       [debtId, scheduleEntryId, fromAccountId, subsidyCents, subsidyAccountId];
 }
+
+/// F77 提前结清(任务 9 的详情页对话框发出):一次还清剩余全部。五个
+/// 字段原样交给 [DebtRepository.settleDebt];[now] 是可选的「今天」——
+/// 事件不带它时数据层取真实当前时间,页面应把给对话框的「今天」放进来,
+/// 测试里才能用固定的结清日(如 2027-02-05)不被判「晚于今天」。
+class EarlySettlementRequested extends DebtEvent {
+  const EarlySettlementRequested({
+    required this.debtId,
+    required this.settlementDate,
+    required this.counterAccountId,
+    required this.interestCents,
+    this.now,
+  });
+
+  final String debtId;
+
+  /// 结清日(用户在对话框里选的)。
+  final DateTime settlementDate;
+
+  /// 还款/收款的对手资产账户。
+  final String counterAccountId;
+
+  /// 结清利息(分,估算而来,对话框确认值)。
+  final int interestCents;
+
+  /// 「今天」(可空):数据层结清日校验的基准。
+  final DateTime? now;
+
+  @override
+  List<Object?> get props =>
+      [debtId, settlementDate, counterAccountId, interestCents, now];
+}

@@ -22,6 +22,8 @@ class DebtBloc extends Bloc<DebtEvent, DebtState> {
     on<RecordPaymentRequested>(_onRecordPayment);
     on<SetPaymentDateRequested>(_onSetPaymentDate);
     on<MarkEntryPaidRequested>(_onMarkEntryPaid);
+    // F77(7/10) 提前结清:详情页对话框发出,处理办法照「记一笔」。
+    on<EarlySettlementRequested>(_onEarlySettlement);
   }
 
   final DebtRepository _repo;
@@ -209,6 +211,25 @@ class DebtBloc extends Bloc<DebtEvent, DebtState> {
     final result = await _repo.markEntryPaid(
       debtId: event.debtId,
       entryId: event.entryId,
+    );
+    result.fold(
+      (failure) => emit(DebtError(failure.displayMessage, last: _last)),
+      (_) => add(LoadDebtRequested(event.debtId)),
+    );
+  }
+
+  /// F77(7/10) 提前结清:五个参数(含可空 now「今天」)原样传给仓库;
+  /// 失败发一条错误,成功重载详情(照 [_onRecordPayment] 范式)。
+  Future<void> _onEarlySettlement(
+    EarlySettlementRequested event,
+    Emitter<DebtState> emit,
+  ) async {
+    final result = await _repo.settleDebt(
+      debtId: event.debtId,
+      settlementDate: event.settlementDate,
+      counterAccountId: event.counterAccountId,
+      interestCents: event.interestCents,
+      now: event.now,
     );
     result.fold(
       (failure) => emit(DebtError(failure.displayMessage, last: _last)),

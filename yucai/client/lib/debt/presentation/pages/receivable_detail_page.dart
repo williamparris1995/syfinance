@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:get_it/get_it.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -9,9 +10,11 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
+import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/selection/tracked_list_view.dart';
+import 'package:yucai_client/core/session_mode/online_mode.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/debt_delete_confirm.dart';
@@ -28,6 +31,7 @@ import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_state.dart';
+import 'package:yucai_client/debt/presentation/widgets/early_settlement_dialog.dart';
 import 'package:yucai_client/core/widgets/error_retry_view.dart';
 
 /// 债权详情页 —— 收款语义。
@@ -40,9 +44,12 @@ import 'package:yucai_client/core/widgets/error_retry_view.dart';
 /// 确认收款 = RecordPayment 收款语义(别人还我 → to 我的收款账户)。schedule entry
 /// 已收 = 绿✓;待收 = 中性;逾期 = 红。
 class ReceivableDetailPage extends StatefulWidget {
-  const ReceivableDetailPage({super.key, required this.id});
+  const ReceivableDetailPage({super.key, required this.id, this.clock});
 
   final String id;
+
+  /// 时钟注入(结清对话框的『今天』的测试确定性)。
+  final DateTime Function()? clock;
 
   @override
   State<ReceivableDetailPage> createState() => _ReceivableDetailPageState();
@@ -52,6 +59,9 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
     with RouteAware {
   List<Account> _accounts = const [];
   bool _recordPending = false;
+  // F77(9/10) 提前结清流:成功信号与收款流同为 DebtDetailLoaded,但提示语
+  // 不同 → 独立标记(与 _recordPending 互斥,不会同时为真)。
+  bool _settlePending = false;
   // 删除流(muted 淡显钮直达):成功信号是 DebtsLoaded(bloc 删除后刷新
   // 列表态),区别于收款流的 DebtDetailLoaded。
   bool _deletePending = false;
@@ -155,6 +165,7 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
         child: BlocListener<DebtBloc, DebtState>(
           listenWhen: (p, c) =>
               (_recordPending && (c is DebtDetailLoaded || c is DebtError)) ||
+              (_settlePending && (c is DebtDetailLoaded || c is DebtError)) ||
               (_deletePending && (c is DebtsLoaded || c is DebtError)),
           listener: (context, state) {
             if (_deletePending && state is DebtsLoaded) {
@@ -162,6 +173,24 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
               AppToast.show(context, _sem.deletedToast,
                   type: ToastType.success);
               context.go(_sem.listRoutePrefix);
+              return;
+            }
+            // F77(9/10) 结清流(先于收款支判:成功信号相同,提示语不同)。
+            // 借出款侧记账成功原本不 bump,结清这一支照样加上 —— 结清会改
+            // 账户余额。
+            if (_settlePending && state is DebtDetailLoaded) {
+              setState(() => _settlePending = false);
+              _loadAccounts();
+              try {
+                GetIt.instance<DataRefreshNotifier>().bump();
+              } catch (_) {}
+              AppToast.show(context, '已结清。记错了,删除那笔结清交易就能撤销。',
+                  type: ToastType.success);
+              return;
+            }
+            if (_settlePending && state is DebtError) {
+              setState(() => _settlePending = false);
+              AppToast.show(context, state.message, type: ToastType.error);
               return;
             }
             if (state is DebtDetailLoaded) {
@@ -236,6 +265,8 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
         final debt = detail?.debt;
         final schedule = detail?.schedule ?? const <PaymentEntry>[];
         final nextUnpaid = schedule.where((e) => !e.paid).toList();
+        // F77:登录在线判定只算一次,结清钮三个参数共用(纯读会话模式)。
+        final boundOnline = isBoundOnline();
         return FloatingActionDock(
           primary: DockAction(
             icon: _sem.footCtaIcon,
@@ -253,6 +284,20 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
                       .push('${_sem.listRoutePrefix}/${debt.id}/edit')
                   : null,
             ),
+            // F77(9/10) 提前结清(列表自下而上,末项排页面上最上):
+            // 有未收期次才出现(借出款侧没有分类条件)。登录在线 → 禁用并
+            // 常显原因(琥珀);提交进行中 → 仅禁用。
+            if (debt != null && nextUnpaid.isNotEmpty)
+              DockAction(
+                icon: LucideIcons.badgeCheck,
+                tooltip: '提前结清',
+                onTap: (boundOnline || _settlePending)
+                    ? null
+                    : () => _openEarlySettlement(debt, schedule),
+                disabledReason:
+                    boundOnline ? '登录在线模式下暂不支持提前结清' : null,
+                disabledReasonColor: boundOnline ? context.yucai.warn : null,
+              ),
           ],
           muted: [
             DockAction(
@@ -390,6 +435,42 @@ class _ReceivableDetailPageState extends State<ReceivableDetailPage>
                 debtId: widget.id,
                 scheduleEntryId: e.id,
                 fromAccountId: toAccountId,
+              ));
+        },
+      ),
+    );
+  }
+
+  /// F77(9/10) 提前结清:打开任务 8 的结清对话框(照 [_openRecordPayment]
+  /// 的 showDialog 写法,镜像 debt 详情页)。「今天」经页面的 clock 注入,
+  /// 生产路径缺省现在。确认后:先关对话框,置 [_settlePending],发
+  /// [EarlySettlementRequested] —— 对话框三参原样透传;`now` 与对话框的
+  /// 「今天」是同一个值,数据层校验结清日用的口径与对话框数字永远一致。
+  void _openEarlySettlement(Debt debt, List<PaymentEntry> schedule) {
+    final preferred = context.read<CurrencyBloc>().state.preferred;
+    final today = widget.clock?.call() ?? DateTime.now();
+    showDialog<void>(
+      context: context,
+      builder: (dctx) => EarlySettlementDialog(
+        debt: debt,
+        schedule: schedule,
+        accounts: _accounts,
+        preferred: preferred,
+        sem: _sem,
+        today: today,
+        onSubmit: ({
+          required settlementDate,
+          required counterAccountId,
+          required interestCents,
+        }) {
+          Navigator.pop(dctx);
+          setState(() => _settlePending = true);
+          context.read<DebtBloc>().add(EarlySettlementRequested(
+                debtId: widget.id,
+                settlementDate: settlementDate,
+                counterAccountId: counterAccountId,
+                interestCents: interestCents,
+                now: today,
               ));
         },
       ),

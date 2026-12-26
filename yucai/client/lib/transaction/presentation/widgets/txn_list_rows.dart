@@ -11,16 +11,19 @@ import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/session_mode/online_mode.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
+import 'package:yucai_client/transaction/presentation/widgets/settlement_delete_confirm.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_category_icon.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_split_summary.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_view_calc.dart';
 
-class TxnWideRow extends StatelessWidget {
+class TxnWideRow extends StatefulWidget {
   const TxnWideRow({
     super.key,
     required this.txn,
@@ -45,6 +48,47 @@ class TxnWideRow extends StatelessWidget {
   /// 保留当前筛选 —— 与 didPopNext 回拉同语义)。
   final VoidCallback? onDeleted;
 
+  @override
+  State<TxnWideRow> createState() => _TxnWideRowState();
+}
+
+/// F77(7/10) 改有状态:登录在线时初始化查一次本行的结清关联(右键「删除」
+/// 置灰依据);本机模式不查,点「删除」时现查一次(离线允许删,但结清交易
+/// 要弹结清专用确认框)。
+class _TxnWideRowState extends State<TxnWideRow> {
+  /// F77:初始化查到的结清关联(登录在线且查到才非空)。
+  SettlementLink? _settlementLink;
+
+  // 部件上的入参在 State 里按原来的名字取:下面 build 与两个零件的写法
+  // 一字不动(F84 从页面文件原样搬来的那段)。
+  Transaction get txn => widget.txn;
+  Account? Function(String id) get accountOf => widget.accountOf;
+  String Function(String id) get accountNameOf => widget.accountNameOf;
+  ValueChanged<String> get onOpenDetail => widget.onOpenDetail;
+  String get currencySymbol => widget.currencySymbol;
+  VoidCallback? get onDeleted => widget.onDeleted;
+
+  @override
+  void initState() {
+    super.initState();
+    _initSettlementLink();
+  }
+
+  /// F77:只有登录在线且端口已注册才查一次;本机模式(游客/登录离线)
+  /// 一条查询都不发。查到再 setState(先判 mounted);查询抛错按查不到处理。
+  Future<void> _initSettlementLink() async {
+    final lookup = settlementLookupOrNull();
+    if (!isBoundOnline() || lookup == null) return;
+    SettlementLink? link;
+    try {
+      link = await lookup.settlementLinkFor(widget.txn.id);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || link == null) return;
+    setState(() => _settlementLink = link);
+  }
+
   /// 反馈1b:右键「复制备注」—— Clipboard 直写(先例 feedback_launcher
   /// Clipboard.setData;本文件 TagRepository/TransactionRepository getIt
   /// 直取同款 widget 层先例)。
@@ -53,39 +97,38 @@ class TxnWideRow extends StatelessWidget {
     AppToast.show(context, '已复制备注', type: ToastType.success);
   }
 
-  /// 反馈1b:右键「删除」—— 确认对话框文案同详情页 _delete(冲销语义),
-  /// 执行走 repo.delete(直连;列表 bloc 的 _onDelete 是详情页状态机,
-  /// 不复用),成功后 toast + 回拉列表。
+  /// F77:先取结清关联(初始化查到的那份,没有就现查一次),再走共用的
+  /// [confirmDeleteTransaction](结清交易换结清专用文案);取到结清关联且
+  /// 登录在线时直接返回(双保险,不弹框 —— 仓库层本就会拒绝)。
+  Future<SettlementLink?> _currentSettlementLink() async {
+    final cached = _settlementLink;
+    if (cached != null) return cached;
+    final lookup = settlementLookupOrNull();
+    if (lookup == null) return null;
+    try {
+      return await lookup.settlementLinkFor(widget.txn.id);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 反馈1b:右键「删除」—— 执行走 repo.delete(直连;列表 bloc 的
+  /// _onDelete 是详情页状态机,不复用),成功后 toast + 回拉列表。
   Future<void> _delete(BuildContext context) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (dctx) => AlertDialog(
-        title: const Text('删除交易'),
-        content: Text(
-          '删除「${txn.description.isEmpty ? '此交易' : txn.description}」'
-          '将生成一条冲销分录，撤销该笔借贷记录。此操作不可撤销。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dctx, true),
-            child: Text('删除', style: TextStyle(color: context.yucai.negative)),
-          ),
-        ],
-      ),
-    );
+    final link = await _currentSettlementLink();
+    if (!context.mounted) return;
+    if (link != null && isBoundOnline()) return;
+    final ok = await confirmDeleteTransaction(context,
+        description: widget.txn.description, link: link);
     if (ok != true || !context.mounted) return;
-    final result = await getIt<TransactionRepository>().delete(txn.id);
+    final result = await getIt<TransactionRepository>().delete(widget.txn.id);
     if (!context.mounted) return;
     result.fold(
-      (failure) =>
-          AppToast.show(context, failure.displayMessage, type: ToastType.error),
+      (failure) => AppToast.show(context, failure.displayMessage,
+          type: ToastType.error),
       (_) {
         AppToast.show(context, '已删除', type: ToastType.success);
-        onDeleted?.call();
+        widget.onDeleted?.call();
       },
     );
   }
@@ -112,6 +155,7 @@ class TxnWideRow extends StatelessWidget {
     // 选中的文字上时弹选区菜单,由页面级组件统一裁决
     // (design ADR-6、ADR-7):外面有了宿主,行上的右键菜单挂载区把自己登记
     // 给页面,不挂手势。
+    // F77:查到了结清关联 → 「删除」置灰,后面加一项不可点的说明行。
     return CopyRow(
       child: ContextMenuRegion(
         items: [
@@ -134,8 +178,16 @@ class TxnWideRow extends StatelessWidget {
             label: '删除',
             icon: LucideIcons.trash2,
             destructive: true,
+            enabled: _settlementLink == null,
             onTap: () => _delete(context),
           ),
+          if (_settlementLink != null)
+            MenuItemData(
+              label: kSettlementDeleteOnlineNote,
+              icon: LucideIcons.info,
+              enabled: false,
+              onTap: () {},
+            ),
         ],
         child: InkWell(
           onTap: () => onOpenDetail(txn.id),

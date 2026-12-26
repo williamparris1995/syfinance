@@ -9,7 +9,12 @@
 //           两者叠加时以禁用为准(恒淡,hover 也不恢复);
 //   令牌 —— accentGradient 空时 primary 回落 accent 纯色;非空走
 //           LinearGradient + actionShadow;次级两段钮 surface/border/muted;
-//   可达 —— 每钮 tooltip;Tab 焦点 + Enter 触发(禁用钮被焦点序跳过)。
+//   可达 —— 每钮 tooltip;Tab 焦点 + Enter 触发(禁用钮被焦点序跳过);
+//   禁用原因(F77)—— 禁用(onTap=null)且带 disabledReason 的次级/muted 钮:圆钮
+//           左边常显一句原因(12 号小字右对齐、文字最宽 220、距圆钮左缘 8):不占簇宽
+//           (Stack 不裁剪,圆钮仍与主钮中轴对齐)、不进淡显层(满亮度,色 =
+//           disabledReasonColor ?? tokens.muted)、不进焦点顺序(纯 Text);可点的
+//           钮与禁用的主钮都不渲染(主钮路径一行不改)。
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -103,6 +108,17 @@ Future<TestGesture> _hoverAt(WidgetTester t, Finder target) async {
   await t.pump();
   return gesture;
 }
+
+/// 簇子树内的指定类型部件(不渲染原因句时应无 Row/Stack 包装)。
+Finder _dockWidget<T extends Widget>() => find.descendant(
+      of: find.byType(FloatingActionDock),
+      matching: find.byWidgetPredicate((w) => w is T),
+    );
+
+/// 提前结清圆钮(bolt 图标)外层的 Ink(F77 原因句定位的基准)。
+Finder _boltInk() => find
+    .ancestor(of: find.byIcon(Icons.bolt), matching: find.byType(Ink))
+    .first;
 
 void main() {
   testWidgets('渲染 primary + N secondary;secondary 逆序在上、primary 最下;尺寸 52/44、间距 10', (t) async {
@@ -422,5 +438,171 @@ void main() {
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
     await t.pumpAndSettle();
     expect(fired, ['更多', '记一笔']);
+  });
+
+  testWidgets('禁用且有原因:圆钮左边显示原因句,颜色是传入的', (t) async {
+    const reason = '登录在线模式下暂不支持提前结清';
+    await _pumpDock(
+      t,
+      primary: DockAction(icon: Icons.add_circle, tooltip: '记一笔', onTap: () {}),
+      secondary: const [
+        DockAction(
+          icon: Icons.bolt,
+          tooltip: '提前结清', // onTap 缺省 null = 禁用
+          disabledReason: reason,
+          disabledReasonColor: Color(0xFFF59E0B),
+        ),
+      ],
+    );
+    expect(find.text(reason), findsOneWidget, reason: '原因句常显一处');
+    // 文字样式契约:12 号小字、右对齐;颜色 = 传入色(ADR-007:色由宿主传入)
+    final reasonText = t.widget<Text>(find.text(reason));
+    expect(reasonText.style!.fontSize, 12, reason: '字号 12(裁定 4)');
+    expect(reasonText.textAlign, TextAlign.right, reason: '右对齐(裁定 4)');
+    expect(reasonText.style!.color, const Color(0xFFF59E0B),
+        reason: '颜色 = 传入色');
+    // 不进淡显层:原因句没有 Opacity 祖先(满亮度常显),灰钮自己照旧淡显
+    expect(
+      find.ancestor(of: find.text(reason), matching: find.byType(Opacity)),
+      findsNothing,
+      reason: '原因句不进 _DockButton 的淡显层(裁定 2)',
+    );
+    expect(_opacityOf(t, Icons.bolt).opacity, _tokens.dimmedOpacity,
+        reason: '带原因的禁用钮照旧淡显(裁定 2)');
+    // 位置:显示在圆钮左边(精确 8 间距与折行几何由中轴对齐测试钉)
+    final boltInk = _boltInk();
+    expect(t.getTopRight(find.text(reason)).dx, lessThan(t.getTopLeft(boltInk).dx),
+        reason: '原因句显示在圆钮左边');
+
+    // 没传颜色 → tokens.muted(缺省回落走令牌缝,包内零宿主常量)
+    await _pumpDock(
+      t,
+      primary: DockAction(icon: Icons.add_circle, tooltip: '记一笔', onTap: () {}),
+      secondary: const [
+        DockAction(icon: Icons.bolt, tooltip: '提前结清', disabledReason: reason),
+      ],
+    );
+    expect(t.widget<Text>(find.text(reason)).style!.color, _tokens.muted,
+        reason: '缺省色回落 tokens.muted');
+  });
+
+  testWidgets('带原因的圆钮与主钮中轴对齐,其余钮的位置不变', (t) async {
+    const reason = '登录在线模式下暂不支持提前结清';
+    // 同一个簇摆两次,唯一差异 = 带原因的禁用钮是否带 disabledReason;
+    // 返回渲染序(普通禁用钮/带原因钮/主钮)的各 Ink 中心横坐标。
+    Future<List<double>> pumpDockCenters({required bool withReason}) async {
+      await _pumpDock(
+        t,
+        primary: DockAction(icon: Icons.add_circle, tooltip: '记一笔', onTap: () {}),
+        secondary: [
+          DockAction(
+            icon: Icons.bolt,
+            tooltip: '提前结清', // onTap 缺省 null = 禁用
+            disabledReason: withReason ? reason : null,
+          ),
+          DockAction(icon: Icons.edit, tooltip: '编辑'), // 普通禁用钮(onTap 缺省 null)
+        ],
+      );
+      final inks = find.descendant(
+        of: find.byType(FloatingActionDock),
+        matching: find.byWidgetPredicate(
+            (w) => w is Ink && w.decoration is BoxDecoration),
+      );
+      expect(inks, findsNWidgets(3), reason: '簇内恰三钮:普通禁用/带原因/主钮');
+      return [for (var i = 0; i < 3; i++) t.getCenter(inks.at(i)).dx];
+    }
+
+    // 原因句不参与簇宽:带原因/不带原因各摆一次,三个 Ink 中心横坐标逐一相同
+    final withoutReason = await pumpDockCenters(withReason: false);
+    final withReason = await pumpDockCenters(withReason: true);
+    for (var i = 0; i < 3; i++) {
+      expect(withReason[i], withoutReason[i],
+          reason: 'Ink #$i 带原因/不带原因中心横坐标相同(位置不变)');
+    }
+    // 带原因的圆钮与主钮同轴;外层 Stack 不裁剪(文字可画到簇外)
+    final boltInk = _boltInk();
+    expect(t.getCenter(boltInk).dx, t.getCenter(_primaryInk()).dx,
+        reason: '带原因的圆钮与主钮中轴对齐');
+    final wrap = find.descendant(
+        of: find.byType(FloatingActionDock), matching: find.byType(Stack));
+    expect(wrap, findsOneWidget, reason: '带原因项外层是 Stack 包装(只露圆钮宽)');
+    expect(t.widget<Stack>(wrap).clipBehavior, Clip.none,
+        reason: 'Stack 不裁剪:原因句可画到簇外(裁定 1)');
+    // 原因句右缘在圆钮左缘左边 8;竖直方向对着圆钮居中
+    expect(t.getTopRight(find.text(reason)).dx, t.getTopLeft(boltInk).dx - 8,
+        reason: '原因句右缘距圆钮左缘 8');
+    expect(t.getCenter(find.text(reason)).dy, t.getCenter(boltInk).dy,
+        reason: '原因句竖直方向对着圆钮居中');
+
+    // 超长原因:文字最宽 220,放不下折行,右缘仍贴圆钮左缘 8
+    const longReason = '这一句禁用原因特别长特别长特别长特别长特别长特别长特别长特别长';
+    await _pumpDock(
+      t,
+      primary: DockAction(icon: Icons.add_circle, tooltip: '记一笔', onTap: () {}),
+      secondary: const [
+        DockAction(icon: Icons.bolt, tooltip: '提前结清', disabledReason: longReason),
+      ],
+    );
+    expect(t.getSize(find.text(longReason)).width, 220,
+        reason: '文字最宽 220,放不下折行');
+    expect(
+      t.getTopRight(find.text(longReason)).dx,
+      t.getTopLeft(_boltInk()).dx - 8,
+      reason: '折行后右缘仍贴圆钮左缘 8',
+    );
+  });
+
+  testWidgets('可点的钮带了原因也不显示;禁用但没原因时与现在相同', (t) async {
+    const reason = '登录在线模式下暂不支持提前结清';
+    // 可点(onTap 非空)的钮带了原因:不渲染(原因只服务禁用态)
+    await _pumpDock(
+      t,
+      primary: DockAction(icon: Icons.add_circle, tooltip: '记一笔', onTap: () {}),
+      secondary: [
+        DockAction(
+            icon: Icons.bolt, tooltip: '提前结清', onTap: () {}, disabledReason: reason),
+      ],
+    );
+    expect(find.text(reason), findsNothing, reason: '可点的钮不显示原因句');
+    expect(_dockWidget<Row>(), findsNothing, reason: '树里没有多出来的 Row');
+    expect(_dockWidget<Stack>(), findsNothing,
+        reason: '不渲染时结构与现在相同(无 Stack 包装)');
+    // 禁用的主钮(primary)带了原因也照旧没有:主钮路径不渲染原因句
+    await _pumpDock(
+      t,
+      primary: DockAction(
+          icon: Icons.add_circle, tooltip: '记一笔', disabledReason: reason), // 禁用主钮
+    );
+    expect(find.text(reason), findsNothing, reason: '禁用的主钮不渲染原因句');
+    // 禁用但没原因:与现在相同 —— 无文字、无 Row、无 Stack
+    await _pumpDock(
+      t,
+      primary: DockAction(icon: Icons.add_circle, tooltip: '记一笔', onTap: () {}),
+      secondary: const [DockAction(icon: Icons.bolt, tooltip: '提前结清')], // onTap 缺省 null
+    );
+    expect(find.text(reason), findsNothing, reason: '禁用但没原因:无原因句');
+    expect(_dockWidget<Row>(), findsNothing);
+    expect(_dockWidget<Stack>(), findsNothing);
+  });
+
+  testWidgets('原因句进不了焦点顺序', (t) async {
+    var fired = 0;
+    const reason = '登录在线模式下暂不支持提前结清';
+    // 簇 = 一个禁用且带原因的 secondary 钮 + 一个可点的主钮
+    await _pumpDock(
+      t,
+      primary: DockAction(icon: Icons.add_circle, tooltip: '记一笔', onTap: () => fired++),
+      secondary: const [
+        DockAction(icon: Icons.bolt, tooltip: '提前结清', disabledReason: reason),
+      ],
+    );
+    expect(find.text(reason), findsOneWidget, reason: '前置:原因句在树上');
+    // 首个 Tab 直达唯一可用的 primary(原因句是纯 Text,焦点不会落在它身上),
+    // Enter 触发主钮回调 —— 若焦点落在原因句上,Enter 不会触发任何回调。
+    await t.sendKeyEvent(LogicalKeyboardKey.tab);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(fired, 1, reason: '焦点跳过原因句落在 primary,Enter 触发主钮');
   });
 }

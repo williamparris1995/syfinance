@@ -11,6 +11,7 @@ import 'package:yucai_client/binding/data/bound_mirror.dart';
 import 'package:yucai_client/debt/data/debt_local_ds.dart';
 import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
 import 'package:yucai_client/debt/data/debt_remote_ds.dart';
+import 'package:yucai_client/debt/domain/early_settlement.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
@@ -357,6 +358,43 @@ class DebtRepositoryImpl implements DebtRepository {
             items: items,
             fromAccountId: fromAccountId,
             description: description,
+          ));
+
+  /// F77 结清估算(读侧):恒读本机(与 recentDescriptions 同一做法 —— 无
+  /// 对应服务端 RPC,且估算只是输入辅助,bound 在线时远端写成功后镜像已
+  /// 同步本地;不走 [_useLocalDs] 三态路由)。失败经 [_guard] 转 Left。
+  @override
+  Future<Either<Failure, EarlySettlementEstimate>> estimateSettlement({
+    required String debtId,
+    required DateTime settlementDate,
+    DateTime? now,
+  }) =>
+      _guard(() => _local.estimateSettlement(
+            debtId: debtId,
+            settlementDate: settlementDate,
+            now: now,
+          ));
+
+  /// F77 提前结清(写侧):三态写路由。远端 proto 无对应 RPC(照导入银行
+  /// 计划的写法)—— 在线分支显式拒绝,不静默降级。
+  @override
+  Future<Either<Failure, String>> settleDebt({
+    required String debtId,
+    required DateTime settlementDate,
+    required String counterAccountId,
+    required int interestCents,
+    DateTime? now,
+  }) =>
+      _routedWrite(
+          MirrorModule.debt,
+          () => throw const ServerFailure('远端模式暂不支持提前结清'),
+          (markPending) => _local.settleDebt(
+            debtId: debtId,
+            settlementDate: settlementDate,
+            counterAccountId: counterAccountId,
+            interestCents: interestCents,
+            markPending: markPending,
+            now: now,
           ));
 
   @override

@@ -560,4 +560,68 @@ void main() {
       verify(() => repo.list(typeFilter: null)).called(1);
     },
   );
+
+  // ───────────────── F77(7/10):提前结清事件 ─────────────────
+
+  // F77:五个参数(含可空 now「今天」)原样交给仓库 —— 事件带固定 now 时仓库
+  // 收到同一份(缺 now 的话数据层取真实当前时间,结清日 2027-02-05 会被判
+  // 「晚于今天」);成功照「记一笔」范式重载详情。
+  blocTest<DebtBloc, DebtState>(
+    'EarlySettlementRequested 原样传给仓库;成功后重新加载详情',
+    build: () {
+      when(() => repo.settleDebt(
+            debtId: 'd1',
+            settlementDate: DateTime.utc(2027, 2, 5),
+            counterAccountId: 'a1',
+            interestCents: 4200,
+            now: DateTime.utc(2027, 2, 5),
+          )).thenAnswer((_) async => const Right('tx-settle-1'));
+      when(() => repo.get('d1')).thenAnswer((_) async => Right(detail));
+      return DebtBloc(repo);
+    },
+    act: (b) => b.add(EarlySettlementRequested(
+      debtId: 'd1',
+      settlementDate: DateTime.utc(2027, 2, 5),
+      counterAccountId: 'a1',
+      interestCents: 4200,
+      now: DateTime.utc(2027, 2, 5),
+    )),
+    wait: const Duration(milliseconds: 150),
+    expect: () => [DebtLoading(), DebtDetailLoaded(detail)],
+    verify: (_) {
+      verify(() => repo.settleDebt(
+            debtId: 'd1',
+            settlementDate: DateTime.utc(2027, 2, 5),
+            counterAccountId: 'a1',
+            interestCents: 4200,
+            now: DateTime.utc(2027, 2, 5),
+          )).called(1);
+    },
+  );
+
+  // F77:失败发一条 DebtError(failure.displayMessage),照 _onRecordPayment。
+  blocTest<DebtBloc, DebtState>(
+    'EarlySettlementRequested 失败发一条错误',
+    build: () {
+      when(() => repo.settleDebt(
+            debtId: any(named: 'debtId'),
+            settlementDate: any(named: 'settlementDate'),
+            counterAccountId: any(named: 'counterAccountId'),
+            interestCents: any(named: 'interestCents'),
+            now: any(named: 'now'),
+          )).thenAnswer((_) async => const Left(ServerFailure('结清日不能晚于今天')));
+      return DebtBloc(repo);
+    },
+    act: (b) => b.add(EarlySettlementRequested(
+      debtId: 'd1',
+      settlementDate: DateTime.utc(2027, 2, 5),
+      counterAccountId: 'a1',
+      interestCents: 4200,
+      now: DateTime.utc(2027, 2, 5),
+    )),
+    wait: const Duration(milliseconds: 150),
+    expect: () => [
+      isA<DebtError>().having((e) => e.message, 'message', '结清日不能晚于今天'),
+    ],
+  );
 }

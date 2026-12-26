@@ -26,6 +26,10 @@ import 'package:yucai_client/assistant/domain/write_executor.dart';
 import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
 import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
+import 'package:yucai_client/debt/data/debt_local_ds.dart';
+import 'package:yucai_client/debt/data/settlement_revoker.dart';
+import 'package:yucai_client/debt/domain/interest_rule.dart';
+import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/transaction/data/balance_updater.dart';
 import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/data/transaction_remote_ds.dart';
@@ -570,6 +574,132 @@ void main() {
       expect(outcome, isA<WriteFailed>());
       expect((outcome as WriteFailed).reason, 'transactionNotFound');
       expect(loop.appendedOutcomes, isEmpty);
+    });
+  });
+
+  group('Delete × F77 结清交易(真仓库 + 真回看 + 内存库)', () {
+    /// F77 夹具(照 debt_early_settlement_test 的账户与贷款):贷款户(负债;
+    /// 储蓄卡 acc-cash 已由 setUp 种)+ 微粒贷形状(2026-12-05 起、年利率
+    /// 0.144、还款日 10、按日计息),结清日 2027-02-05、利息 24042。返回
+    /// (债务 id, 结清交易 id)。
+    Future<(String, String)> settleALoan() async {
+      await database.accountDao.insertAccount(db.AccountsCompanion.insert(
+        id: 'acc-loan',
+        name: '贷款户',
+        accountType: 2,
+        category: 9,
+        currencyCode: 'CNY',
+        initialBalanceCents: 0,
+        currentBalanceCents: 0,
+        ownership: 1,
+        icon: '',
+        color: '',
+        chartCode: '',
+        isSystem: false,
+        sortOrder: 0,
+        institution: '',
+        cardNumberTail: '',
+        notes: '',
+        goldProductType: '',
+        status: 1,
+        version: 1,
+        createdAt: DateTime.now().toUtc(),
+        updatedAt: DateTime.now().toUtc(),
+      ));
+      final debts = DebtLocalDataSource(
+          database, TransactionLocalDataSource(
+              database, BalanceLocalUpdater(database)));
+      final loan = await debts.create(
+        accountId: 'acc-loan',
+        counterparty: '微粒贷',
+        interestRate: 0.144,
+        amortizationIndex: 0,
+        startDate: DateTime.utc(2026, 12, 5),
+        dueDate: DateTime.utc(2028, 12, 10),
+        totalPrincipalCents: 1000000,
+        type: DebtType.borrowedIn,
+        billingDay: 10,
+        interestRule: InterestRule.daily,
+        sourceAccountId: 'acc-cash',
+      );
+      final txnId = await debts.settleDebt(
+        debtId: loan.id,
+        settlementDate: DateTime.utc(2027, 2, 5),
+        counterAccountId: 'acc-cash',
+        interestCents: 24042,
+        now: DateTime(2027, 2, 5),
+      );
+      return (loan.id, txnId);
+    }
+
+    test('AI 助手删除结清交易:本机 → 已执行,期次退回未还', () async {
+      final (debtId, txnId) = await settleALoan();
+      // 游客路由 + 本机数据源挂真回看(撤销经删除事务生效)。
+      final tracker = SessionModeTracker()..isGuest = true;
+      final revoking = TransactionRepositoryImpl(
+        _MockTxnRemote(),
+        TransactionLocalDataSource(database, BalanceLocalUpdater(database),
+            removalListener: SettlementRemovalListener(database)),
+        tracker,
+      );
+      final settledExecutor = WriteExecutorImpl(
+        revoking,
+        loop,
+        AssistantAuditLog(log: auditLines.add),
+      );
+
+      final outcome = await settledExecutor.execute(
+          TransactionDelete(transactionId: txnId), 'key-del-settle-local');
+
+      expect(outcome, isA<WriteExecuted>());
+      expect((outcome as WriteExecuted).entityId, txnId);
+      expect(await database.transactionDao.getTransactionById(txnId), isNull,
+          reason: '交易真删');
+      // 期次退回未还、结清标记清空(撤销生效)。
+      expect(
+          (await database.debtDao.getDebtById(debtId))!.settlementTxnId,
+          isNull);
+      for (final e in await database.debtDao.getScheduleByDebt(debtId)) {
+        expect(e.paid, isFalse, reason: e.id);
+        expect(e.paidCents, 0, reason: e.id);
+        expect(e.transactionId, isNull, reason: e.id);
+      }
+    });
+
+    test('AI 助手删除结清交易:登录在线 → WriteFailed(\'ServerFailure\'),交易还在',
+        () async {
+      final (debtId, txnId) = await settleALoan();
+      final rowsBefore = await database.debtDao.getScheduleByDebt(debtId);
+      // 登录在线路由 + 第 5 参结清关联查询(getById 现读走远端,打桩回真身)。
+      final tracker = SessionModeTracker()..isGuest = false;
+      final remote = _MockTxnRemote();
+      when(() => remote.getById(txnId)).thenAnswer((_) async =>
+          await TransactionLocalDataSource(
+                  database, BalanceLocalUpdater(database))
+              .getById(txnId));
+      final rejecting = TransactionRepositoryImpl(
+        remote,
+        TransactionLocalDataSource(database, BalanceLocalUpdater(database),
+            removalListener: SettlementRemovalListener(database)),
+        tracker,
+        null,
+        SettlementLinkLookup(database),
+      );
+      final settledExecutor = WriteExecutorImpl(
+        rejecting,
+        loop,
+        AssistantAuditLog(log: auditLines.add),
+      );
+
+      final outcome = await settledExecutor.execute(
+          TransactionDelete(transactionId: txnId), 'key-del-settle-online');
+
+      expect(outcome, isA<WriteFailed>());
+      expect((outcome as WriteFailed).reason, 'ServerFailure');
+      expect(await database.transactionDao.getTransactionById(txnId), isNotNull,
+          reason: '交易还在');
+      expect(await database.debtDao.getScheduleByDebt(debtId), rowsBefore,
+          reason: '期次没动');
     });
   });
 

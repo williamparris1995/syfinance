@@ -16,6 +16,11 @@ class DebtDao extends DatabaseAccessor<AppDatabase> with _$DebtDaoMixin {
   Future<Debt?> getDebtById(String id) =>
       (select(debts)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// F77:按结清交易 id 反查债务(撤销结清时定位;查不到返回空)。
+  Future<Debt?> getDebtBySettlementTxnId(String txnId) =>
+      (select(debts)..where((t) => t.settlementTxnId.equals(txnId)))
+          .getSingleOrNull();
+
   Stream<List<Debt>> watchAllDebts() => select(debts).watch();
 
   Future<int> updateDebt(DebtsCompanion entry) =>

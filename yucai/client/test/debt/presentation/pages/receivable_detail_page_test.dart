@@ -36,6 +36,7 @@ import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/receivable_detail_page.dart';
+import 'package:yucai_client/debt/presentation/widgets/early_settlement_dialog.dart';
 import '../../../core/selection/selection_test_support.dart';
 
 class _MockDebtRepo extends Mock implements DebtRepository {}
@@ -64,6 +65,8 @@ Debt _receivable({
   int remainingTrendCents = -869900, // 负 = 较上月减少(收回,绿)
   String subtype = '',
   InterestRule interestRule = InterestRule.period,
+  // F77(9/10):结清交易标记(没结清过为 null)。
+  String? settlementTransactionId,
 }) =>
     Debt(
       id: id,
@@ -84,6 +87,7 @@ Debt _receivable({
       remainingTrendCents: remainingTrendCents,
       subtype: subtype,
       interestRule: interestRule,
+      settlementTransactionId: settlementTransactionId,
     );
 
 PaymentEntry _entry({
@@ -174,8 +178,12 @@ Widget _harness({
   required DebtDetail detail,
   List<Account> accounts = const [],
   DebtDetail? detailAfterReload,
+  // F77(9/10):时钟注入(结清对话框「今天」的确定性)与外部仓库替身
+  //(settleDebt 打桩 / verify 归测试所有)。
+  DateTime Function()? clock,
+  _MockDebtRepo? repo,
 }) {
-  final debtRepo = _MockDebtRepo();
+  final debtRepo = repo ?? _MockDebtRepo();
   final accountRepo = _MockAccountRepo();
   // 详情页 initState 走 getIt<AccountRepository>().list() 拉 收款账户 列表。
   GetIt.instance.registerSingleton<AccountRepository>(accountRepo);
@@ -202,9 +210,9 @@ Widget _harness({
       providers: [
         BlocProvider<DebtBloc>(create: (_) => DebtBloc(debtRepo)),
         BlocProvider<CurrencyBloc>.value(
-          value: _FakeCurrencyBloc(const CurrencyState())),
+            value: _FakeCurrencyBloc(const CurrencyState())),
       ],
-      child: ReceivableDetailPage(id: detail.debt.id),
+      child: ReceivableDetailPage(id: detail.debt.id, clock: clock),
     ),
   );
 }
@@ -849,7 +857,8 @@ void main() {
       final dock = t.widget<FloatingActionDock>(find.byType(FloatingActionDock));
       expect(dock.primary.tooltip, '收款');
       expect(dock.primary.onTap, isNotNull, reason: '已加载且有未收期次 → 可触发');
-      expect(dock.secondary.map((a) => a.tooltip).toList(), ['编辑']);
+      expect(dock.secondary.map((a) => a.tooltip).toList(), ['编辑', '提前结清'],
+          reason: 'F77 增提前结清(末项排最上)');
       expect(dock.secondary.every((a) => a.onTap != null), isTrue);
       expect(dock.muted.map((a) => a.tooltip).toList(), ['删除债权']);
       expect(dock.muted.every((a) => a.onTap != null), isTrue);
@@ -1171,5 +1180,127 @@ void main() {
     await dragAcross(badge);
     await pressCtrlC(t);
     expect(lastCopied, '商业借款', reason: '徽章上的字是债务的类型,拖选得到、复制得到');
+  });
+
+  // ───────────────── F77(9/10) 提前结清:详情页入口(镜像 debt) ─────────────────
+  group('F77 提前结清', () {
+    testWidgets('借出款详情页有同一枚钮;打开的对话框用收款侧的词', (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      await t.pumpWidget(_harness(
+        detail: _detail(),
+        accounts: [_assetAccount(id: 'acct-1', name: '招商银行储蓄卡')],
+      ));
+      await t.pumpAndSettle();
+      // 同一枚钮(secondary 末项,借出款侧没有分类条件)。
+      final dock = t.widget<FloatingActionDock>(find.byType(FloatingActionDock));
+      expect(dock.secondary.map((a) => a.tooltip).toList(), ['编辑', '提前结清']);
+      await t.tap(find.byTooltip('提前结清'));
+      await t.pumpAndSettle();
+      // 对话框打开,用词是收款侧:收款账户 / 剩余应收(不是 还款账户 / 剩余本金)。
+      final dialog = find.byType(EarlySettlementDialog);
+      expect(dialog, findsOneWidget);
+      expect(
+          find.descendant(
+              of: dialog, matching: find.textContaining('收款账户')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: dialog, matching: find.textContaining('剩余应收')),
+          findsWidgets,
+          reason: '标签行与「= 剩余应收 + 结清利息」公式句都含该词');
+      expect(
+          find.descendant(of: dialog, matching: find.textContaining('还款账户')),
+          findsNothing);
+      // 收尾:取消关闭 dialog。
+      await t.tap(find.widgetWithText(TextButton, '取消'));
+      await t.pumpAndSettle();
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('确认结清:发 EarlySettlementRequested;成功后提示并 bump(改账户余额)',
+        (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      registerFallbackValue(DateTime(2000));
+      final debtRepo = _MockDebtRepo();
+      final detail = _detail(); // collection = acct-1(对话框默认选它)
+      final settled = DebtDetail(
+          debt: _receivable(
+              remainingPrincipalCents: 0, settlementTransactionId: 'txn-settle'),
+          schedule: [
+            for (final e in detail.schedule)
+              e.paid
+                  ? e
+                  : PaymentEntry(
+                      id: e.id,
+                      paymentDate: e.paymentDate,
+                      principalCents: e.principalCents,
+                      interestCents: e.interestCents,
+                      totalCents: e.totalCents,
+                      paid: true,
+                      paidCents: e.totalCents,
+                      transactionId: 'txn-settle',
+                    ),
+          ]);
+      var gotDebtId = '';
+      var gotAccount = '';
+      DateTime? gotNow;
+      when(() => debtRepo.settleDebt(
+              debtId: any(named: 'debtId'),
+              settlementDate: any(named: 'settlementDate'),
+              counterAccountId: any(named: 'counterAccountId'),
+              interestCents: any(named: 'interestCents'),
+              now: any(named: 'now')))
+          .thenAnswer((inv) async {
+        gotDebtId = inv.namedArguments[#debtId] as String;
+        gotAccount = inv.namedArguments[#counterAccountId] as String;
+        gotNow = inv.namedArguments[#now] as DateTime?;
+        return const dartz.Right('txn-settle');
+      });
+      // 前序测试的 tearDown 会 reset GetIt(main 里的 lazySingleton 注册随
+      // 之消失)→ 缺注册时自愈补上,再取实例断言 bump。
+      if (!GetIt.instance.isRegistered<DataRefreshNotifier>()) {
+        GetIt.instance
+            .registerLazySingleton<DataRefreshNotifier>(DataRefreshNotifier.new);
+      }
+      final refresh = GetIt.instance<DataRefreshNotifier>();
+      final bumpBefore = refresh.value;
+      await t.pumpWidget(_harness(
+        detail: detail,
+        detailAfterReload: settled,
+        accounts: [_assetAccount(id: 'acct-1', name: '招商银行储蓄卡')],
+        clock: () => DateTime.utc(2026, 7, 1),
+        repo: debtRepo,
+      ));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('提前结清'));
+      await t.pumpAndSettle();
+      // collection = acct-1 在账户列表里 → 对话框默认选中,直接确认。
+      await t.tap(find.widgetWithText(ElevatedButton, '确认结清'));
+      for (var i = 0; i < 20 && gotDebtId.isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pumpAndSettle();
+      verify(() => debtRepo.settleDebt(
+              debtId: any(named: 'debtId'),
+              settlementDate: any(named: 'settlementDate'),
+              counterAccountId: any(named: 'counterAccountId'),
+              interestCents: any(named: 'interestCents'),
+              now: any(named: 'now')))
+          .called(1);
+      expect(gotDebtId, 'r1');
+      expect(gotAccount, 'acct-1');
+      expect(gotNow, DateTime.utc(2026, 7, 1), reason: 'now 与对话框「今天」同值');
+      // 重拉之后页面提示结清成功,并广播账户余额变化。
+      expect(find.text('已结清。记错了,删除那笔结清交易就能撤销。'), findsOneWidget);
+      expect(refresh.value, greaterThan(bumpBefore),
+          reason: 'F77:借出款侧结清成功也要 bump(改账户余额)');
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+    });
   });
 }
