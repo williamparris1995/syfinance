@@ -19,6 +19,7 @@
 // 日期降序——午饭 12-21、地铁 12-19、工资 12-15、聚餐 11-28。
 import 'dart:async';
 
+import 'package:design_kit/design_kit.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -43,19 +44,33 @@ import 'package:yucai_client/account/presentation/pages/account_detail_page.dart
 import 'package:yucai_client/app/route_observer.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/widgets/pager_bar.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
+import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/settlement_delete_confirm.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
 import 'package:yucai_client/transaction/presentation/widgets/txn_list_rows.dart';
 
 class _MockAccountRepo extends Mock implements AccountRepository {}
 
 class _MockTxnRepo extends Mock implements TransactionRepository {}
+
+/// F77:结清关联查询端口替身(构造照 transactions_page_test.dart 的同名类)。
+class _FakeLookup extends Mock implements SettlementTransactionLookup {}
+
+/// F77 结清关联夹具:借入款「银行A」,结清时勾了 3 期。
+const _settlementLink = SettlementLink(
+  debtId: 'd1',
+  debtName: '银行A',
+  isReceivable: false,
+  settledPeriodCount: 3,
+);
 
 class _MockList extends Mock implements ListAccountsUseCase {}
 
@@ -959,6 +974,80 @@ void main() {
         t.getTopLeft(find.text(l)).dy,
     ];
     expect(ys, orderedEquals([...ys]..sort()));
+  });
+
+
+  // ───────── F77(并入 main 之后):结清交易的行右键 ─────────
+  // 账户详情页的「近期交易」与交易记录页共用 TxnWideRow,F77 的结清行为
+  // (登录在线置灰、本机弹结清专用确认框)在这一页同样成立;交易记录页那边的
+  // 同名用例见 transactions_page_test.dart。名字里的 F77/account 是给变异
+  // 核对按名字单独跑用的。
+
+  testWidgets('结清交易、登录在线:「删除」置灰,后面一行写明原因(F77/account-online)', (t) async {
+    GetIt.instance.registerSingleton<SessionModeTracker>(
+        SessionModeTracker()..isGuest = false);
+    final lookup = _FakeLookup();
+    GetIt.instance.registerSingleton<SettlementTransactionLookup>(lookup);
+    // 只有午饭是结清交易;别的交易一律返回空。
+    when(() => lookup.settlementLinkFor(any()))
+        .thenAnswer((_) async => null);
+    when(() => lookup.settlementLinkFor('t-lunch'))
+        .thenAnswer((_) async => _settlementLink);
+
+    await pumpSuiteRouter(t);
+    // 在线:初始化每行查一次结清关联。
+    verify(() => lookup.settlementLinkFor('t-lunch')).called(1);
+
+    await _rightClick(t, t.getRect(find.text('午饭')).center);
+    final region = t.widget<ContextMenuRegion>(find.ancestor(
+        of: find.text('午饭'), matching: find.byType(ContextMenuRegion)));
+    final deleteAt = region.items.indexWhere((i) => i.label == '删除');
+    expect(deleteAt, region.items.length - 2, reason: '「删除」是倒数第二项');
+    expect(region.items[deleteAt].enabled, isFalse,
+        reason: '查到结清关联 → 置灰');
+    expect(region.items[deleteAt + 1].label, kSettlementDeleteOnlineNote);
+    expect(region.items[deleteAt + 1].enabled, isFalse, reason: '说明行不可点');
+    expect(find.text(kSettlementDeleteOnlineNote), findsOneWidget);
+
+    // 点「删除」不出确认框、不删除。
+    await t.tap(find.text('删除').last);
+    await t.pumpAndSettle();
+    expect(find.text('删除交易'), findsNothing);
+    expect(find.text('删除结清交易'), findsNothing);
+    verifyNever(() => txnRepo.delete(any()));
+  });
+
+  testWidgets('结清交易、本机模式:右键「删除」弹结清专用确认框,确认后走仓库删除(F77/account-local)', (t) async {
+    // 本机模式(无 tracker):初始化不查,点「删除」时现查一次。
+    final lookup = _FakeLookup();
+    GetIt.instance.registerSingleton<SettlementTransactionLookup>(lookup);
+    when(() => lookup.settlementLinkFor('t-lunch'))
+        .thenAnswer((_) async => _settlementLink);
+    when(() => txnRepo.delete('t-lunch'))
+        .thenAnswer((_) async => const dartz.Right(null));
+
+    await pumpSuiteRouter(t);
+    verifyNever(() => lookup.settlementLinkFor(any()));
+
+    await _rightClick(t, t.getRect(find.text('午饭')).center);
+    final region = t.widget<ContextMenuRegion>(find.ancestor(
+        of: find.text('午饭'), matching: find.byType(ContextMenuRegion)));
+    expect(region.items.where((i) => i.label == '删除').single.enabled, isTrue,
+        reason: '本机模式:结清交易也能删(即撤销)');
+    expect(region.items.any((i) => i.label == kSettlementDeleteOnlineNote), isFalse);
+
+    await t.tap(find.text('删除'));
+    await t.pumpAndSettle();
+    verify(() => lookup.settlementLinkFor('t-lunch')).called(1);
+    expect(find.text('删除结清交易'), findsOneWidget);
+    expect(find.text('删除并撤销结清'), findsOneWidget);
+
+    await t.tap(find.text('删除并撤销结清'));
+    await t.pumpAndSettle();
+    verify(() => txnRepo.delete('t-lunch')).called(1);
+    // 删除成功的提示条有计时器:等它走完。
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
   });
 
   testWidgets('「复制交易」:带着这一笔打开新建表单(FR-6)', (t) async {
