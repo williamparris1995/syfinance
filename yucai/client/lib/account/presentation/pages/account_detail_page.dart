@@ -21,6 +21,9 @@ import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' show AppDatabase;
 import 'package:yucai_client/core/notifications/credit_card_statement.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/detail_title_sync.dart';
@@ -39,17 +42,15 @@ import 'package:yucai_client/holding/domain/repositories/holding_repository.dart
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/core/widgets/hero_shell.dart';
-import 'package:yucai_client/core/widgets/pager_bar.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
-import 'package:yucai_client/transaction/presentation/widgets/txn_view_calc.dart';
-import 'package:yucai_client/transaction/presentation/widgets/txn_split_summary.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
-import 'package:yucai_client/transaction/presentation/widgets/txn_category_icon.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_state.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
+import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
 import 'package:yucai_client/core/widgets/error_retry_view.dart';
 
 /// 账户详情页。承接 Task 11 GetAccountUseCase + AccountDetailLoaded。
@@ -102,6 +103,61 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
     context.read<AccountBloc>().add(GetAccountRequested(widget.id));
   }
 
+  /// 近期交易列表的量尺（F84）：挂在 TxnList 上，量列表底沿用。
+  final GlobalKey _recentTxnListKey = GlobalKey();
+
+  /// 往下滚接着取（F84 FR-4）。只在滚动通知里量（design ADR-4 的
+  /// 2026-12-24 补记）：ScrollUpdate 立即量——这时候布局还是上一帧的，
+  /// 差一帧的位移；ScrollEnd 等一帧、布局定了再量。不在 build 之后另补
+  /// 一次（页面在别的分支后面挂着时也会重建）。depth != 0 的是列表里
+  /// 内嵌的滚动区，不看。
+  bool _onBodyScroll(ScrollNotification n) {
+    if (n.depth != 0) return false;
+    switch (n) {
+      case ScrollUpdateNotification():
+        _maybeRequestLoadMore();
+      case ScrollEndNotification():
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _maybeRequestLoadMore();
+        });
+      default:
+        break;
+    }
+    return false;
+  }
+
+  /// 列表底沿到视口下沿的距离（逻辑像素）：正数 = 列表尾还在视口下面。
+  /// 量不到（列表不在树上、还没布局）返回无穷远，按「不用取」处理。
+  double _gapToListEnd() {
+    final listCtx = _recentTxnListKey.currentContext;
+    if (listCtx == null) return double.infinity;
+    final list = listCtx.findRenderObject();
+    final scrollable =
+        Scrollable.maybeOf(listCtx)?.context.findRenderObject();
+    if (list is! RenderBox ||
+        scrollable is! RenderBox ||
+        !list.attached ||
+        !scrollable.attached ||
+        !list.hasSize) {
+      return double.infinity;
+    }
+    return list.localToGlobal(Offset.zero, ancestor: scrollable).dy +
+        list.size.height -
+        scrollable.size.height;
+  }
+
+  /// 状态是 TransactionsLoaded 且还有下一批，列表底沿进了视口下沿上下
+  /// [txnLoadMoreEdge] 像素之内，才发 LoadMore（加载中不发、没有了不发）。
+  void _maybeRequestLoadMore() {
+    final b = context.read<TransactionBloc>();
+    final s = b.state;
+    if (s is! TransactionsLoaded || !s.hasMore) return;
+    if (_gapToListEnd().abs() < txnLoadMoreEdge) {
+      b.add(const LoadMoreTransactionsRequested(
+          pageSize: txnListPageSize));
+    }
+  }
+
   /// 近期交易标准查询套件（F9 FR-2/ADR-4，替换 Task 6 的 5 条/页客户端
   /// 迷你分页 —— 旧 _recentPageSize/_recentPage/_recentPager 已删除）。
   ///
@@ -111,8 +167,11 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
   /// 提取至 core/widgets）维护。本页只做三件事：
   ///   1. 读回当前 filter 驱动搜索框/排序控件（受控组件，单源真值）；
   ///   2. 任一筛选变化发 LoadTransactionsRequested（照 F7 语义 = 重置
-  ///      第 1 页：bloc 清 PageCursorStack、pageIndex 归 0、pageSize 100）；
-  ///   3. 翻页发 GoToTransactionsPageRequested（filter 不变，仅换 token）。
+  ///      第 1 页）；
+  ///   3. 列表用交易记录页的公共部件（F84）：分组、行、页脚在 txn_list.dart，
+  ///      页码条没有了；往下滚接着取（FR-4，见 [_onBodyScroll]）——列表底沿
+  ///      离视口下沿上下 400 像素之内、且还有下一批时取下一批；每批 50 笔
+  ///      （txnListPageSize，路由层首查与本页的搜索、排序、刷新都显式带）。
 
   /// 收支统计的周期粒度（Task 10）。默认月（与 OD 原型 `.period-tabs` 月段
   /// active 对齐）。切换 → setState + 发 LoadSummaryRequested(scope, day)。
@@ -376,95 +435,98 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
     // 自身不含 Positioned)。
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: Stack(
-        children: [
-          BlocListener<AccountBloc, AccountState>(
-            // T8:账单周期面板取数 —— AccountDetailLoaded 每次到达即重算(首进/
-            // didPopNext/跨分支 DataRefresh/记一笔·还款回拉都重发 GetAccountRequested,
-            // 余额与分录变化经此单一入口刷新,无需另监听交易候选)。
-            // F58 FR-2 标题注入不在 listener(见 loaded 分支 [DetailTitleSync],
-            // I-1 评审修复:listener 只吃 bloc 新 emission,跨分支回退下冻结
-            // bloc 无发射、scrubber 已清零 → 标题永停「…」)。
-            listenWhen: (p, c) => c is AccountDetailLoaded,
-            listener: (context, state) {
-              final a = (state as AccountDetailLoaded).account;
-              if (a.category == AccountCategory.creditCard) {
-                _loadStatementBreakdown(a);
-              }
-            },
-            child: BlocListener<AccountBloc, AccountState>(
-              // 仅在写操作进行中时（关闭/重新激活/删除），对终态（成功
-              // AccountsLoaded / 失败 AccountError）反应。
-              listenWhen: (p, c) =>
-                  _closePending && (c is AccountsLoaded || c is AccountError),
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Stack(
+          children: [
+            BlocListener<AccountBloc, AccountState>(
+              // T8:账单周期面板取数 —— AccountDetailLoaded 每次到达即重算(首进/
+              // didPopNext/跨分支 DataRefresh/记一笔·还款回拉都重发 GetAccountRequested,
+              // 余额与分录变化经此单一入口刷新,无需另监听交易候选)。
+              // F58 FR-2 标题注入不在 listener(见 loaded 分支 [DetailTitleSync],
+              // I-1 评审修复:listener 只吃 bloc 新 emission,跨分支回退下冻结
+              // bloc 无发射、scrubber 已清零 → 标题永停「…」)。
+              listenWhen: (p, c) => c is AccountDetailLoaded,
               listener: (context, state) {
-                if (state is AccountsLoaded) {
-                  final msg = _pendingSuccessMsg ?? '操作完成';
-                  setState(() {
-                    _closePending = false;
-                    _pendingSuccessMsg = null;
-                  });
-                  AppToast.show(context, msg, type: ToastType.success);
-                  // F63:GoRouter 可用才走 pop(裸 harness 测试无 GoRouter)。
-                  try {
-                    context.pop(); // 回列表
-                  } on AssertionError {
-                    // 无 GoRouter 的测试 harness:留在当前页(toast 已示)。
-                  }
-                } else if (state is AccountError) {
-                  setState(() {
-                    _closePending = false;
-                    _pendingSuccessMsg = null;
-                  });
-                  AppToast.show(context, state.message, type: ToastType.error);
+                final a = (state as AccountDetailLoaded).account;
+                if (a.category == AccountCategory.creditCard) {
+                  _loadStatementBreakdown(a);
                 }
               },
-              child: BlocBuilder<AccountBloc, AccountState>(
-                builder: (context, state) {
-                  if (state is AccountLoading) {
-                    return const Center(child: CircularProgressIndicator());
+              child: BlocListener<AccountBloc, AccountState>(
+                // 仅在写操作进行中时（关闭/重新激活/删除），对终态（成功
+                // AccountsLoaded / 失败 AccountError）反应。
+                listenWhen: (p, c) =>
+                    _closePending && (c is AccountsLoaded || c is AccountError),
+                listener: (context, state) {
+                  if (state is AccountsLoaded) {
+                    final msg = _pendingSuccessMsg ?? '操作完成';
+                    setState(() {
+                      _closePending = false;
+                      _pendingSuccessMsg = null;
+                    });
+                    AppToast.show(context, msg, type: ToastType.success);
+                    // F63:GoRouter 可用才走 pop(裸 harness 测试无 GoRouter)。
+                    try {
+                      context.pop(); // 回列表
+                    } on AssertionError {
+                      // 无 GoRouter 的测试 harness:留在当前页(toast 已示)。
+                    }
+                  } else if (state is AccountError) {
+                    setState(() {
+                      _closePending = false;
+                      _pendingSuccessMsg = null;
+                    });
+                    AppToast.show(context, state.message, type: ToastType.error);
                   }
-                  if (state is AccountError) {
-                    // F63 FR-1:错误态可重试。
-                    return ErrorRetryView(
-                      message: state.message,
-                      onRetry: () => context
-                          .read<AccountBloc>()
-                          .add(GetAccountRequested(widget.id)),
-                    );
-                  }
-                  if (state is AccountDetailLoaded) {
-                    return Stack(
-                      children: [
-                        _body(state.account),
-                        // F58 FR-2 标题注入(I-1 评审修复,照 debt_detail_page
-                        // 接法):账户名经 [DetailTitleSync] 帧回调幂等注入
-                        // 顶栏当前级 —— 组件随 TickerMode 活跃位翻转重建,
-                        // 跨分支回退(冻结 bloc 无新发射、scrubber 已清零)
-                        // 亦重注入;放滚动容器外(深滚动时 ListView 子项
-                        // 可能离树,不可依赖)。
-                        DetailTitleSync(title: state.account.name),
-                      ],
-                    );
-                  }
-                  return const SizedBox.shrink();
                 },
+                child: BlocBuilder<AccountBloc, AccountState>(
+                  builder: (context, state) {
+                    if (state is AccountLoading) {
+                      return const Center(child: CircularProgressIndicator());
+                    }
+                    if (state is AccountError) {
+                      // F63 FR-1:错误态可重试。
+                      return ErrorRetryView(
+                        message: state.message,
+                        onRetry: () => context
+                            .read<AccountBloc>()
+                            .add(GetAccountRequested(widget.id)),
+                      );
+                    }
+                    if (state is AccountDetailLoaded) {
+                      return Stack(
+                        children: [
+                          _body(state.account),
+                          // F58 FR-2 标题注入(I-1 评审修复,照 debt_detail_page
+                          // 接法):账户名经 [DetailTitleSync] 帧回调幂等注入
+                          // 顶栏当前级 —— 组件随 TickerMode 活跃位翻转重建,
+                          // 跨分支回退(冻结 bloc 无新发射、scrubber 已清零)
+                          // 亦重注入;放滚动容器外(深滚动时 ListView 子项
+                          // 可能离树,不可依赖)。
+                          DetailTitleSync(title: state.account.name),
+                        ],
+                      );
+                    }
+                    return const SizedBox.shrink();
+                  },
+                ),
               ),
             ),
-          ),
-          // F59 FR-3/ADR-4:右下角常驻悬浮簇(视口边距 28,不随滚动移动)
-          // —— 恒渲染,移出 AccountDetailLoaded 门(照债务/债权页形态):
-          // loading/error 态整簇全禁用(操作锚点恒定 + 禁用语言,menu 退役
-          // 后 _dock 以 account == null 表达全禁用)。
-          Positioned(
-            right: 28,
-            bottom: 28,
-            child: BlocBuilder<AccountBloc, AccountState>(
-              builder: (context, state) =>
-                  _dock(state is AccountDetailLoaded ? state.account : null),
+            // F59 FR-3/ADR-4:右下角常驻悬浮簇(视口边距 28,不随滚动移动)
+            // —— 恒渲染,移出 AccountDetailLoaded 门(照债务/债权页形态):
+            // loading/error 态整簇全禁用(操作锚点恒定 + 禁用语言,menu 退役
+            // 后 _dock 以 account == null 表达全禁用)。
+            Positioned(
+              right: 28,
+              bottom: 28,
+              child: BlocBuilder<AccountBloc, AccountState>(
+                builder: (context, state) =>
+                    _dock(state is AccountDetailLoaded ? state.account : null),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -547,105 +609,109 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
     final w = MediaQuery.of(context).size.width;
     final isTablet = w <= 900; // ≤900 tablet（含 mobile）
     final isMobile = w <= 720; // ≤720 mobile
-    return ListView(
-      // F58 T5:AppBar 退役后 hero 直升页顶 —— 顶部只留 8-16px 呼吸位
-      // (mobile 14 / 其余 16,原 24 收敛)。F59 FR-3:底部留白 ≥370
-      // (= C' 满配 6 钮簇高 333 [52 主钮 + 5×44 次级 + 6×10 间距 +
-      // 分隔线 1] + 视口底距 28 + 冗余,防末屏关键信息被悬浮簇遮挡),
-      // 原 OD 60/70 padding 随迁移退役。
-      padding: isMobile
-          ? const EdgeInsets.fromLTRB(16, 14, 16, 370)
-          : const EdgeInsets.fromLTRB(36, 16, 36, 370),
-      children: [
-        _hero(a, summary?.netCents ?? 0),
-        const SizedBox(height: 18),
-        _statsRow(a, txns, summary),
-        // 账单制贷款面板(独立账单卡贷,如 e招贷):账单日已设且挂债时,
-        // 显示本期账单/到期还款日/下期预计 + 一键整单还款 —— 对齐银行
-        // 「X日合并出账、Y日前一次还清」口径(dev 2026-10-08 定案)。
-        if (a.category == AccountCategory.loan &&
-            a.creditBillingDay != null &&
-            _allSchedules.isNotEmpty) ...[
+    // F84:往下滚接着取——在滚动通知里量列表底沿(见 _onBodyScroll)。
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onBodyScroll,
+      child: TrackedListView(
+        // F58 T5:AppBar 退役后 hero 直升页顶 —— 顶部只留 8-16px 呼吸位
+        // (mobile 14 / 其余 16,原 24 收敛)。F59 FR-3:底部留白 ≥370
+        // (= C' 满配 6 钮簇高 333 [52 主钮 + 5×44 次级 + 6×10 间距 +
+        // 分隔线 1] + 视口底距 28 + 冗余,防末屏关键信息被悬浮簇遮挡),
+        // 原 OD 60/70 padding 随迁移退役。
+        padding: isMobile
+            ? const EdgeInsets.fromLTRB(16, 14, 16, 370)
+            : const EdgeInsets.fromLTRB(36, 16, 36, 370),
+        children: [
+          _hero(a, summary?.netCents ?? 0),
           const SizedBox(height: 18),
-          _loanBillPanel(a, txns),
-        ],
-        // T8:信用卡「账单周期」面板(v5 原型拍板 B「应还拆解」)—— 欠款
-        // hero 与额度 stats 之下、近期交易之上(信用卡区就近欠款/额度概览;
-        // 账单日未设面板内部降级提示 +「去设置」直达编辑)。
-        if (a.category == AccountCategory.creditCard) ...[
+          _statsRow(a, txns, summary),
+          // 账单制贷款面板(独立账单卡贷,如 e招贷):账单日已设且挂债时,
+          // 显示本期账单/到期还款日/下期预计 + 一键整单还款 —— 对齐银行
+          // 「X日合并出账、Y日前一次还清」口径(dev 2026-10-08 定案)。
+          if (a.category == AccountCategory.loan &&
+              a.creditBillingDay != null &&
+              _allSchedules.isNotEmpty) ...[
+            const SizedBox(height: 18),
+            _loanBillPanel(a, txns),
+          ],
+          // T8:信用卡「账单周期」面板(v5 原型拍板 B「应还拆解」)—— 欠款
+          // hero 与额度 stats 之下、近期交易之上(信用卡区就近欠款/额度概览;
+          // 账单日未设面板内部降级提示 +「去设置」直达编辑)。
+          if (a.category == AccountCategory.creditCard) ...[
+            const SizedBox(height: 18),
+            CreditCardStatementPanel(
+              key: const ValueKey('statementCyclePanel'),
+              billingDay: a.creditBillingDay,
+              repaymentDay: a.creditRepaymentDay,
+              currencyCode: a.currencyCode,
+              breakdown: _statementBreakdown,
+              onSetupBilling: () => _edit(a),
+            ),
+            // v5 原型页面级对齐:「还款日提醒」callout(与催办同数声明;
+            // breakdown 已算出且还款日已设才渲染 —— 提醒无还款日无从谈起)。
+            if (_statementBreakdown != null && a.creditRepaymentDay != null) ...[
+              const SizedBox(height: 12),
+              _ccRepayReminder(a),
+            ],
+            // F49 FR-4b(v12 原型):「现金分期」区块 —— 挂接本卡的并入型分期
+            // 每笔一行摘要 + 「查看债务」入口;账单周期/还款日提醒之下、近期
+            // 交易之上(照 v12 详情页顺位「本期应还 → 现金分期」)。无挂接
+            // 整块隐藏(与下方还款计划面板同语义,空态优于占位);既有
+            // 「还款计划」面板不动(FR-6 回归)。
+            if (_cardInstallments.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _cashInstallmentPanel(a),
+            ],
+          ],
           const SizedBox(height: 18),
-          CreditCardStatementPanel(
-            key: const ValueKey('statementCyclePanel'),
-            billingDay: a.creditBillingDay,
-            repaymentDay: a.creditRepaymentDay,
-            currencyCode: a.currencyCode,
-            breakdown: _statementBreakdown,
-            onSetupBilling: () => _edit(a),
-          ),
-          // v5 原型页面级对齐:「还款日提醒」callout(与催办同数声明;
-          // breakdown 已算出且还款日已设才渲染 —— 提醒无还款日无从谈起)。
-          if (_statementBreakdown != null && a.creditRepaymentDay != null) ...[
-            const SizedBox(height: 12),
-            _ccRepayReminder(a),
-          ],
-          // F49 FR-4b(v12 原型):「现金分期」区块 —— 挂接本卡的并入型分期
-          // 每笔一行摘要 + 「查看债务」入口;账单周期/还款日提醒之下、近期
-          // 交易之上(照 v12 详情页顺位「本期应还 → 现金分期」)。无挂接
-          // 整块隐藏(与下方还款计划面板同语义,空态优于占位);既有
-          // 「还款计划」面板不动(FR-6 回归)。
-          if (_cardInstallments.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            _cashInstallmentPanel(a),
-          ],
-        ],
-        const SizedBox(height: 18),
-        // OD .cols:>900 双栏(交易 1.5fr + 饼图 1fr)/ ≤900 堆叠单列。
-        // 贷款类账户隐藏收支饼图:其流水(放款/还款)全为转账性质,收支
-        // 恒为 0,饼图只余「暂无收支」占位(dev 2026-10-08 反馈:疑似没
-        // 接数据)——信息由账单面板 + 四卡承载,位置让给近期交易。
-        if (a.category == AccountCategory.loan) ...[
-          _recentTxnPanel(txnState, a.currencyCode),
-        ] else if (isTablet)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _recentTxnPanel(txnState, a.currencyCode),
-              const SizedBox(height: 16),
-              _summaryPanel(summary, a.currencyCode),
-            ],
-          )
-        else
-          Row(
-            key: const ValueKey('detailBodyRow'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                  flex: 3, child: _recentTxnPanel(txnState, a.currencyCode)),
-              const SizedBox(width: 16),
-              Expanded(flex: 2, child: _summaryPanel(summary, a.currencyCode)),
-            ],
-          ),
-        const SizedBox(height: 18),
-        _infoCard(a),
-        const SizedBox(height: AppSpacing.lg),
-        if (a.category == AccountCategory.investment)
-          _panel('持仓列表', '待 Holding 模块接入')
-        else if (_cardHasInstallmentPanel(a) || _isDebtDerivedLiability(a))
-          // F35:还款计划只读面板(名下有借入债务才渲染,FR-2 隐藏优于空占位);
-          // 「查看完整还款计划 →」跳债务详情页(完整交互计划所在处)。
-          // F35 扩展:otherLiability(个人待还款)与 loan 同待遇。
-          if (_debtPlans.isNotEmpty)
-            AccountRepaymentPlanPanel(
-              key: const ValueKey('repaymentPlanPanel'),
-              plans: _debtPlans,
-              preferred: a.currencyCode,
-              onOpenDebt: (id) => context.go('/debts/$id'),
+          // OD .cols:>900 双栏(交易 1.5fr + 饼图 1fr)/ ≤900 堆叠单列。
+          // 贷款类账户隐藏收支饼图:其流水(放款/还款)全为转账性质,收支
+          // 恒为 0,饼图只余「暂无收支」占位(dev 2026-10-08 反馈:疑似没
+          // 接数据)——信息由账单面板 + 四卡承载,位置让给近期交易。
+          if (a.category == AccountCategory.loan) ...[
+            _recentTxnPanel(txnState, a.currencyCode),
+          ] else if (isTablet)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _recentTxnPanel(txnState, a.currencyCode),
+                const SizedBox(height: 16),
+                _summaryPanel(summary, a.currencyCode),
+              ],
             )
           else
-            const SizedBox.shrink()
-        else
-          const SizedBox.shrink(),
-      ],
+            Row(
+              key: const ValueKey('detailBodyRow'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                    flex: 3, child: _recentTxnPanel(txnState, a.currencyCode)),
+                const SizedBox(width: 16),
+                Expanded(flex: 2, child: _summaryPanel(summary, a.currencyCode)),
+              ],
+            ),
+          const SizedBox(height: 18),
+          _infoCard(a),
+          const SizedBox(height: AppSpacing.lg),
+          if (a.category == AccountCategory.investment)
+            _panel('持仓列表', '待 Holding 模块接入')
+          else if (_cardHasInstallmentPanel(a) || _isDebtDerivedLiability(a))
+            // F35:还款计划只读面板(名下有借入债务才渲染,FR-2 隐藏优于空占位);
+            // 「查看完整还款计划 →」跳债务详情页(完整交互计划所在处)。
+            // F35 扩展:otherLiability(个人待还款)与 loan 同待遇。
+            if (_debtPlans.isNotEmpty)
+              AccountRepaymentPlanPanel(
+                key: const ValueKey('repaymentPlanPanel'),
+                plans: _debtPlans,
+                preferred: a.currencyCode,
+                onOpenDebt: (id) => context.go('/debts/$id'),
+              )
+            else
+              const SizedBox.shrink()
+          else
+            const SizedBox.shrink(),
+        ],
+      ),
     );
   }
 
@@ -767,7 +833,12 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
                 mainAxisSpacing: 14,
                 crossAxisSpacing: 12,
                 childAspectRatio: 2.8,
-                children: [for (final cell in cells) _infoCell(cell.$1, cell.$2)],
+                // F82:每一格套一层登记处,格子里的文字各归各的。
+                children: [
+                  for (final cell in cells)
+                    SelectionTrackerScope(
+                        child: _infoCell(cell.$1, cell.$2)),
+                ],
               );
             },
           ),
@@ -1427,7 +1498,11 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
             mainAxisSpacing: 18,
             crossAxisSpacing: 18,
             childAspectRatio: 2.6,
-            children: [for (final f in fields) _heroField(f.$1, f.$2)],
+            // F82:每一格套一层登记处。
+            children: [
+              for (final f in fields)
+                SelectionTrackerScope(child: _heroField(f.$1, f.$2)),
+            ],
           );
         },
       ),
@@ -1510,56 +1585,59 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
       mainAxisExtent: 116,
       children: [
         for (var i = 0; i < stats.length; i++)
-          DataCard(
-            padding: const EdgeInsets.fromLTRB(17, 15, 17, 15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    _StatIconSquare(
-                      bg: iconSpecs[i].$1,
-                      fg: iconSpecs[i].$2,
-                      icon: iconSpecs[i].$3,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(stats[i].$1,
-                          style: TextStyle(
-                              color: context.yucai.muted, fontSize: 11)),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                // v5 原型:上期剩余(应还)卡值 accent 强调(= 还款日应还,
-                // 原型 sum-strip 第二卡 mini-big accent);其余卡值默认 fg。
-                Text(
-                  stats[i].$2,
-                  style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: (a.category == AccountCategory.creditCard &&
-                              _statementBreakdown != null &&
-                              stats[i].$1 == '上期剩余(应还)')
-                          ? context.yucai.accent
-                          : null),
-                ),
-                const SizedBox(height: 4),
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: context.yucai.accentSoft,
-                    borderRadius: BorderRadius.circular(8),
+          // F82:每一张卡套一层登记处。
+          SelectionTrackerScope(
+            child: DataCard(
+              padding: const EdgeInsets.fromLTRB(17, 15, 17, 15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _StatIconSquare(
+                        bg: iconSpecs[i].$1,
+                        fg: iconSpecs[i].$2,
+                        icon: iconSpecs[i].$3,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(stats[i].$1,
+                            style: TextStyle(
+                                color: context.yucai.muted, fontSize: 11)),
+                      ),
+                    ],
                   ),
-                  child: Text('实时',
-                      style: TextStyle(
-                        color: context.yucai.accent,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                      )),
-                ),
-              ],
+                  const SizedBox(height: 6),
+                  // v5 原型:上期剩余(应还)卡值 accent 强调(= 还款日应还,
+                  // 原型 sum-strip 第二卡 mini-big accent);其余卡值默认 fg。
+                  Text(
+                    stats[i].$2,
+                    style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: (a.category == AccountCategory.creditCard &&
+                                _statementBreakdown != null &&
+                                stats[i].$1 == '上期剩余(应还)')
+                            ? context.yucai.accent
+                            : null),
+                  ),
+                  const SizedBox(height: 4),
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: context.yucai.accentSoft,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text('实时',
+                        style: TextStyle(
+                          color: context.yucai.accent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                        )),
+                  ),
+                ],
+              ),
             ),
           ),
       ],
@@ -1760,15 +1838,13 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
         ),
       );
 
-  /// 近期交易 panel（F9 FR-2 升级为标准查询套件）：接 TransactionBloc 的
-  /// account-scoped 分页列表（pageSize 100，第 N 页切片替换）。头部加
-  /// 搜索框 + 排序控件（复用 F7 的 TxnSearchField/TxnSortControl —— 它们
-  /// 依赖 transaction domain 的 TxnSortKey/TxnSortDir 类型，提升到 core 会
-  /// 造成 core → 模块 domain 的反向依赖，故保持落点、跨模块 presentation
-  /// import，与页内既有的 txn_category_icon/transaction_form_page 同模式）；
-  /// 底部挂共享 PagerBar（单页隐藏，照 F7 _showPager 语义）。
-  /// 空列表显示占位文案；行渲染仍是紧凑行（描述 + 金额，不用 TxnRow 宽表
-  /// —— 该 panel 在窄列里，TxnRow 会溢出）。
+  /// 近期交易 panel：接 TransactionBloc 的 account-scoped 列表。头部加搜索框
+  /// + 排序控件（复用 F7 的 TxnSearchField/TxnSortControl —— 它们依赖
+  /// transaction domain 的 TxnSortKey/TxnSortDir 类型，提升到 core 会造成
+  /// core → 模块 domain 的反向依赖，故保持落点、跨模块 presentation import）。
+  /// 列表是交易记录页那一套公共部件（F84）：按日期排序时按月、按日分段，
+  /// 行按栏宽选宽表还是卡片，页脚写已显示与总笔数；页码条没有了。
+  /// 空列表显示占位文案;取数失败写「加载失败」和重试(F84 整功能评审 B-St-3)。
   Widget _recentTxnPanel(TransactionState txnState, String currencyCode) {
     final txns = txnState is TransactionsLoaded
         ? txnState.transactions
@@ -1776,98 +1852,140 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
             ? txnState.transactions
             : const <Transaction>[]);
     final filter = _txnFilterOf(txnState);
-    final pageIndex = txnState is TransactionsLoaded
-        ? txnState.pageIndex
-        : (txnState is TransactionsLoadingMore ? txnState.pageIndex : 0);
     final hasMore = txnState is TransactionsLoaded
         ? txnState.hasMore
         : (txnState is TransactionsLoadingMore ? txnState.hasMore : false);
     final loadingMore = txnState is TransactionsLoadingMore;
-    // 单页（hasMore==false 且 pageIndex==0）整个分页条隐藏；翻页请求中
-    // （loadingMore）保持显示 —— LoadingMore 态的 nextPageToken 是「正在取
-    // 的页」token（prev 回第 1 页时为空 → hasMore 推出 false），不含 loading
-    // 态会瞬闪隐藏，loading 双禁已防连点（照 F7 _showPager 语义逐位）。
-    final showPager = hasMore || pageIndex > 0 || loadingMore;
-    return DataCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text('近期交易',
-                  style: TextStyle(fontWeight: FontWeight.w600)),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('本页 ${txns.length} 笔',
-                      style: TextStyle(
-                          color: context.yucai.muted, fontSize: 12)),
-                  const SizedBox(width: AppSpacing.md),
-                  // 查看全部 → 交易列表(/transactions 在独立 branch)。携
-                  // accountId 预筛,只看本账户交易;必须 push(go 复用
-                  // IndexedStack 已建分支会忽略 extra,照标签页卡先例)。
-                  InkWell(
-                    onTap: () =>
-                        context.go('/transactions', extra: {
-                      'accountId': widget.id,
-                    }),
-                    child: Text('查看全部 →',
-                        style: TextStyle(
-                            color: context.yucai.accent, fontSize: 12)),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          // F9 FR-2 轻量控件行：搜索（提交制 —— 回车/清除才触发重查，防逐键
-          // 重载丢焦点）+ 排序四态。口径与交易列表页一致（复用 F7 widget）。
-          Row(
-            children: [
-              Expanded(
-                child: TxnSearchField(
-                  value: filter.searchText ?? '',
-                  onCommit: _onTxnSearchCommit,
+    // F84:小计与总笔数从状态里读,与交易记录页同一种读法;取不到合计按 null、
+    // 总笔数按已加载的笔数。
+    final totals = txnState is TransactionsLoaded
+        ? txnState.totals
+        : (txnState is TransactionsLoadingMore ? txnState.totals : null);
+    final totalCount = txnState is TransactionsLoaded
+        ? txnState.totalCount
+        : (txnState is TransactionsLoadingMore
+            ? txnState.totalCount
+            : txns.length);
+    return LayoutBuilder(
+      builder: (context, constraints) => DataCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('近期交易',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // 查看本账户本月交易 → 交易记录页(/transactions 在独立
+                    // branch)。F81 FR-14/ADR-9:入口文案与点进去看到的内容一致
+                    // (该账户加本月);带着进入意图 go —— 交易记录页之前打开过、
+                    // 选了别的账户和范围的话,这次进入也会被替换(页面已挂载时
+                    // 意图经 didUpdateWidget 送达)。
+                    InkWell(
+                      onTap: () => context.go('/transactions',
+                          extra: txnEntryForAccountExtra(widget.id)),
+                      child: Text('查看本账户本月交易',
+                          style: TextStyle(
+                              color: context.yucai.accent, fontSize: 12)),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              TxnSortControl(
-                sortKey: filter.sortKey,
-                sortDir: filter.sortDir,
-                onChanged: _onTxnSortChanged,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (txns.isEmpty)
-            Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text('暂无交易',
-                    style: TextStyle(color: context.yucai.muted, fontSize: 12)),
-              ),
-            )
-          else
-            for (final t in txns) _recentTxnRow(t, currencyCode),
-          if (showPager) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Center(
-              // F9 FR-1 共享 PagerBar：翻页 = GoToTransactionsPageRequested
-              //（filter 不变，bloc 内共享 PageCursorStack 换 token 重查切片）。
-              child: PagerBar(
-                pageIndex: pageIndex,
-                hasMore: hasMore,
-                loading: loadingMore,
-                onPrev: _txnPrevPage,
-                onNext: _txnNextPage,
-              ),
+              ],
             ),
+            const SizedBox(height: AppSpacing.md),
+            // F9 FR-2 轻量控件行：搜索（提交制 —— 回车/清除才触发重查，防逐键
+            // 重载丢焦点）+ 排序四态。口径与交易列表页一致（复用 F7 widget）。
+            Row(
+              children: [
+                Expanded(
+                  child: TxnSearchField(
+                    value: filter.searchText ?? '',
+                    onCommit: _onTxnSearchCommit,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                TxnSortControl(
+                  sortKey: filter.sortKey,
+                  sortDir: filter.sortDir,
+                  onChanged: _onTxnSortChanged,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            if (txnState is TransactionsError)
+              _txnLoadFailed(txnState.message)
+            else if (txns.isEmpty)
+              Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(
+                  child: Text('暂无交易',
+                      style: TextStyle(color: context.yucai.muted, fontSize: 12)),
+                ),
+              )
+            else
+              // F84:公共列表。行用宽表还是卡片看这一栏的宽度(design ADR-3):
+              // 栏宽是卡片的外宽——LayoutBuilder 套在卡片外面,量的地方与设计
+              // 实测的 946 / 658 / 562、界线 720 / 560 是同一把尺(卡片里面比外面
+              // 少 42:边框 2 加内边距 20 × 2)。打开详情用 go —— 交易详情在
+              // 别的分支上(F81 ADR-9)。
+              TxnList(
+                  key: _recentTxnListKey,
+                  transactions: txns,
+                  byDate: filter.sortKey == TxnSortKey.date,
+                  // 金额的货币符号跟着账户的币种走(F84 整功能评审 A-Sp-1、
+                  // B-Sp-1):换成本列表之前,这一块的金额就是照账户币种写的。
+                  currencySymbol: currencySymbol(currencyCode),
+                  shape: TxnListShape.forWidth(constraints.maxWidth),
+                  totals: totals,
+                  totalCount: totalCount,
+                  hasMore: hasMore,
+                  loadingMore: loadingMore,
+                  accountOf: (id) => _accountsMap[id],
+                  accountNameOf: (id) =>
+                      _accountsMap[id]?.name ?? txnFallbackAccountName(id),
+                  onOpenDetail: (id) => context.go('/transactions/$id'),
+                  // F84:行上删除成功之后发本页的数据刷新通知——列表(带着当前的
+                  // 搜索与排序、回到第一批)、收支统计、账户和挂接持仓一并重拉,
+                  // 与本页自己的写操作之后是同一条路(FR-7)。
+                  onDeleted: _dataRefresh.bump,
+              ),
           ],
-        ],
+        ),
       ),
     );
   }
+
+  /// 近期交易取数失败时卡片里的一行(F84 整功能评审 B-St-3):取数失败不是
+  /// 「没有交易」——接着取的那一批失败时,已经加载的行也让了位(状态层追加
+  /// 失败不保留已加载的行,F81 起如此),所以这里写明是失败了,并给一个
+  /// 重试。重试走 [_refreshTxn]:带着当前的搜索与排序回到第一批。
+  Widget _txnLoadFailed(String message) => Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('加载失败',
+                style: TextStyle(color: context.yucai.negative, fontSize: 12)),
+            if (message.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                message,
+                style: TextStyle(color: context.yucai.muted, fontSize: 12),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              onPressed: _refreshTxn,
+              icon: const Icon(LucideIcons.refreshCw, size: 16),
+              label: const Text('重试'),
+            ),
+          ],
+        ),
+      );
 
   /// 从 TransactionBloc 状态读回当前交易筛选（F9 单源真值；与
   /// transactions_page._filter 同口径）。非 list-bearing 状态（Initial /
@@ -1889,143 +2007,15 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
   void _onTxnSearchCommit(String v) {
     context.read<TransactionBloc>().add(LoadTransactionsRequested(
         filter: _currentTxnFilter()
-            .copyWith(searchText: v.isEmpty ? null : v)));
+            .copyWith(searchText: v.isEmpty ? null : v),
+        pageSize: txnListPageSize));
   }
 
   /// F9 FR-3 排序四态切换：同样走 Load 事件（重置第 1 页）。
   void _onTxnSortChanged(TxnSortKey key, TxnSortDir dir) {
     context.read<TransactionBloc>().add(LoadTransactionsRequested(
-        filter: _currentTxnFilter().copyWith(sortKey: key, sortDir: dir)));
-  }
-
-  /// F9 FR-2 翻页：filter 不变，仅换 pageToken（bloc 内共享 PageCursorStack
-  /// 维护前进/回退游标，回第 1 页用栈内空串 token）。
-  void _txnPrevPage() => context.read<TransactionBloc>()
-      .add(const GoToTransactionsPageRequested(TxnPageDirection.prev));
-
-  void _txnNextPage() => context.read<TransactionBloc>()
-      .add(const GoToTransactionsPageRequested(TxnPageDirection.next));
-
-  /// 近期交易行（Task 12 重写，对齐 OD .txn-row）：
-  /// 分类 icon 圆角方块（income 绿/expense 红/transfer 灰）+ 名称（描述）+
-  /// 副行（分类·账户）+ 金额（正绿/负红，mono tabular-nums）+ 日期时间
-  /// （transactionTime → MM-dd HH:mm；null 回退 transactionDate → MM-dd）。
-  ///
-  /// entries 解析（复用 P0 txn_row 双账户逻辑）：
-  ///   - 转账（2 条 entry 且两端都是 asset）：flavour=transfer，灰 icon，
-  ///     副行 = 转出账户名 · 转入账户名。
-  ///   - 非转账：asset 账户 = 资产账户名；对侧 income/expense 账户 = 分类。
-  ///     副行 = `${分类账户 category.label} · ${资产账户名}`。
-  Widget _recentTxnRow(Transaction t, String currencyCode) {
-    // 底层计算单源(txn_view_calc,2026-10-26)。
-    final flavour = txnFlavourOf(t, (id) => _accountsMap[id]);
-    final amount = t.totalDebitCents;
-    final cell = _resolveRecentTxnCell(t, flavour);
-    // 分腿摘要(2026-10-26):还贷类交易副行尾拼「本金 x · 利息 y(· 贴息 z)」,
-    // 与交易记录页同源(txnSplitOf 口径单源)。
-    final split = txnSplitOf(t, (id) => _accountsMap[id]);
-    final subLine = split == null
-        ? cell.subLine
-        : (cell.subLine.isEmpty
-            ? txnSplitLabel(split, currencySymbol(currencyCode))
-            : '$cell.subLine · ${txnSplitLabel(split, currencySymbol(currencyCode))}');
-
-    // 日期时间：transactionTime 优先（MM-dd HH:mm），回退 transactionDate（MM-dd）。
-    final dt = t.transactionTime;
-    final dateLabel = dt != null
-        ? '${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')} '
-            '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
-        : '${t.transactionDate.month.toString().padLeft(2, '0')}-${t.transactionDate.day.toString().padLeft(2, '0')}';
-
-    // 金额符号：income 正（+）/ expense 负（-）/ transfer 不加号。
-    final isNegative = amount < 0 || flavour == TxnFlavour.expense;
-    final signedAmount = flavour == TxnFlavour.income
-        ? amount.abs()
-        : (flavour == TxnFlavour.expense ? -amount.abs() : amount);
-    final amountColor = flavour == TxnFlavour.income
-        ? context.yucai.positive
-        : (flavour == TxnFlavour.expense ? context.yucai.negative : context.yucai.fg);
-
-    return InkWell(
-      key: ValueKey('recentTxn-${t.id}'),
-      onTap: () => context.go('/transactions/${t.id}'),
-      borderRadius: BorderRadius.circular(AppRadius.sm),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-        children: [
-          _TxnTypeIcon(flavour: flavour, categoryAccount: cell.categoryAccount),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  t.description.isEmpty ? '(无描述)' : t.description,
-                  style: const TextStyle(fontSize: 13),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subLine,
-                  style: TextStyle(
-                      color: context.yucai.muted, fontSize: 11),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(dateLabel,
-                    style: TextStyle(
-                        color: context.yucai.muted, fontSize: 11)),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Text(
-            isNegative
-                ? '-${_fmtSigned(signedAmount.abs(), currencyCode)}'
-                : (flavour == TxnFlavour.income
-                    ? '+${_fmtSigned(signedAmount, currencyCode)}'
-                    : _fmtSigned(signedAmount, currencyCode)),
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: amountColor,
-              fontFeatures: AppTypography.tabularFigures,
-            ),
-          ),
-        ],
-      ),
-      ),
-    );
-  }
-
-  /// 推断 flavour（与 txn_row._inferFlavour 同语义：平衡 + 两条 entry → transfer）。
-  /// 解析近期交易行的账户列内容:计算走 [txnAccountCellOf] 单源
-  /// (2026-10-26),这里只做名称映射;副行口径保持「分类 · 资产账户」,
-  /// 分类 = 对侧账户(otherAccount,任意类型)。
-  _RecentTxnCell _resolveRecentTxnCell(Transaction t, TxnFlavour flavour) {
-    String labelOf(String id) {
-      final a = _accountsMap[id];
-      if (a != null) return a.name;
-      return id.length > 6 ? '#${id.substring(0, 6)}' : '#$id';
-    }
-
-    final c = txnAccountCellOf(t, (id) => _accountsMap[id]);
-    if (c.isTransfer) {
-      return _RecentTxnCell(
-        subLine: '${labelOf(c.fromAccountId)} · ${labelOf(c.toAccountId)}',
-        categoryAccount: null,
-      );
-    }
-    final assetName = labelOf(c.primaryAccountId);
-    final categoryLabel = c.categoryAccount?.name ?? '';
-    return _RecentTxnCell(
-      subLine: categoryLabel.isEmpty
-          ? assetName
-          : '$categoryLabel · $assetName',
-      categoryAccount: c.categoryAccount,
-    );
+        filter: _currentTxnFilter().copyWith(sortKey: key, sortDir: dir),
+        pageSize: txnListPageSize));
   }
 
   /// 周期切换 segmented control（日/月/年），对齐 OD 原型 `.period-tabs`。
@@ -2316,11 +2306,12 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
   /// Task 10：summary 现按当前 `_scope` / `_day` 发 LoadSummaryRequested，
   /// 切换周期粒度走同一入口。
   /// F9：list 重载保留当前搜索/排序（从 bloc 状态读回 filter；仍走 Load
-  /// 事件 = 重置第 1 页，与 F7 语义一致）。
+  /// 事件 = 重置第 1 页，与 F7 语义一致）。F84：每批 50 笔（txnListPageSize）。
   void _refreshTxn() {
     final b = context.read<TransactionBloc>();
     final now = DateTime.now();
-    b.add(LoadTransactionsRequested(filter: _currentTxnFilter()));
+    b.add(LoadTransactionsRequested(
+        filter: _currentTxnFilter(), pageSize: txnListPageSize));
     b.add(LoadSummaryRequested(
       year: now.year,
       month: now.month,
@@ -2978,51 +2969,6 @@ class _DonutPainter extends CustomPainter {
       old.trackColor != trackColor ||
       old.incomeColor != incomeColor ||
       old.expenseColor != expenseColor;
-}
-
-/// 近期交易行的账户列解析结果（_recentTxnRow 内部用）。
-class _RecentTxnCell {
-  const _RecentTxnCell({required this.subLine, this.categoryAccount});
-  final String subLine;
-  final Account? categoryAccount;
-}
-
-/// 分类 icon 圆角方块（income 绿 #2d8a6e / expense 红 #c4544d / transfer 灰
-/// #8a8b8f）。OD .txn-cat 36×36 r10，白色 lucide 线性 icon（stroke ~1.7）。
-///
-/// icon 按「分类语义」而非方向箭头选（对齐 OD 近期交易行 income→coins /
-/// expense→receipt / transfer→card）：
-///   - income → coins（默认）；可按分类 name 细化：工资→banknote / 利息→percent。
-///   - expense → receipt（默认）；按分类 name 细化：餐饮→utensils / 购物→shoppingBag
-///     / 交通→car / 娱乐→gamepad / 医疗→heartPulse。
-///   - transfer / compound → creditCard（保留 arrowLeftRight 兜底语义）。
-class _TxnTypeIcon extends StatelessWidget {
-  const _TxnTypeIcon({required this.flavour, this.categoryAccount});
-  final TxnFlavour flavour;
-  final Account? categoryAccount;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = switch (flavour) {
-      TxnFlavour.income => context.yucai.positive,
-      TxnFlavour.expense => context.yucai.negative,
-      TxnFlavour.transfer => context.yucai.muted,
-      TxnFlavour.compound => context.yucai.muted,
-    };
-    return Container(
-      width: 36,
-      height: 36,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      alignment: Alignment.center,
-      // F27 FR-1② 豁免:icon 方块底为交易类目身份彩底(positive/negative/
-      // muted 品类色,OD .txn-cat 白色线性 icon)—— 固定白双板可辨识。
-      child: Icon(txnCategoryIcon(flavour, categoryAccount),
-          size: 18, color: Colors.white),
-    );
-  }
 }
 
 /// stat 卡 colored icon square（OD .stat-ico 24×24 r6，icon ico-sm 15px）。

@@ -16,8 +16,9 @@
 
 ## Sprint roster
 
-- [x] [sprint-1](sprint-1/sprint.md) — F43 报告汇编层+财务报告页 / F44 规则诊断引擎(MD- [ ] [sprint-1](sprint-1/sprint.md) — F43 报告汇编层+财务报告页 / F44 规则诊断引擎(MD&A)A) ✅(2026-09-28 双票收官)
+- [x] [sprint-1](sprint-1/sprint.md) — F43 报告汇编层+财务报告页 / F44 规则诊断引擎(MD&A) ✅(2026-09-28 双票收官)
 - [x] [sprint-2](sprint-2/sprint.md) — F45 报告导出 / F46 LLM 分析师 ✅(2026-09-28 双票收官)
+- [x] [sprint-3](sprint-3/sprint.md) — 热修归档三件(到期事项常显提醒 / 导航 A+B / 交易列表无限滚动)✅(2026-12-16 文档布局迁移归入;代码早已随 v1.1.0 发布)
 
 ## Done criteria
 
@@ -28,3 +29,4 @@
 5. 全门:flutter test 全绿 + analyze 基线 + `make client-e2e`(零 proto 改动免 go 门)。
 
 ## status: done(R16 两 sprint 四票全收官=release 功能面 done 2026-09-28;发版待用户:tag 推送走 release.yml,当前版本基线 v1.0.9)
+> 2026-12-16 文档布局迁移:增设 sprint-3,把三件此前没有 release 归属的热修文档归进来;上面的收官状态是 2026-09-28 的记录,不因此改变。

@@ -22,8 +22,6 @@ import 'package:yucai_client/tag/domain/tag_color.dart';
 import 'package:yucai_client/tag/presentation/widgets/tag_color_picker.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
-import 'package:get_it/get_it.dart';
-import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:yucai_client/core/widgets/detail_title_sync.dart';
 import 'package:yucai_client/core/widgets/form_leave_guard.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_form_bloc.dart';
@@ -74,7 +72,8 @@ class TransactionFormPage extends StatelessWidget {
   final TxnType? initialType;
   final Transaction? existing;
 
-  /// 复制模式(true):existing 仅用于预填,提交走创建。
+  /// 复制模式(true):existing 仅用于预填,提交走创建;日期与时间不预填,
+  /// 默认取当前。
   final bool isCopy;
 
   @override
@@ -138,7 +137,8 @@ class _TransactionFormView extends StatefulWidget {
   final TxnType? initialType;
   final Transaction? existing;
 
-  /// 复制模式(true):existing 仅用于预填,提交走创建。
+  /// 复制模式(true):existing 仅用于预填,提交走创建;日期与时间不预填,
+  /// 默认取当前。
   final bool isCopy;
 
   @override
@@ -174,6 +174,10 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
   List<Template> _linkableTemplates = const [];
   DateTime _date = DateTime.now();
   TimeOfDay _time = TimeOfDay.now();
+
+  /// 日期框的 state:时间框里的「现在」钮要从外面把日期改成今天(日期框是
+  /// FormField,经它的 state 改值才会跟着显示)。
+  final _dateFieldKey = GlobalKey<FormFieldState<DateTime>>();
   String? _assetAccountId;
   String? _categoryAccountId; // 支出→expense 账户；收入→income 账户
   String? _toAccountId; // 转账：转入账户
@@ -205,6 +209,10 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
       _existingVersion = ex.version;
       _amountCtrl.text = (ex.totalDebitCents / 100).toStringAsFixed(2);
       _payeeCtrl.text = ex.description;
+      // 日期与时间:编辑、复制都沿用原交易(F81 收尾裁定⑪,2026-12-23)。复制
+      // 原先取当前(2026-12-11 的开发反馈),用户在开发版上看过之后改成沿用,
+      // 要当前时间就点时间框里的「现在」钮。原交易没有时间时,时间框仍是
+      // 当前时刻(与编辑一样)。
       _date = ex.transactionDate;
       if (ex.transactionTime != null) {
         _time = TimeOfDay.fromDateTime(ex.transactionTime!);
@@ -365,10 +373,10 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
 
   @override
   void dispose() {
-    // F63 FR-3:离开表单清注入标题(guarded getIt)。
-    if (GetIt.instance.isRegistered<ShellDetailTitle>()) {
-      GetIt.instance<ShellDetailTitle>().clear();
-    }
+    // F63 FR-3:离开表单清注入标题。照 F59 先例延到帧末清:dispose 发生在
+    // 元素树拆除锁定期,同步 notify 会打顶栏的 markNeedsBuild during lock
+    // (真壳 e2e 实测硬失败;裸 harness 单测不现形)。
+    scheduleDetailTitleClear();
     _amountCtrl.dispose();
     _payeeCtrl.dispose();
     _noteCtrl.dispose();
@@ -909,6 +917,12 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
             child: _NumberedSection(
               number: 2,
               title: '交易详情',
+              // 「现在」钮在标题行的右端、两个输入框外面(F81 收尾裁定⑫:
+              // 用户裁定不放输入框里面);样式照金额下面那排快捷钮。
+              trailing: Tooltip(
+                message: '把日期和时间设成当前',
+                child: _QuickChip(label: '现在', onTap: _setNow),
+              ),
               child: _detailsFields(suggestions),
             ),
           ),
@@ -1158,33 +1172,57 @@ class _TransactionFormViewState extends State<_TransactionFormView> {
     );
   }
 
+  /// 「现在」钮(F81 收尾裁定⑪,位置由裁定⑫定):日期、时间一起设成当前。
+  /// 时间由本页持有;日期框是 FormField,经它的 state 改值。
+  void _setNow() {
+    final now = DateTime.now();
+    setState(() => _time = TimeOfDay.fromDateTime(now));
+    // 与在日期框里选日期同口径:归一化成 UTC 零点(F38)。
+    _dateFieldKey.currentState
+        ?.didChange(DateTime.utc(now.year, now.month, now.day));
+  }
+
   /// card2 字段：field-grid(日期 | 时间) + 商户 + 备注 textarea + 标签 chip-row。
   /// [suggestions]:描述(交易对象/商户)字段的「最近使用」历史建议(反馈⑦)。
   Widget _detailsFields(List<String> suggestions) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 交易日期 | 交易时间（field-grid 2-col，mono）
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: DatePickerInput(
-                label: '交易日期',
-                initialValue: _date,
-                onSaved: (v) => _date = v ?? DateTime.now(),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: TimePickerInput(
-                label: '交易时间',
-                initialTime: _time,
-                onChanged: (t) => setState(() => _time = t),
-              ),
-            ),
-          ],
-        ),
+        // 交易日期 | 交易时间（field-grid 2-col，mono）。窄的时候上下排:
+        // 并排放不下完整的日期和时间框里的「现在」钮(390 宽实测值被折成
+        // 两行);原型的 .frow 在窄屏也是单列。440 是两个框并排各留 212
+        // 像素(值、钮、图标都放得下)的界线。
+        LayoutBuilder(builder: (context, constraints) {
+          final dateField = DatePickerInput(
+            key: _dateFieldKey,
+            label: '交易日期',
+            initialValue: _date,
+            onSaved: (v) => _date = v ?? DateTime.now(),
+          );
+          final timeField = TimePickerInput(
+            label: '交易时间',
+            initialTime: _time,
+            onChanged: (t) => setState(() => _time = t),
+          );
+          if (constraints.maxWidth < 440) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                dateField,
+                const SizedBox(height: AppSpacing.md),
+                timeField,
+              ],
+            );
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: dateField),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: timeField),
+            ],
+          );
+        }),
         const SizedBox(height: AppSpacing.md),
         // 交易对象 / 商户(反馈⑦:输入时下拉「最近使用」历史建议,点击/回车填入)
         DescriptionSuggestionsField(
@@ -1727,6 +1765,27 @@ class _HeroAmount extends StatelessWidget {
   /// F4-P2:方法补 context 穿线。
   Widget _chip(BuildContext context, String label, VoidCallback? onTap,
       {bool isClear = false}) {
+    return _QuickChip(label: label, onTap: onTap, isClear: isClear);
+  }
+}
+
+/// 表单里的快捷小钮(OD .chip:白底、边框、8 像素圆角):金额下面的
+/// +50 / 清零,和「交易详情」标题行的「现在」。
+class _QuickChip extends StatelessWidget {
+  const _QuickChip({
+    required this.label,
+    required this.onTap,
+    this.isClear = false,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+
+  /// 「清零」那枚用次要文字色。
+  final bool isClear;
+
+  @override
+  Widget build(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
@@ -1760,11 +1819,15 @@ class _NumberedSection extends StatelessWidget {
     required this.number,
     required this.title,
     required this.child,
+    this.trailing,
   });
 
   final int number;
   final String title;
   final Widget child;
+
+  /// 标题行右端的一枚操作(如「交易详情」的「现在」钮),与标题同一行。
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -1795,6 +1858,7 @@ class _NumberedSection extends StatelessWidget {
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                     letterSpacing: 1)),
+            if (trailing != null) ...[const Spacer(), trailing!],
           ],
         ),
         const SizedBox(height: 14),

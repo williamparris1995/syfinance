@@ -66,7 +66,7 @@ class TransactionEntry extends Equatable {
 /// Invariant: [transactionTime] is **local wall-clock time** (device zone).
 /// The wire format is UTC RFC3339; both read boundaries (proto mapper, drift
 /// `_toEntity`) normalize with `toLocal()` so civil `.hour`/`.minute` reads
-/// (list HH:MM, detail line, copy-form prefill) show the wall time.
+/// (list HH:MM, detail line) show the wall time.
 class Transaction extends Equatable {
   const Transaction({
     required this.transactionDate,

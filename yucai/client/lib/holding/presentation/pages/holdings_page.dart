@@ -18,11 +18,17 @@ import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/app/route_observer.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
+import 'package:yucai_client/core/text/name_collation.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/core/widgets/page_cursor_stack.dart';
 import 'package:yucai_client/core/widgets/pager_bar.dart';
 import 'package:yucai_client/core/widgets/search_field.dart';
+import 'package:yucai_client/core/widgets/sort_control.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
@@ -46,6 +52,18 @@ class HoldingsPage extends StatefulWidget {
   State<HoldingsPage> createState() => _HoldingsPageState();
 }
 
+/// F83:持仓页的排序项,声明顺序就是菜单顺序(design ADR-3)。
+enum _HoldingSort {
+  mvDesc('市值降序'),
+  mvAsc('市值升序'),
+  pnlDesc('盈亏降序'),
+  pnlAsc('盈亏升序'),
+  codeAsc('代码升序'),
+  codeDesc('代码降序');
+  const _HoldingSort(this.label);
+  final String label;
+}
+
 class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
   // ───── F9 FR-3 查询/分页态(页面 Stateful 管理,不必 bloc 化)─────
   // 理由:页面现有结构 = bloc 一次全量 LoadHoldings(bloc/repo 契约不动,
@@ -56,6 +74,10 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
   /// 提交制搜索词('' = 无;匹配 symbol/name contains 忽略大小写)。
   String _search = '';
 
+  /// F83:选中的排序,null = 默认顺序(市值降序,走原来的比较器)。页面自己的
+  /// 状态,和搜索、筛选一起留着(FR-6);页面重新建立时回到默认。
+  _HoldingSort? _sort;
+
   /// 当前页码(0 起)。
   int _pageIndex = 0;
 
@@ -64,12 +86,13 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
   static const _pageSize = 20;
 
   /// 分页游标栈(F9 共享 PageCursorStack):第 i 页起始 offset token,第 0 页
-  /// 恒空串;仅搜索/typeFilter 变化 clear 重置(换了查询就作废历史页 token;
-  /// 与 PageCursorStack 头注释「Load 事件清栈」表述的偏离是有意的 —— 本页
-  /// token 是 offset 串,对同一查询天然有效,价格刷新等重载不清栈)。
+  /// 恒空串;仅搜索/typeFilter 变化、F83 换排序时 clear 重置(换了查询或
+  /// 全序就作废历史页 token;与 PageCursorStack 头注释「Load 事件清栈」表述的
+  /// 偏离是有意的 —— 本页 token 是 offset 串,对同一查询、同一全序天然有效,
+  /// 价格刷新等重载不清栈)。
   final PageCursorStack _cursors = PageCursorStack();
 
-  /// 重置分页(搜索提交 / typeFilter 切换时)。
+  /// 重置分页(搜索提交 / typeFilter 切换 / F83 换排序时)。
   void _resetPaging() {
     _cursors.clear();
     _pageIndex = 0;
@@ -116,36 +139,39 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
     return Scaffold(
       backgroundColor: context.yucai.bg,
       // 创建入口移至全局 _TopBar(app_shell 路由感知创建按钮 /holdings/new)。
-      body: Column(
-        children: [
-          // 模块内 tab(Task 2 HoldingModuleTabs,持仓列表 active 金下划线)。
-          // 固定于内容区顶部,不随滚动消失(OD .tabs 位于 page-head 下,这里置
-          // 顶以保留模块导航常驻;page-head(_TopBar)随内容滚动)。
-          const HoldingModuleTabs(),
-          Expanded(
-            child: BlocBuilder<HoldingBloc, HoldingState>(
-              builder: (context, state) {
-                // 优先从 last 恢复背景(Error/Submitting 携带上次成功)。
-                final loaded = _loadedOf(state);
-          if (state is HoldingLoading && loaded == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state is HoldingError) {
-            // isPendingBackend(⏳ 端点 fail)→ 空态 + 待后端提示,非真错误。
-            if (state.isPendingBackend) {
-              return _emptyState(pending: true);
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Column(
+          children: [
+            // 模块内 tab(Task 2 HoldingModuleTabs,持仓列表 active 金下划线)。
+            // 固定于内容区顶部,不随滚动消失(OD .tabs 位于 page-head 下,这里置
+            // 顶以保留模块导航常驻;page-head(_TopBar)随内容滚动)。
+            const HoldingModuleTabs(),
+            Expanded(
+              child: BlocBuilder<HoldingBloc, HoldingState>(
+                builder: (context, state) {
+                  // 优先从 last 恢复背景(Error/Submitting 携带上次成功)。
+                  final loaded = _loadedOf(state);
+            if (state is HoldingLoading && loaded == null) {
+              return const Center(child: CircularProgressIndicator());
             }
-            // 真业务错误:有背景就降级渲染背景列表 + 顶部错误条;否则错误空态。
-            if (loaded == null) return _errorState(state.message);
-          }
-          if (loaded == null || loaded.holdings.isEmpty) {
-            return _emptyState();
-          }
-          return _content(loaded, state);
-              },
+            if (state is HoldingError) {
+              // isPendingBackend(⏳ 端点 fail)→ 空态 + 待后端提示,非真错误。
+              if (state.isPendingBackend) {
+                return _emptyState(pending: true);
+              }
+              // 真业务错误:有背景就降级渲染背景列表 + 顶部错误条;否则错误空态。
+              if (loaded == null) return _errorState(state.message);
+            }
+            if (loaded == null || loaded.holdings.isEmpty) {
+              return _emptyState();
+            }
+            return _content(loaded, state);
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -245,15 +271,12 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
 
     // F9 FR-3 搜索 + 分页管道(与 DS listPaged 同口径,页面 in-memory 应用,
     // NFR-3):搜索(symbol/name contains 忽略大小写)→ 市值降序(preferred,
-    // 口径照旧,从 _HoldingList 提升到此处 —— 分页切片必须作用于已排序全序)
+    // 口径照旧,从 _HoldingList 提升到此处 —— 分页切片必须作用于已排序全序;
+    // F83 起选了排序就按所选的排,见 _sortedOf)
     // → offset 切片(token 来自共享 PageCursorStack)。
     // 饼图/StatCard/多币种汇总仍按全量 holdings 计算,搜索只作用于持仓明细。
     final searched = _searchedOf(_filtered(loaded));
-    final sorted = [...searched]..sort((a, b) {
-        final av = toPreferred(a.marketValueCents, a.currency ?? 'CNY');
-        final bv = toPreferred(b.marketValueCents, b.currency ?? 'CNY');
-        return bv - av;
-      });
+    final sorted = _sortedOf(searched, toPreferred);
     final offset = int.tryParse(_cursors.tokenFor(_pageIndex) ?? '') ?? 0;
     final end = (offset + _pageSize).clamp(0, sorted.length);
     final page = offset >= sorted.length
@@ -264,126 +287,150 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _TopBar(
-                count: loaded.holdings.length,
-                accountCount:
-                    loaded.holdings.map((h) => h.accountId).toSet().length,
-                preferred: preferred,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              // StatCard 2×2(对齐 .m-stats)。
-              _StatGrid(
-                totalMv: sumMvPreferred,
-                totalCost: sumCostPreferred,
-                totalPnl: sumPnlPreferred,
-                pnlRatio: pnlRatio,
-                up: upTotal,
-                preferred: preferred,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              // desk-grid:desktop(≥1024)饼图‖持仓表 并排;窄屏堆叠(对齐 OD
-              // .desk-grid 320px 1fr)。_StatGrid(4 横排 desktop)维持不动。
-              LayoutBuilder(builder: (ctx, c) {
-                final isDesktop = c.maxWidth >= 1024;
-                final pie = _AllocCard(
-                  key: const ValueKey('allocCard'),
-                  slices: _slicesByType(loaded.holdings, toPreferred),
-                );
-                final tableGroup = Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // F9 FR-3 列表头部搜索框(提交制,core 通用 SearchField)。
-                    SearchField(
-                      value: _search,
-                      onCommit: (v) => setState(() {
-                        _search = v;
-                        _resetPaging();
-                      }),
-                      hintText: '搜索 symbol / 名称…',
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _ChipsRow(
-                      holdings: loaded.holdings,
-                      active: loaded.typeFilter,
-                      onSelect: (t) {
-                        // typeFilter 变化 = 新查询:清游标栈回第 1 页(照 F7
-                        // 「筛选变化清栈重置」不变式)再重拉。
-                        setState(_resetPaging);
-                        context
-                            .read<HoldingBloc>()
-                            .add(LoadHoldingsRequested(typeFilter: t));
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _SectionHead(count: searched.length),
-                    const SizedBox(height: AppSpacing.sm),
-                    if (searched.isEmpty)
-                      // 搜索/筛选后空结果 → 友好空提示(对齐 security_page 口径;
-                      // 全量空态由 build 上游 _emptyState 承担)。
-                      Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Center(
-                          child: Text('未找到匹配的持仓',
-                              style: TextStyle(
-                                  color: context.yucai.muted, fontSize: 12)),
-                        ),
-                      )
-                    else ...[
-                      _HoldingList(
-                        key: const ValueKey('holdingList'),
-                        holdings: page,
-                        preferred: preferred,
-                        toPreferred: toPreferred,
-                      ),
-                      // F9 FR-3 底部分页条(单页整条隐藏;共享 PagerBar,
-                      // loading=false —— in-memory 切片无异步翻页请求)。
-                      if (hasMore || _pageIndex > 0) ...[
-                        const SizedBox(height: AppSpacing.sm),
-                        Center(
-                          child: PagerBar(
-                            pageIndex: _pageIndex,
-                            hasMore: hasMore,
-                            onPrev: _prevPage,
-                            onNext: () => _nextPage(end),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ],
-                );
-                if (!isDesktop) {
-                  return Column(
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _TopBar(
+                  count: loaded.holdings.length,
+                  accountCount:
+                      loaded.holdings.map((h) => h.accountId).toSet().length,
+                  preferred: preferred,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                // StatCard 2×2(对齐 .m-stats)。
+                _StatGrid(
+                  totalMv: sumMvPreferred,
+                  totalCost: sumCostPreferred,
+                  totalPnl: sumPnlPreferred,
+                  pnlRatio: pnlRatio,
+                  up: upTotal,
+                  preferred: preferred,
+                ),
+                const SizedBox(height: AppSpacing.lg),
+                // desk-grid:desktop(≥1024)饼图‖持仓表 并排;窄屏堆叠(对齐 OD
+                // .desk-grid 320px 1fr)。_StatGrid(4 横排 desktop)维持不动。
+                LayoutBuilder(builder: (ctx, c) {
+                  final isDesktop = c.maxWidth >= 1024;
+                  final pie = _AllocCard(
+                    key: const ValueKey('allocCard'),
+                    slices: _slicesByType(loaded.holdings, toPreferred),
+                  );
+                  final tableGroup = Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      pie,
-                      const SizedBox(height: AppSpacing.lg),
-                      tableGroup,
+                      // F9 FR-3 列表头部搜索框(提交制,core 通用 SearchField)。
+                      // F83(裁定⑨、design ADR-2):搜索框改成搜索行 —— 搜索框占满,
+                      // 右端是排序控件。换排序 = 换一种全序:游标栈里的页起点作废,
+                      // 回第 1 页。
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SearchField(
+                              value: _search,
+                              onCommit: (v) => setState(() {
+                                _search = v;
+                                _resetPaging();
+                              }),
+                              hintText: '搜索 symbol / 名称…',
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          SortControl<_HoldingSort>(
+                            options: [
+                              for (final s in _HoldingSort.values)
+                                SortOption(value: s, label: s.label),
+                            ],
+                            value: _sort,
+                            onChanged: (v) => setState(() {
+                              _sort = v;
+                              _resetPaging();
+                            }),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      _ChipsRow(
+                        holdings: loaded.holdings,
+                        active: loaded.typeFilter,
+                        onSelect: (t) {
+                          // typeFilter 变化 = 新查询:清游标栈回第 1 页(照 F7
+                          // 「筛选变化清栈重置」不变式)再重拉。
+                          setState(_resetPaging);
+                          context
+                              .read<HoldingBloc>()
+                              .add(LoadHoldingsRequested(typeFilter: t));
+                        },
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      _SectionHead(count: searched.length, sortLabel: _sort?.label),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (searched.isEmpty)
+                        // 搜索/筛选后空结果 → 友好空提示(对齐 security_page 口径;
+                        // 全量空态由 build 上游 _emptyState 承担)。
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(
+                            child: Text('未找到匹配的持仓',
+                                style: TextStyle(
+                                    color: context.yucai.muted, fontSize: 12)),
+                          ),
+                        )
+                      else ...[
+                        _HoldingList(
+                          key: const ValueKey('holdingList'),
+                          holdings: page,
+                          preferred: preferred,
+                          toPreferred: toPreferred,
+                        ),
+                        // F9 FR-3 底部分页条(单页整条隐藏;共享 PagerBar,
+                        // loading=false —— in-memory 切片无异步翻页请求)。
+                        if (hasMore || _pageIndex > 0) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          Center(
+                            child: PagerBar(
+                              pageIndex: _pageIndex,
+                              hasMore: hasMore,
+                              onPrev: _prevPage,
+                              onNext: () => _nextPage(end),
+                            ),
+                          ),
+                        ],
+                      ],
                     ],
                   );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 320, child: pie),
-                    const SizedBox(width: AppSpacing.lg),
-                    Expanded(child: tableGroup),
-                  ],
-                );
-              }),
-              const SizedBox(height: AppSpacing.lg),
-              // 多币种汇总(对齐 .m-currency)。
-              _CurrencyBar(
-                totalCents: sumMvPreferred,
-                byCurrency: byCurrency,
-                preferred: preferred,
-              ),
-            ],
+                  if (!isDesktop) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        pie,
+                        const SizedBox(height: AppSpacing.lg),
+                        tableGroup,
+                      ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 320, child: pie),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(child: tableGroup),
+                    ],
+                  );
+                }),
+                const SizedBox(height: AppSpacing.lg),
+                // 多币种汇总(对齐 .m-currency)。
+                _CurrencyBar(
+                  totalCents: sumMvPreferred,
+                  byCurrency: byCurrency,
+                  preferred: preferred,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -410,6 +457,69 @@ class _HoldingsPageState extends State<HoldingsPage> with RouteAware {
             h.securitySymbol.toLowerCase().contains(q) ||
             h.securityName.toLowerCase().contains(q))
         .toList();
+  }
+
+  /// F83 FR-2:排的是筛选、搜索之后的 [source]。没选排序时照旧按市值(preferred
+  /// 口径)降序 —— 比较器是从 _content 原样挪过来的,一个字不改;选了排序才按
+  /// 选的那一项比,值相同的按名称升序,名称也相同按 id(FR-2 的第三条)。
+  List<Holding> _sortedOf(
+    List<Holding> source,
+    int Function(int, String) toPreferred,
+  ) {
+    final sorted = [...source];
+    final s = _sort;
+    if (s == null) {
+      sorted.sort((a, b) {
+        final av = toPreferred(a.marketValueCents, a.currency ?? 'CNY');
+        final bv = toPreferred(b.marketValueCents, b.currency ?? 'CNY');
+        return bv - av;
+      });
+    } else {
+      sorted.sort(
+        (a, b) => thenByName(
+          _primaryOf(a, b, s, toPreferred),
+          a.securityName,
+          a.id,
+          b.securityName,
+          b.id,
+        ),
+      );
+    }
+    return sorted;
+  }
+
+  /// F83 FR-2、FR-3:主比较键。市值、盈亏先换算到首选货币再比(和默认顺序同
+  /// 口径,币种缺省 CNY);代码不分大小写([compareByCode]);降序 = 升序的结果
+  /// 取负。值相同的收尾(名称升序,再按 id)由 [thenByName] 做。
+  int _primaryOf(
+    Holding a,
+    Holding b,
+    _HoldingSort s,
+    int Function(int, String) toPreferred,
+  ) {
+    final asc = switch (s) {
+      _HoldingSort.mvDesc || _HoldingSort.mvAsc => toPreferred(
+        a.marketValueCents,
+        a.currency ?? 'CNY',
+      ).compareTo(toPreferred(b.marketValueCents, b.currency ?? 'CNY')),
+      _HoldingSort.pnlDesc || _HoldingSort.pnlAsc => toPreferred(
+        a.unrealizedPnlCents,
+        a.currency ?? 'CNY',
+      ).compareTo(toPreferred(b.unrealizedPnlCents, b.currency ?? 'CNY')),
+      _HoldingSort.codeAsc || _HoldingSort.codeDesc => compareByCode(
+        a.securitySymbol,
+        b.securitySymbol,
+      ),
+    };
+    final desc = switch (s) {
+      _HoldingSort.mvDesc ||
+      _HoldingSort.pnlDesc ||
+      _HoldingSort.codeDesc => true,
+      _HoldingSort.mvAsc ||
+      _HoldingSort.pnlAsc ||
+      _HoldingSort.codeAsc => false,
+    };
+    return desc ? -asc : asc;
   }
 
   /// F9 FR-3 翻页(下一页):压入下一页起始 offset token(覆写同值幂等,
@@ -622,7 +732,10 @@ class _StatGrid extends StatelessWidget {
             mainAxisSpacing: AppSpacing.sm,
             crossAxisSpacing: AppSpacing.sm,
             childAspectRatio: 2.2,
-            children: cards,
+            // F82:网格是滚动区,每一格套一层登记处。
+            children: [
+              for (final Widget card in cards) SelectionTrackerScope(child: card),
+            ],
           );
         }
         // desktop/tablet:四卡横排。
@@ -765,17 +878,22 @@ class _ChipsRow extends StatelessWidget {
 
     return SizedBox(
       height: 36,
-      child: ListView.separated(
+      // 横向的按需构建列表:换成 TrackedListView,全选期间把滚出屏幕的片也建出来
+      // (FR-10;用户 2026-12-16 裁定)。
+      child: TrackedListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: entries.length,
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (_, i) {
           final (type, label, count) = entries[i];
           final isActive = type == active;
-          return _Chip(
-            label: '$label $count',
-            active: isActive,
-            onTap: () => onSelect(type),
+          // F82:横向滚动条是滚动区,里面套一层登记处。
+          return SelectionTrackerScope(
+            child: _Chip(
+              label: '$label $count',
+              active: isActive,
+              onTap: () => onSelect(type),
+            ),
           );
         },
       ),
@@ -823,8 +941,11 @@ class _Chip extends StatelessWidget {
 // ───────────────────────── 区头 ─────────────────────────
 
 class _SectionHead extends StatelessWidget {
-  const _SectionHead({required this.count});
+  const _SectionHead({required this.count, this.sortLabel});
   final int count;
+
+  /// F83:说明行里的排序名;null = 默认顺序,写「按市值」。
+  final String? sortLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -841,7 +962,7 @@ class _SectionHead extends StatelessWidget {
           child: Divider(height: 1, color: context.yucai.border),
         ),
         const SizedBox(width: 8),
-        Text('$count 笔 · 按市值',
+        Text('$count 笔 · ${sortLabel ?? '按市值'}',
             style: TextStyle(
                 fontSize: 12, color: context.yucai.muted)),
       ],
@@ -908,133 +1029,142 @@ class _HoldingCard extends StatelessWidget {
         ? (kHoldingTypeLabels[holding.securityType!] ?? '')
         : '';
 
-    return DataCard(
-      onTap: () => context.push('/holdings/${holding.id}'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 顶部:symbol + 名称 + 市值/现价。
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 6,
-                      runSpacing: 4,
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        onTap: () => context.push('/holdings/${holding.id}'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 顶部:symbol + 名称 + 市值/现价。
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                CopyCell(
+                  child: Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(holding.securitySymbol,
-                            style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                fontFamily: AppTypography.displayFamily,
-                                fontFamilyFallback:
-                                    AppTypography.displayFallback)),
-                        if (typeLabel.isNotEmpty)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 7, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: context.yucai.accentSoft,
-                              borderRadius: BorderRadius.circular(9999),
-                            ),
-                            child: Text(typeLabel,
-                                style: TextStyle(
-                                    fontSize: 10.5,
-                                    color: context.yucai.accentDeep,
-                                    fontWeight: FontWeight.w500)),
-                          ),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            Text(holding.securitySymbol,
+                                style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                    fontFamily: AppTypography.displayFamily,
+                                    fontFamilyFallback:
+                                        AppTypography.displayFallback)),
+                            if (typeLabel.isNotEmpty)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: context.yucai.accentSoft,
+                                  borderRadius: BorderRadius.circular(9999),
+                                ),
+                                child: Text(typeLabel,
+                                    style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: context.yucai.accentDeep,
+                                        fontWeight: FontWeight.w500)),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(holding.securityName,
+                            style: TextStyle(
+                                fontSize: 11.5, color: context.yucai.muted)),
                       ],
                     ),
-                    const SizedBox(height: 3),
-                    Text(holding.securityName,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                CopyCell(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(_fmtSymbol(mvP, preferred),
+                          style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: AppTypography.tabularFigures)),
+                      if (holding.currentPriceCents != null)
+                        Text(
+                          '现价 ${_fmtRaw(holding.currentPriceCents!, code)}',
+                          style: TextStyle(
+                              fontSize: 11, color: context.yucai.muted),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            // 中部:sparkline + 盈亏 pill。
+            Row(
+              children: [
+                // sparkline:无历史价时用 [avgCost, currentPrice] 两点近似走势。
+                HoldingSparkline(
+                  points: _sparkPoints(),
+                  up: up,
+                  width: 96,
+                  height: 30,
+                ),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: pnlColor.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(9999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                          up ? LucideIcons.trendingUp : LucideIcons.trendingDown,
+                          size: 13,
+                          color: pnlColor),
+                      const SizedBox(width: 3),
+                      Text(
+                        '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
                         style: TextStyle(
-                            fontSize: 11.5, color: context.yucai.muted)),
-                  ],
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: pnlColor,
+                            fontFeatures: AppTypography.tabularFigures),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Text(_fmtSymbol(mvP, preferred),
-                      style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: AppTypography.tabularFigures)),
-                  if (holding.currentPriceCents != null)
-                    Text(
-                      '现价 ${_fmtRaw(holding.currentPriceCents!, code)}',
-                      style: TextStyle(
-                          fontSize: 11, color: context.yucai.muted),
-                    ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // 中部:sparkline + 盈亏 pill。
-          Row(
-            children: [
-              // sparkline:无历史价时用 [avgCost, currentPrice] 两点近似走势。
-              HoldingSparkline(
-                points: _sparkPoints(),
-                up: up,
-                width: 96,
-                height: 30,
-              ),
-              const Spacer(),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: pnlColor.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(9999),
+              ],
+            ),
+            const SizedBox(height: 10),
+            // meta:持有量 / 成本价 / 盈亏。
+            Wrap(
+              spacing: 14,
+              runSpacing: 5,
+              children: [
+                _MetaKV(
+                    k: '持有量',
+                    v: _fmtQuantity(holding.quantity)),
+                _MetaKV(
+                    k: '成本价',
+                    v: _fmtRaw(holding.avgCostCents, code)),
+                _MetaKV(
+                  k: '盈亏',
+                  v: '${pnlP >= 0 ? '+' : '-'}${_fmtSymbol(pnlP.abs(), preferred)}',
+                  vColor: pnlColor,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                        up ? LucideIcons.trendingUp : LucideIcons.trendingDown,
-                        size: 13,
-                        color: pnlColor),
-                    const SizedBox(width: 3),
-                    Text(
-                      '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
-                      style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: pnlColor,
-                          fontFeatures: AppTypography.tabularFigures),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // meta:持有量 / 成本价 / 盈亏。
-          Wrap(
-            spacing: 14,
-            runSpacing: 5,
-            children: [
-              _MetaKV(
-                  k: '持有量',
-                  v: _fmtQuantity(holding.quantity)),
-              _MetaKV(
-                  k: '成本价',
-                  v: _fmtRaw(holding.avgCostCents, code)),
-              _MetaKV(
-                k: '盈亏',
-                v: '${pnlP >= 0 ? '+' : '-'}${_fmtSymbol(pnlP.abs(), preferred)}',
-                vColor: pnlColor,
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1147,20 +1277,23 @@ class _CurrencyItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('$code ',
-            style: TextStyle(
-                fontSize: 11.5,
-                color: context.yucai.muted,
-                fontFeatures: AppTypography.tabularFigures)),
-        Text(_fmtSymbol(cents, preferred),
-            style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-                fontFeatures: AppTypography.tabularFigures)),
-      ],
+    // F82:币种与金额是一句话:复制时接成一格。
+    return CopyRun(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('$code ',
+              style: TextStyle(
+                  fontSize: 11.5,
+                  color: context.yucai.muted,
+                  fontFeatures: AppTypography.tabularFigures)),
+          Text(_fmtSymbol(cents, preferred),
+              style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: AppTypography.tabularFigures)),
+        ],
+      ),
     );
   }
 }

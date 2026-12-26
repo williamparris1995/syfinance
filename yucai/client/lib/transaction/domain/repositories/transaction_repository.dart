@@ -20,11 +20,16 @@ class ListTransactionsResult {
     required this.transactions,
     this.nextPageToken = '',
     this.totalCount = 0,
+    this.totals,
   });
 
   final List<Transaction> transactions;
   final String nextPageToken;
   final int totalCount;
+
+  /// 当前筛选条件下的合计(F81 FR-5、FR-7):调用时带了
+  /// `withTotals` 才有值,否则是 null。只有本机数据源算它。
+  final TxnTotals? totals;
 
   bool get hasMore => nextPageToken.isNotEmpty;
 }
@@ -42,9 +47,20 @@ abstract class TransactionRepository {
   Future<Either<Failure, Transaction>> recordTransaction(
       RecordTransactionParams params);
 
+  /// 列出交易:一律读本机,三种使用模式下是同一条路(spec FR-1;design
+  /// ADR-1)。筛选、搜索、排序都在本机做,绑定在线时也不丢;远端的改动经
+  /// 镜像同步到本机。
   Future<Either<Failure, ListTransactionsResult>> list(
       ListTransactionsParams params);
 
+  /// 只读服务端,不按使用模式分流(spec FR-1;design ADR-1)。镜像重建与
+  /// 绑定向导的守卫用它;游客和绑定离线下调它,结果是网络失败。
+  /// [ListTransactionsParams.withTotals] 不生效——合计只有本机数据源算。
+  Future<Either<Failure, ListTransactionsResult>> listFromServer(
+      ListTransactionsParams params);
+
+  /// 取一笔交易:一律读本机(spec FR-1)。本机没有这一行时返回
+  /// `ServerFailure`。
   Future<Either<Failure, Transaction>> getById(String id);
 
   Future<Either<Failure, Transaction>> update(UpdateTransactionParams params);

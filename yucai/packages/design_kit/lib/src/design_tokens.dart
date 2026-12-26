@@ -59,9 +59,9 @@ class DesignTokens extends ThemeExtension<DesignTokens> {
     surface: Color(0xFFFFFFFF),
     border: Color(0xFFEEF2F7),
     fg: Color(0xFF0F172A),
-    muted: Color(0xFF64748B),
-    accent: Color(0xFF059669),
-    positive: Color(0xFF059669),
+    muted: Color(0xFF5D6B80), // F85 深一档:与宿主浅色令牌同值,次要文字对比度到 4.5 比 1
+    accent: Color(0xFF047857), // F85 深一档:与宿主浅色令牌同值,文字对比度到 4.5 比 1
+    positive: Color(0xFF047857), // F85 深一档:与宿主浅色令牌同值
     negative: Color(0xFFE11D48),
   );
 

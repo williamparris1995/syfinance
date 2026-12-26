@@ -37,6 +37,9 @@ import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -127,43 +130,46 @@ class _GoalDetailPageState extends State<GoalDetailPage> {
     // 导航语义移交全局 _TopBar 三段面包屑(page 级可点回退);原 actions
     // 加完成动作全量迁入右下悬浮簇(见 [_dock],零功能丢失)。底部 actionRow
     //(记一笔贡献 + 标记完成)不在 AppBar 处置范围,原样保留。
-    return Scaffold(
-      backgroundColor: context.yucai.bg,
-      body: Stack(
-        children: [
-          BlocBuilder<GoalBloc, GoalState>(
-            builder: (context, state) {
-              if (state is GoalLoading) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (state is GoalDetailLoaded) {
-                return Stack(
-                  children: [
-                    _body(state.goal),
-                    // 目标名经帧回调幂等注入顶栏当前级;放滚动容器外
-                    //(深滚动时 ListView 子项可能离树,不可依赖)。
-                    DetailTitleSync(title: state.goal.name),
-                  ],
-                );
-              }
-              if (state is GoalError) {
-                // F63 FR-1:错误态可重试。
-                return ErrorRetryView(
-                  message: state.message,
-                  onRetry: () => context
-                      .read<GoalBloc>()
-                      .add(LoadDetailRequested(widget.id)),
-                );
-              }
-              return const SizedBox.shrink();
-            },
-          ),
-          // F59 FR-1:右下角常驻竖排悬浮簇(28 边距;Scaffold body 底界在
-          // bottomNavigationBar 之上,不与底部 actionRow 重叠;loading/error
-          // 恒渲染全禁用 —— 操作锚点恒定)。
-          Positioned(right: 28, bottom: 28, child: _dock()),
-        ],
-      ),
+    // F82:全页面文字选中与复制(design L10):页面级组件包住整个 Scaffold——页身与底部操作栏
+    // 都在里面(底部操作栏是页面自己的槽位,不是外壳;漏包的话那两个按钮上的字选不中)。
+    return PageTextSelection(
+      child: Scaffold(
+        backgroundColor: context.yucai.bg,
+        body: Stack(
+          children: [
+            BlocBuilder<GoalBloc, GoalState>(
+              builder: (context, state) {
+                if (state is GoalLoading) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (state is GoalDetailLoaded) {
+                  return Stack(
+                    children: [
+                      _body(state.goal),
+                      // 目标名经帧回调幂等注入顶栏当前级;放滚动容器外
+                      //(深滚动时 ListView 子项可能离树,不可依赖)。
+                      DetailTitleSync(title: state.goal.name),
+                    ],
+                  );
+                }
+                if (state is GoalError) {
+                  // F63 FR-1:错误态可重试。
+                  return ErrorRetryView(
+                    message: state.message,
+                    onRetry: () => context
+                        .read<GoalBloc>()
+                        .add(LoadDetailRequested(widget.id)),
+                  );
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+            // F59 FR-1:右下角常驻竖排悬浮簇(28 边距;Scaffold body 底界在
+            // bottomNavigationBar 之上,不与底部 actionRow 重叠;loading/error
+            // 恒渲染全禁用 —— 操作锚点恒定)。
+            Positioned(right: 28, bottom: 28, child: _dock()),
+          ],
+        ),
       // 底部操作栏(对齐 OD 原型 actionRow):完成 + 手动记贡献。
       // 完成按钮仅在未完成时显示;完成后禁用。
       bottomNavigationBar: BlocBuilder<GoalBloc, GoalState>(
@@ -219,6 +225,7 @@ class _GoalDetailPageState extends State<GoalDetailPage> {
           );
         },
       ),
+      ),
     );
   }
 
@@ -270,7 +277,7 @@ class _GoalDetailPageState extends State<GoalDetailPage> {
 
   Widget _body(GoalView g) {
     final isMobile = MediaQuery.of(context).size.width <= 720;
-    return ListView(
+    return TrackedListView(
       // F59 FR-1:底部留白按钮数算 —— 满配簇高 225(完成 52 + 间距 10 +
       // 编辑 44 + 间距 10 + 分隔线 1 + 间距 10 + 复制 44 + 间距 10 + 删除 44)
       // + 底边距 28 + 净空 54 = 307(末屏关键信息不被簇遮挡;Scaffold body
@@ -904,34 +911,40 @@ class _LinkedRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            decoration: BoxDecoration(
-              color: iconColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Icon(icon, size: 15, color: iconColor),
             ),
-            child: Icon(icon, size: 15, color: iconColor),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label,
-                    style: TextStyle(
-                        fontSize: 11, color: context.yucai.muted)),
-                Text(name,
-                    style: const TextStyle(
-                        fontSize: 13.5, fontWeight: FontWeight.w600)),
-              ],
+            const SizedBox(width: 10),
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label,
+                        style: TextStyle(
+                            fontSize: 11, color: context.yucai.muted)),
+                    Text(name,
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

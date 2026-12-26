@@ -1,8 +1,9 @@
 /// F9 FR-6 UI 链 E2E:三模块列表能力页面级抽验(ui_list_unify)。
 ///
 /// 链路:DS 预置自包含夹具(统UI* 前缀,与演示数据零耦合)→ 页面交互点验:
-///   统UI① 账户详情:近期交易区(FR-2)—— 101 笔夹具真分页(第 1 页 100 行/
-///       末页 1 行/按钮禁用态)+ 搜索收窄(命中 2 笔 → 单页分页条隐藏)+ 清除恢复;
+///   统UI① 账户详情:近期交易区(FR-2)—— 101 笔夹具每批 50(第一批 50 行,
+///       往下滚自动接上到 101 行;F84 起没有分页条)+ 搜索收窄(命中 2 笔)+
+///       清除回到第一批;
 ///   统UI② 持仓页(FR-3)—— 搜索收窄(symbol 忽略大小写 / name)+ 单页分页条
 ///       隐藏(夹具+demo 共 4 只 < 20/页,取舍见用例注释);
 ///   统UI③ 债务页(FR-4)—— 默认序(到期升序)→ 切金额降序(顺序翻转)+ 搜索收窄;
@@ -22,7 +23,8 @@
 ///
 /// 两个 Windows 嵌入层实测坑(探针钉死,照实绕行):
 ///   1. 账户详情 body 是懒构建 ListView:近期交易面板在首屏之下,断言前需
-///      scrollUntilVisible 滚入视野(面板作为单一 child,一旦入视 100 行全量 build);
+///      scrollUntilVisible 滚入视野(面板作为单一 child,一旦入视已加载的行
+///      全量 build;F84 起行按栏宽选形态,真应用 1440 宽时是卡片行);
 ///   2. 提交制搜索框的「第二次」输入:点过清除钮/其他控件后焦点离开输入框,
 ///      直接 enterText 不重挂输入 client(文本丢失、onSubmitted 不触发)——
 ///      先 tap 搜索框再输入(真实用户点回输入框的路径)。
@@ -32,14 +34,16 @@
 /// (属 `make client-e2e-ui` 入口,F9-T4 尾追加进 E2E_UI_FILES。)
 library;
 
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart'
-    show IconButton, Scrollable, Text, TextField, TextInputAction;
+    show RefreshIndicator, Scrollable, ScrollableState, Text,
+        TextField, TextInputAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:yucai_client/account/data/account_local_ds.dart';
+import 'package:yucai_client/account/presentation/pages/account_detail_page.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
-import 'package:yucai_client/app/app.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/localdb/app_database.dart' hide TransactionEntry;
 import 'package:yucai_client/debt/data/debt_local_ds.dart';
@@ -51,6 +55,7 @@ import 'package:yucai_client/transaction/data/balance_updater.dart';
 import 'package:yucai_client/transaction/data/transaction_local_ds.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list_rows.dart';
 
 import 'link_support.dart';
 
@@ -234,10 +239,9 @@ void main() {
 
   tearDownAll(deleteTestDb);
 
-  Future<void> pumpApp(WidgetTester t) async {
-    await t.pumpWidget(const YuCaiApp());
-    await t.pumpAndSettle(const Duration(seconds: 3));
-  }
+  // 缺省窗口(125% 缩放下逻辑高度约 576)里,侧栏的「设置」和账户卡都在首屏
+  // 之下,①⑤ 点不到,一直挂着(基线与本票同样红)。改用高窗口挂法。
+  Future<void> pumpApp(WidgetTester t) => pumpAppInTallWindow(t);
 
   // 提交制搜索 helper(照 ui_list_filter 筛③的输入+回车提交;先 tap 回输入框
   // 再输入 —— 见文件头坑 2:点过其他控件后 enterText 不重挂输入 client)。
@@ -252,56 +256,98 @@ void main() {
     await t.pumpAndSettle(const Duration(seconds: 2));
   }
 
-  testWidgets('统UI①账户详情近期交易:默认可见 + 真翻页(100+1)+ 搜索收窄单页隐藏',
+  // 鼠标滚轮往下滚到 [target] 出现(每格 120 像素)。F84 的自动加载看列表底沿
+  // 离视口下沿上下 400 像素:一次拖动连着惯性会越过这 800 像素的窗口,
+  // scrollUntilVisible 收尾还把目标行顶到视口上沿——都停在「不取数」的位置。
+  // 用户平时是一格一格滚到列表尾的,这里也一格一格滚。面板是整页滚动区里
+  // 的一个列表项,已加载的行一进视口就全在组件树里——「找到」要按进了视口算。
+  Future<void> wheelUntilVisible(
+    WidgetTester t,
+    Finder target, {
+    int maxTicks = 400,
+  }) async {
+    // 整页滚动区是页面里的第一个 Scrollable(最后一个是搜索框内部的,没有
+    // 滚动范围,滚远之后还不在屏幕上);滚轮固定发在页面中心。
+    final page = find.byType(AccountDetailPage);
+    final body =
+        find.descendant(of: page, matching: find.byType(Scrollable)).first;
+    final pointer = TestPointer(1, PointerDeviceKind.mouse);
+    await t.sendEventToBinding(pointer.hover(t.getCenter(page)));
+    var sign = 1.0;
+    var ticks = 0;
+    for (;
+        ticks < maxTicks && target.hitTestable().evaluate().isEmpty;
+        ticks++) {
+      final before = t.state<ScrollableState>(body).position.pixels;
+      await t.sendEventToBinding(pointer.scroll(Offset(0, sign * 120)));
+      await t.pumpAndSettle();
+      final after = t.state<ScrollableState>(body).position.pixels;
+      // 滚轮方向与本机约定相反时翻过来。
+      if (after < before) sign = -sign;
+    }
+    await t.sendEventToBinding(pointer.removePointer());
+    // 「滚到了」本身也要成立:没滚到位不能算找到(整功能评审 C-St-5)。
+    expect(
+      target.hitTestable(),
+      findsOneWidget,
+      reason: '滚了 $ticks 格之后,目标没有进视口',
+    );
+  }
+
+  testWidgets('统UI①账户详情近期交易:第一批 50 行 + 搜索收窄 + 往下滚自动接上',
       (t) async {
     await pumpApp(t);
     await goPage(t, '账户管理');
 
     // 进统UI钱包详情(brief 口径「第一张卡详情」:取统UI夹具账户卡 —— 101 笔
-    // 夹具全落在本账户,页 1/页 2 行数 oracle 恰为 100/1,demo 零混入)。
+    // 夹具全落在本账户,行数 oracle 恰为 50/100/101,demo 零混入)。
     final card = find.text('统UI钱包');
     expect(card, findsWidgets, reason: 'sanity:统UI钱包卡在列');
     await t.ensureVisible(card.first);
     await t.pumpAndSettle();
     await t.tap(card.first);
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(find.text('账户详情'), findsWidgets, reason: 'sanity:已进入详情页');
+    // 详情页自己的 AppBar(标题「账户详情」)F58 起退役,页面上没有这四个
+    // 字;地标改用页面类型。
+    expect(find.byType(AccountDetailPage), findsOneWidget,
+        reason: 'sanity:已进入详情页');
 
-    // 滚到近期交易区(详情 body 为懒构建 ListView,面板在首屏 hero/统计行之下;
-    // Scrollable.last = body 列表 —— 嵌套 GridView 均为 NeverScrollable,拖拽
-    // 手势落回外层,探针实测可达)。
+    // 滚到近期交易区(面板在首屏 hero/统计行之下;整页滚动区是页面里的第一个
+    // Scrollable,最后一个是谁见下面 wheelUntilVisible 的注释)。
     await t.scrollUntilVisible(
       find.text('近期交易'),
       400,
-      scrollable: find.byType(Scrollable).last,
+      scrollable: find
+          .descendant(
+            of: find.byType(AccountDetailPage),
+            matching: find.byType(Scrollable),
+          )
+          .first,
     );
     await t.pumpAndSettle();
 
-    // ---- 默认近期交易可见(FR-2/NFR-2 首屏语义):第 1 页 100 行 ----
+    // ---- 默认:第一批 50 行(F84:每批 50,往下滚接着取;真应用 1440 宽,
+    // 这一栏 658 宽,是卡片行) ----
     expect(find.text('近期交易'), findsOneWidget, reason: '近期交易区存在');
-    expect(find.text('本页 100 笔'), findsOneWidget,
-        reason: '默认:本页计数 100(pageSize 100)');
-    expect(detailRowsInOrder(t), hasLength(100), reason: '默认:第 1 页 100 行夹具');
+    expect(find.byType(TxnCardRow), findsNWidgets(50));
+    expect(detailRowsInOrder(t), hasLength(50), reason: '默认:第一批 50 行');
     expect(detailRowsInOrder(t).first, '统UI翻101',
         reason: '默认日期降序:最晚(2026-04-11)居首');
-    expect(find.text('第 1 页'), findsOneWidget, reason: '多页:页码指示出现');
-    expect(pagerBtnEnabled(t, '上一页'), isFalse, reason: '第 1 页:上一页禁用');
-    expect(pagerBtnEnabled(t, '下一页'), isTrue, reason: '第 1 页:下一页可用');
+    expect(find.text('已显示 50 笔 · 共 101 笔'), findsOneWidget);
+    expect(find.byTooltip('下一页'), findsNothing, reason: '没有上一页、下一页了');
+    expect(find.textContaining('本页'), findsNothing);
 
-    // ---- 搜索收窄:命中 统UI翻100/统UI翻101 两笔 → 单页分页条隐藏 ----
-    // (放翻页前做:搜索字段在面板顶部,此刻在视野内;翻页后会滚到面板底部。)
+    // ---- 搜索收窄:「统UI翻10」命中 统UI翻100/统UI翻101 两笔 ----
+    // (放自动接上前做:搜索字段在面板顶部,此刻在视野内。)
     final searchField = find.ancestor(
         of: find.text('搜索描述…'), matching: find.byType(TextField));
     expect(searchField, findsOneWidget, reason: 'sanity:近期交易搜索框唯一可寻');
     await commitSearch(t, searchField, '统UI翻10');
     expect(detailRowsInOrder(t), ['统UI翻101', '统UI翻100'],
         reason: '搜索:「统UI翻10」恰命中 101/100 两行(日期降序)');
-    expect(find.text('本页 2 笔'), findsOneWidget, reason: '搜索后:本页计数 2');
-    expect(find.text('第 1 页'), findsNothing,
-        reason: '搜索后单页:分页条整体隐藏(单页隐藏语义)');
-    expect(find.byTooltip('下一页'), findsNothing, reason: '搜索后单页:下一页按钮隐藏');
+    expect(find.text('已全部加载 · 共 2 笔'), findsOneWidget);
 
-    // 清除钮(提交空串)→ 全量恢复。
+    // 清除钮(提交空串)→ 回到第一批。
     final clearBtn = find.byTooltip('清除搜索');
     expect(clearBtn, findsOneWidget, reason: 'sanity:有词时清除钮出现');
     await t.ensureVisible(clearBtn);
@@ -309,33 +355,21 @@ void main() {
     await t.tap(clearBtn);
     await t.pump(const Duration(seconds: 1));
     await t.pumpAndSettle(const Duration(seconds: 2));
-    expect(find.text('本页 100 笔'), findsOneWidget, reason: '清除:第 1 页 100 行恢复');
-    expect(detailRowsInOrder(t), hasLength(100), reason: '清除:100 行回列');
-    expect(find.text('第 1 页'), findsOneWidget, reason: '清除:多页分页条回显');
+    expect(detailRowsInOrder(t), hasLength(50), reason: '清除:第一批 50 行回列');
+    expect(find.text('已显示 50 笔 · 共 101 笔'), findsOneWidget);
 
-    // ---- 翻页:滚到分页条 → 第 2 页仅剩最早 1 笔(FR-6「账户详情翻页」抽验) ----
-    await t.scrollUntilVisible(
-      find.byTooltip('下一页'),
-      400,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await t.pumpAndSettle();
-    await t.tap(find.byTooltip('下一页'));
+    // ---- 往下滚到列表尾附近:自动接上(F84 FR-4)。找行不找页脚——页脚的
+    // 文字一加载就变;滚轮一格一格滚(wheelUntilVisible 的注释)。 ----
+    await wheelUntilVisible(t, find.text('统UI翻052'));
     await t.pump(const Duration(seconds: 1));
-    await t.pumpAndSettle(const Duration(seconds: 3));
-    expect(find.text('第 2 页'), findsOneWidget, reason: '翻页:页码指示更新');
-    expect(find.text('本页 1 笔'), findsOneWidget, reason: '页 2:本页计数 1');
-    expect(detailRowsInOrder(t), ['统UI翻001'],
-        reason: '页 2:仅剩日期最早的第 001 笔');
-    expect(pagerBtnEnabled(t, '下一页'), isFalse, reason: '末页:下一页禁用');
-    expect(pagerBtnEnabled(t, '上一页'), isTrue, reason: '第 2 页:上一页可用');
-
-    // 上一页 → 回第 1 页(游标栈回退)。
-    await t.tap(find.byTooltip('上一页'));
+    await t.pumpAndSettle(const Duration(seconds: 2));
+    expect(detailRowsInOrder(t), hasLength(100), reason: '滚近列表尾:自动接上第二批');
+    expect(find.text('已显示 100 笔 · 共 101 笔'), findsOneWidget);
+    await wheelUntilVisible(t, find.text('统UI翻001'));
     await t.pump(const Duration(seconds: 1));
-    await t.pumpAndSettle(const Duration(seconds: 3));
-    expect(find.text('第 1 页'), findsOneWidget, reason: '回翻:页码回第 1 页');
-    expect(find.text('本页 100 笔'), findsOneWidget, reason: '回翻:第 1 页 100 行恢复');
+    await t.pumpAndSettle(const Duration(seconds: 2));
+    expect(detailRowsInOrder(t), hasLength(101), reason: '再滚近列表尾:接上最后 1 笔');
+    expect(find.text('已全部加载 · 共 101 笔'), findsOneWidget);
   });
 
   testWidgets('统UI②持仓页:搜索收窄(忽略大小写)+ 单页分页条隐藏', (t) async {
@@ -455,7 +489,10 @@ void main() {
   testWidgets('统UI⑤标签页跳转:点「标维重点」卡 → 交易列表只剩挂标签 3 笔(端到端)',
       (t) async {
     await pumpApp(t);
-    // 标签页路径照 ui_tag_page:设置 → 标签管理。
+    // 标签页路径照 ui_tag_page:设置 → 标签管理。「设置」在侧栏最底下,高
+    // 窗口里也只露出半截(侧栏自己的滚动区到底了),先把它滚进来再点。
+    await t.ensureVisible(find.text('设置').first);
+    await t.pumpAndSettle();
     await goPage(t, '设置');
     final navRow = find.text('标签管理');
     await t.ensureVisible(navRow.first);
@@ -470,8 +507,11 @@ void main() {
     await t.tap(find.text('标维重点').first);
     await t.pumpAndSettle(const Duration(seconds: 3));
 
-    // 跳转落地:交易列表页 H1 地标 + 初始筛选已生效(路由 extra → 首查带 tagId)。
-    expect(find.text('交易管理'), findsWidgets, reason: '跳转:交易列表页地标');
+    // 跳转落地:交易记录页页头地标(F81 ADR-18)+ 初始筛选已生效(路由 extra →
+    // 首查带 tagId)。侧栏也叫「交易记录」,所以再认一句只在页头上出现的副标题。
+    expect(find.text('交易记录'), findsWidgets, reason: '跳转:交易记录页地标');
+    expect(find.textContaining(RegExp(r' · 共 \d+ 笔')), findsWidgets,
+        reason: '跳转:交易记录页头副标题(范围标签 · 共 N 笔)');
     expect(textContainingRich('标维支出甲'), findsWidgets, reason: '筛选:挂标签甲在列');
     expect(textContainingRich('标维支出乙'), findsWidgets, reason: '筛选:挂标签乙在列');
     expect(textContainingRich('标维收入丙'), findsWidgets, reason: '筛选:挂标签丙在列');
@@ -479,7 +519,7 @@ void main() {
         reason: '筛选:挂「标维次要」的丁离列');
     expect(textContainingRich('统UI翻101'), findsNothing,
         reason: '筛选:无标签的统UI翻夹具离列(跨夹具守卫)');
-    expect(find.text('工资'), findsNothing, reason: '筛选:无标签的 demo 工资离列');
+    expect(textContainingRich('工资'), findsNothing, reason: '筛选:无标签的 demo 工资离列');
     // 筛选条标签下拉关闭态回显已选标签名(受控状态随初始筛选注入)。
     expect(find.text('标维重点'), findsWidgets, reason: '筛选条:标签下拉回显已选');
   });
@@ -488,34 +528,31 @@ void main() {
     await pumpApp(t);
     await goPage(t, '交易记录');
 
-    // 基线(全部):标维四笔 + 无标签夹具/demo 全量在列(当月+统UI翻 均在第 1 页)。
-    expect(textContainingRich('标维支出甲'), findsWidgets, reason: '基线:甲在列');
-    expect(textContainingRich('标维支出丁'), findsWidgets, reason: '基线:丁在列');
-    expect(textContainingRich('统UI翻101'), findsWidgets, reason: '基线:统UI翻101在列');
-    expect(find.text('工资'), findsWidgets, reason: '基线:demo 工资在列');
+    // 「在列/离列」一律对着「从顶滚到底途中出现过的行文字」断言(_rowsSeen):
+    // 列表懒构建,首屏之下的行不滚就不在树上。缺省范围是本月(F81 FR-11),
+    // 一月到四月的「统UI翻*」不在里面;没挂标签的对照行用 demo 的
+    // 「午餐」「工资」。
+    const tagged = ['标维支出甲', '标维支出乙', '标维收入丙'];
+    const watched = ['标维支出甲', '标维支出乙', '标维收入丙', '标维支出丁', '午餐', '工资'];
+
+    // 基线(全部标签):标维四笔 + 无标签的 demo 两笔(工资、午餐)在列。
+    expect(await _rowsSeen(t, watched), containsAll(watched),
+        reason: '基线:标维四笔 + demo 午餐、工资都在列');
 
     // 选「标维重点」:只剩挂标签甲/乙/丙 3 笔(FR-2 标签反查)。
     await pickTag(t, closedLabel: '全部标签', itemLabel: '标维重点');
-    expect(textContainingRich('标维支出甲'), findsWidgets, reason: '重点:甲在列');
-    expect(textContainingRich('标维支出乙'), findsWidgets, reason: '重点:乙在列');
-    expect(textContainingRich('标维收入丙'), findsWidgets, reason: '重点:丙在列');
-    expect(textContainingRich('标维支出丁'), findsNothing, reason: '重点:丁离列');
-    expect(textContainingRich('统UI翻101'), findsNothing, reason: '重点:统UI翻101离列');
-    expect(find.text('工资'), findsNothing, reason: '重点:demo 工资离列');
+    expect(await _rowsSeen(t, watched), tagged.toSet(),
+        reason: '重点:只剩挂标签的三笔,丁和 demo 离列');
     expect(find.text('标维重点'), findsWidgets, reason: '重点:下拉关闭态回显');
 
     // 切「标维次要」:列表翻转成只剩丁 1 笔(下拉切换列表变化)。
     await pickTag(t, closedLabel: '标维重点', itemLabel: '标维次要');
-    expect(textContainingRich('标维支出丁'), findsWidgets, reason: '次要:丁在列');
-    expect(textContainingRich('标维支出甲'), findsNothing, reason: '次要:甲离列');
-    expect(textContainingRich('标维收入丙'), findsNothing, reason: '次要:丙离列');
+    expect(await _rowsSeen(t, watched), {'标维支出丁'}, reason: '次要:只剩丁');
 
-    // 切回「全部标签」:全量恢复(甲乙丙丁 + 无标签夹具/demo)。
+    // 切回「全部标签」:全量恢复(甲乙丙丁 + 无标签 demo)。
     await pickTag(t, closedLabel: '标维次要', itemLabel: '全部标签');
-    expect(textContainingRich('标维支出甲'), findsWidgets, reason: '恢复:甲回列');
-    expect(textContainingRich('标维支出丁'), findsWidgets, reason: '恢复:丁回列');
-    expect(textContainingRich('统UI翻101'), findsWidgets, reason: '恢复:统UI翻101回列');
-    expect(find.text('工资'), findsWidgets, reason: '恢复:demo 工资回列');
+    expect(await _rowsSeen(t, watched), containsAll(watched),
+        reason: '恢复:标维四笔 + demo 午餐、工资都回列');
   });
 
   testWidgets('统UI⑦报表页标签口径:选标签汇总条四数字变化(oracle 夹具)', (t) async {
@@ -559,15 +596,6 @@ void main() {
   });
 }
 
-/// 分页按钮可用性(照 ui_list_filter.pagerBtnEnabled):经 tooltip 定位祖先
-/// IconButton,onPressed null = 禁用态。
-bool pagerBtnEnabled(WidgetTester t, String tooltip) =>
-    t
-        .widget<IconButton>(find.ancestor(
-            of: find.byTooltip(tooltip), matching: find.byType(IconButton)))
-        .onPressed !=
-    null;
-
 /// 账户详情近期交易行(统UI翻\d{3} 精确描述,按渲染顺序)。子串匹配会误计
 /// 同前缀账户名(统UI翻分类 出现在行副标题),故用正则只数行描述本体。
 List<String> detailRowsInOrder(WidgetTester t) => [
@@ -585,6 +613,63 @@ List<String> debtRowsInOrder(WidgetTester t, {bool includeDemo = false}) {
     for (final w in t.widgetList<Text>(find.byType(Text)))
       if (w.data != null && all.contains(w.data)) w.data!,
   ];
+}
+
+/// 页面主 ListView 的 Scrollable(RefreshIndicator 子树;裸 byType(Scrollable)
+/// .first 会命中树序在前的侧栏,拖动无效)。照 ui_list_filter 同名 finder。
+final _listScrollable = find
+    .descendant(
+      of: find.byType(RefreshIndicator),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
+/// 等列表建出来(进页、改筛选之后是真实异步),最多 15 秒。
+Future<void> _waitList(WidgetTester t) async {
+  for (var i = 0; i < 15 && _listScrollable.evaluate().isEmpty; i++) {
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle(const Duration(seconds: 2));
+  }
+  expect(_listScrollable, findsOneWidget, reason: 'sanity:交易列表在');
+}
+
+/// 从顶逐屏滚到底(每屏 400px,小于窗口高度,每一行都会经过视口),回顶,
+/// 返回 [needles] 里在列表子树的文字中出现过的那些。列表懒构建:「全部」
+/// 下有十来行,1 日的 demo「工资」在最后一屏,不滚它就不在树上,「在列」
+/// 「离列」的断言都验不真。回顶直接写滚动位置——往上拖过头顶会拉出
+/// 下拉刷新。
+Future<Set<String>> _rowsSeen(WidgetTester t, List<String> needles) async {
+  await _waitList(t);
+  final seen = <String>{};
+  void collect() {
+    for (final w in t.widgetList<Text>(
+        find.descendant(of: _listScrollable, matching: find.byType(Text)))) {
+      final s = (w.data ?? '') + (w.textSpan?.toPlainText() ?? '');
+      for (final n in needles) {
+        if (s.contains(n)) seen.add(n);
+      }
+    }
+  }
+  Future<void> settle() async {
+    await t.pump(const Duration(milliseconds: 300));
+    await t.pumpAndSettle(const Duration(seconds: 2));
+  }
+  final pos = t.state<ScrollableState>(_listScrollable).position;
+  if (pos.pixels > 0) {
+    pos.jumpTo(0);
+    await settle();
+  }
+  collect();
+  for (var i = 0; i < 12 && pos.pixels < pos.maxScrollExtent - 1; i++) {
+    await t.drag(_listScrollable, const Offset(0, -400));
+    await settle();
+    collect();
+  }
+  if (pos.pixels > 0) {
+    pos.jumpTo(0);
+    await settle();
+  }
+  return seen;
 }
 
 /// 标签下拉切换 helper(F8 FR-2 交易筛选条 / FR-4 报表顶栏共用 TxnTagPicker):

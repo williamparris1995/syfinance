@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/core/widgets/debt_delete_confirm.dart';
@@ -132,22 +134,25 @@ class DebtTypeAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(11),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        initial,
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          color: color,
-          fontFamily: AppTypography.displayFamily,
-          fontFamilyFallback: AppTypography.displayFallback,
+    // F82:不参与页身的选字(spec 的 FR-18)。
+    return SelectionContainer.disabled(
+      child: Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(11),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          initial,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+            color: color,
+            fontFamily: AppTypography.displayFamily,
+            fontFamilyFallback: AppTypography.displayFallback,
+          ),
         ),
       ),
     );
@@ -215,18 +220,21 @@ class DebtCardMetaKv extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label,
-            style: TextStyle(fontSize: 10.5, color: context.yucai.muted)),
-        Text(value,
-            style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: valueColor ?? context.yucai.fg,
-                fontFeatures: AppTypography.tabularFigures)),
-      ],
+    // F82:标签与数值是并排的一对:复制出来是一格(不并的话先排完各格的标签、再排数值)。
+    return CopyCell(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: TextStyle(fontSize: 10.5, color: context.yucai.muted)),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: valueColor ?? context.yucai.fg,
+                  fontFeatures: AppTypography.tabularFigures)),
+        ],
+      ),
     );
   }
 }
@@ -245,34 +253,37 @@ class DebtCardProgressRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pct = (ratio * 100).toStringAsFixed(1);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(label,
-                style: TextStyle(fontSize: 10.5, color: context.yucai.muted)),
-            Text('$pct%',
-                style: TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w600,
-                    color: context.yucai.accentDeep,
-                    fontFeatures: AppTypography.tabularFigures)),
-          ],
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(9999),
-          child: LinearProgressIndicator(
-            value: ratio,
-            minHeight: thin ? 8 : 9,
-            backgroundColor: context.yucai.surfaceAlt,
-            valueColor:
-                AlwaysStoppedAnimation<Color>(context.yucai.accent),
+    // F82:标签与百分比是并排的一对:复制出来是一格。
+    return CopyCell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(label,
+                  style: TextStyle(fontSize: 10.5, color: context.yucai.muted)),
+              Text('$pct%',
+                  style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: context.yucai.accentDeep,
+                      fontFeatures: AppTypography.tabularFigures)),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(9999),
+            child: LinearProgressIndicator(
+              value: ratio,
+              minHeight: thin ? 8 : 9,
+              backgroundColor: context.yucai.surfaceAlt,
+              valueColor:
+                  AlwaysStoppedAnimation<Color>(context.yucai.accent),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -650,17 +661,20 @@ class DebtListStatStrip extends StatelessWidget {
       if (needScroll) {
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minWidth: c.maxWidth),
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < cards.length; i++) ...[
-                    SizedBox(width: 170, child: _StatCard(data: cards[i])),
-                    if (i < cards.length - 1) const SizedBox(width: 14),
+          // F82:横向滚动条是滚动区,里面套一层登记处。
+          child: SelectionTrackerScope(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minWidth: c.maxWidth),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < cards.length; i++) ...[
+                      SizedBox(width: 170, child: _StatCard(data: cards[i])),
+                      if (i < cards.length - 1) const SizedBox(width: 14),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -1159,34 +1173,37 @@ class DebtListOverviewCard extends StatelessWidget {
   }
 
   Widget _bigAmt(BuildContext context, int cents) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Text(currencySymbol(preferred),
-            style: TextStyle(
-                fontSize: 20,
-                color: context.yucai.accent,
-                fontWeight: FontWeight.w700)),
-        const SizedBox(width: 2),
-        Flexible(
-          fit: FlexFit.loose,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              sharedFmtAmtNoSymbol(cents),
+    // F82:货币符与金额是同一个数,复制时接成一格(CopyRun)。
+    return CopyRun(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(currencySymbol(preferred),
               style: TextStyle(
-                fontSize: 30,
-                fontWeight: FontWeight.w700,
-                color: context.yucai.fg,
-                letterSpacing: -0.2,
-                fontFeatures: AppTypography.tabularFigures,
+                  fontSize: 20,
+                  color: context.yucai.accent,
+                  fontWeight: FontWeight.w700)),
+          const SizedBox(width: 2),
+          Flexible(
+            fit: FlexFit.loose,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                sharedFmtAmtNoSymbol(cents),
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w700,
+                  color: context.yucai.fg,
+                  letterSpacing: -0.2,
+                  fontFeatures: AppTypography.tabularFigures,
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1636,7 +1653,10 @@ class DebtListCard extends StatelessWidget {
                 : _narrowFullCard(context),
       );
     }
-    return isSettled ? Opacity(opacity: 0.6, child: card) : card;
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: isSettled ? Opacity(opacity: 0.6, child: card) : card,
+    );
   }
 
   bool get _hasNext =>
@@ -1672,73 +1692,79 @@ class DebtListCard extends StatelessWidget {
                         color: avatarColorFor(debt),
                       ),
                       const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 7,
-                              runSpacing: 4,
-                              children: [
-                                Text(debt.counterparty,
-                                    style: const TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600)),
-                                DebtTypeBadge(
-                                    label: badge.label,
-                                    fg: badge.fg,
-                                    bg: badge.bg),
-                                if (isSettled)
+                      // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                      CopyCell(
+                        child: Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 7,
+                                runSpacing: 4,
+                                children: [
+                                  Text(debt.counterparty,
+                                      style: const TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w600)),
                                   DebtTypeBadge(
-                                      label: '已结清 ✓',
-                                      fg: context.yucai.positive,
-                                      bg: context.yucai.positive.withValues(alpha: 0.10))
-                                else if (isOverdue)
-                                  DebtTypeBadge(
-                                      label: '逾期',
-                                      fg: context.yucai.negative,
-                                      bg: context.yucai.negative.withValues(alpha: 0.10)),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '${sem.cardMetaLentLabel} ${sharedFmtSymbol(debt.totalPrincipalCents, preferred)} · ${sharedFmtDate(debt.startDate)} · ${sharedAmortLabel(debt.amortization)}',
-                              style: TextStyle(
-                                  fontSize: 11.5,
-                                  color: context.yucai.muted,
-                                  fontFeatures: AppTypography.tabularFigures),
-                            ),
-                          ],
+                                      label: badge.label,
+                                      fg: badge.fg,
+                                      bg: badge.bg),
+                                  if (isSettled)
+                                    DebtTypeBadge(
+                                        label: '已结清 ✓',
+                                        fg: context.yucai.positive,
+                                        bg: context.yucai.positive.withValues(alpha: 0.10))
+                                  else if (isOverdue)
+                                    DebtTypeBadge(
+                                        label: '逾期',
+                                        fg: context.yucai.negative,
+                                        bg: context.yucai.negative.withValues(alpha: 0.10)),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '${sem.cardMetaLentLabel} ${sharedFmtSymbol(debt.totalPrincipalCents, preferred)} · ${sharedFmtDate(debt.startDate)} · ${sharedAmortLabel(debt.amortization)}',
+                                style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: context.yucai.muted,
+                                    fontFeatures: AppTypography.tabularFigures),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(width: 12),
-                Expanded(
-                  flex: 9,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(sem.cardRemainingLabel,
-                          style: TextStyle(
-                              fontSize: 9.5,
-                              letterSpacing: 0.5,
-                              color: context.yucai.muted)),
-                      const SizedBox(height: 4),
-                      // 卡大字口径 = 剩余本金(期表本金,与详情 hero/账户页
-                      // Σ债剩余本金同源);本息口径只在总览卡「剩余待还(本息)」。
-                      // 勿把 unpaidInterest 加回卡面 —— 标签是「剩余本金」,
-                      // 值却成本息(dev 2026-10-25 反馈,e8966072 引入)。
-                      GoldAmount(
-                        cents: debt.remainingPrincipalCents,
-                        preferred: preferred,
-                        curSize: 13,
-                        numSize: 19,
-                        numLetterSpacing: -0.1,
-                      ),
-                    ],
+                // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                CopyCell(
+                  child: Expanded(
+                    flex: 9,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(sem.cardRemainingLabel,
+                            style: TextStyle(
+                                fontSize: 9.5,
+                                letterSpacing: 0.5,
+                                color: context.yucai.muted)),
+                        const SizedBox(height: 4),
+                        // 卡大字口径 = 剩余本金(期表本金,与详情 hero/账户页
+                        // Σ债剩余本金同源);本息口径只在总览卡「剩余待还(本息)」。
+                        // 勿把 unpaidInterest 加回卡面 —— 标签是「剩余本金」,
+                        // 值却成本息(dev 2026-10-25 反馈,e8966072 引入)。
+                        GoldAmount(
+                          cents: debt.remainingPrincipalCents,
+                          preferred: preferred,
+                          curSize: 13,
+                          numSize: 19,
+                          numLetterSpacing: -0.1,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),

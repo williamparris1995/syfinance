@@ -10,6 +10,8 @@ import 'package:yucai_client/backup/presentation/bloc/backup_settings_bloc.dart'
 import 'package:yucai_client/backup/presentation/pages/backup_settings_page.dart';
 import 'package:yucai_client/core/error/failures.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements BackupRepository {}
 
 class _SettingsFake extends Fake implements BackupSettings {}
@@ -134,5 +136,32 @@ void main() {
     await t.pumpAndSettle();
 
     expect(find.text('保存失败'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    final repo = _MockRepo();
+    when(() => repo.getCloudSettings())
+        .thenAnswer((_) async => const Right(_enabled24));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '备份频率');
+  });
+
+  testWidgets('F82 全选复制:开关行、频率行各占一行(FR-5)', (t) async {
+    final repo = _MockRepo();
+    when(() => repo.getCloudSettings())
+        .thenAnswer((_) async => const Right(_enabled24));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(copiedLineStartingWith('启用自动备份'),
+        '启用自动备份\t关闭后仅保留手动备份');
+    expect(copiedLineStartingWith('备份频率'),
+        '备份频率\t12h\t24h\t48h\t7 天\t两次自动备份之间的间隔');
   });
 }

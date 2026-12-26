@@ -14,6 +14,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
@@ -25,6 +27,9 @@ import 'package:yucai_client/holding/presentation/bloc/holding_event.dart';
 import 'package:yucai_client/holding/presentation/widgets/holding_module_tabs.dart';
 import 'package:go_router/go_router.dart';
 import 'package:yucai_client/holding/presentation/pages/holdings_page.dart';
+import 'package:yucai_client/holding/presentation/widgets/holding_pie_chart.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 /// 包一层 GoRouter(holdings_page 其他部分仍可能用 GoRouterState.of,保留祖先)。
 Widget _routed(Widget child) => MaterialApp.router(
@@ -541,5 +546,148 @@ void main() {
       expect(find.text('SYM19'), findsOneWidget);
       expect(find.text('SYM01'), findsOneWidget);
     });
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '贵州茅台');
+  });
+
+  testWidgets('F82 全选复制:每张持仓卡占一行,页签各是一格(FR-5)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(lastCopied!.split('\n').first,
+        '持仓列表\tSecurity 管理\t收益统计\t投资目标',
+        reason: '页签文字各是一格');
+    expect(copiedLineStartingWith('全部 2'), '全部 2\t股票 1\tETF 1',
+        reason: '类型筛选条上的文字各是一格');
+    expect(
+        copiedLineStartingWith('600519'),
+        '600519 股票 贵州茅台\t¥200,000.00 现价 ¥20000.00\t+1.76%\t持有量 100\t成本价 ¥17000.00\t盈亏 +¥30,000.00');
+  });
+
+
+  // 类型筛选条是横向的按需构建列表:窄窗口下滚出屏幕(连预建区)的片,全选时也要
+  // 建出来选上——FR-10 写的是「全部已加载的文字」(用户 2026-12-16 裁定)。
+  testWidgets('F82 窄窗口:类型筛选条滚出屏幕的片,全选也选得到(FR-10)', (t) async {
+    // 240 宽(预建区在屏外还有 250):八片排不下,最后几片滚出预建区。
+    t.view.physicalSize = const Size(240, 1600);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final List<Holding> everyType = <Holding>[
+      for (final SecurityType type in SecurityType.values)
+        _holding(
+          id: 'h-${type.name}',
+          symbol: 'S-${type.name}',
+          name: 'N-${type.name}',
+          type: type,
+          quantity: 1,
+          avgCostCents: 100,
+          marketValueCents: 100,
+          unrealizedPnlCents: 0,
+        ),
+    ];
+    await t.pumpWidget(_harness(everyType));
+    await t.pumpAndSettle();
+    expect(find.text('其他 1', skipOffstage: false), findsNothing,
+        reason: '夹具前提:筛选条的最后一片在屏外,平时没有建出来');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+    // 这么窄的窗口里,页面上的统计卡会溢出(与这条用例无关的版面问题,改动前就有):
+    // 把溢出异常取走,不让它判这条用例失败。
+    while (t.takeException() != null) {}
+
+    expect(
+        copiedLineStartingWith('全部 7'),
+        '全部 7\t股票 1\t基金 1\tETF 1\t债券 1\t黄金 1\t期权 1\t其他 1',
+        reason: '全选把滚出屏幕的片也建出来选上');
+  });
+
+  testWidgets('F82 手机宽度:统计四格各是一格,全选复制时格间是制表符', (t) async {
+    t.view.physicalSize = mobile;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(copiedLineStartingWith('总市值'), startsWith('总市值\t'),
+        reason: '网格里每一格的文字各自是一段');
+  });
+
+  testWidgets('F82 持仓占比图里的数字选不中;图旁边的卡片能拖选(FR-18)',
+      (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(holdings));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+    final Rect chart = t.getRect(find.byType(HoldingPieChart));
+    expect(
+        find.descendant(
+            of: find.byType(HoldingPieChart), matching: find.byType(Text)),
+        findsWidgets,
+        reason: '夹具前提:图里有文字');
+    // 登记表里各段的矩形是它自己的局部坐标:先换到窗口坐标,再与图的框比。
+    expect(
+        c.registry.pieces.where((SelectionPiece piece) => piece.selectable
+            .boundingBoxes
+            .any((Rect r) {
+              final Rect g = MatrixUtils.transformRect(
+                  piece.selectable.getTransformTo(null), r);
+              return chart.contains(g.topLeft) && chart.contains(g.bottomRight);
+            })),
+        isEmpty,
+        reason: '图里的文字不参与选字');
+
+    await expectPageBodySelectable(t, '贵州茅台');
+
+    // 行为上也核:在图里拖一道拖不出选区;全选复制出来的格里没有只属于图的文字。
+    await dragSelectPoints(
+        t, chart.center, Offset(chart.right - 30, chart.center.dy));
+    expect(c.hasSelection, isFalse, reason: '图里的数字选不中');
+    final List<String> chartTexts = t
+        .widgetList<Text>(find.descendant(
+            of: find.byType(HoldingPieChart), matching: find.byType(Text)))
+        .map((Text w) => w.data ?? w.textSpan!.toPlainText())
+        .toList();
+    await markClipboard();
+    await selectAllFromController(t);
+    await pressCtrlC(t);
+    expect(lastCopied, contains('贵州茅台'), reason: '夹具前提:页身上的文字复制得出来');
+    final Set<String> cells = lastCopied!.split(RegExp(r'[\t\n]')).toSet();
+    int checked = 0;
+    for (final String chartText in chartTexts.toSet()) {
+      // 这段文字在整页上只出现在图里时才拿来核(持仓的名称列表里也有)。
+      if (find.text(chartText).evaluate().length !=
+          chartTexts.where((String s) => s == chartText).length) {
+        continue;
+      }
+      expect(cells, isNot(contains(chartText)),
+          reason: '饼图里的「$chartText」不该被复制走');
+      checked++;
+    }
+    expect(checked, greaterThan(0), reason: '夹具前提:图里有只属于它的文字');
   });
 }

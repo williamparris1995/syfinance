@@ -229,7 +229,7 @@ void main() {
       // Guard: all three facets empty(空账号 → readyToUpload,ADR-1 内部同链)。
       when(() => accounts.list()).thenAnswer((_) async => const Right([]));
 
-      when(() => txnRepo.list(any())).thenAnswer((_) async => const Right(
+      when(() => txnRepo.listFromServer(any())).thenAnswer((_) async => const Right(
           ListTransactionsResult(transactions: [], totalCount: 0)));
       when(() => holdingRepo.listHoldings(
               accountId: any(named: 'accountId')))
@@ -394,7 +394,7 @@ void main() {
             )),
         boundTxn,
       ];
-      when(() => txnRepo.list(any())).thenAnswer((_) async =>
+      when(() => txnRepo.listFromServer(any())).thenAnswer((_) async =>
           Right(ListTransactionsResult(
               transactions: remoteTxns, totalCount: remoteTxns.length)));
       registerGetItMock<AccountRepository>(accounts);
@@ -429,7 +429,7 @@ void main() {
       // (remote unreachable) → catch-degrade → the last mirror stands.
       when(() => accounts.list())
           .thenAnswer((_) async => throw Exception('offline at logout'));
-      when(() => txnRepo.list(any()))
+      when(() => txnRepo.listFromServer(any()))
           .thenAnswer((_) async => throw Exception('offline at logout'));
       when(() => remoteDs.list())
           .thenAnswer((_) async => throw Exception('offline at logout'));

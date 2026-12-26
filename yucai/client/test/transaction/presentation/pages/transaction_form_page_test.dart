@@ -6,7 +6,8 @@
 //   - 1440  → desktop → two columns (form | preview side by side, preview 360px)
 //
 // Plus: type tabs switch card1 mode (3 mode 互斥); submit guard rejects empty
-// amount; quick chips append to amount; tags chip-row toggles; preview is live.
+// amount; quick chips append to amount; tags chip-row toggles; preview is live;
+// 复制交易时日期与时间默认取当前(编辑模式沿用原交易)。
 //
 // The bloc is wired via BlocProvider with a fake repo pair (no DI / no gRPC).
 //
@@ -25,6 +26,8 @@ import 'package:yucai_client/account/domain/repositories/account_repository.dart
 import 'package:yucai_client/account/domain/usecases/create_account_usecase.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/data_refresh.dart';
+import 'package:yucai_client/core/widgets/date_picker_input.dart';
+import 'package:yucai_client/core/widgets/time_picker_input.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
 import 'package:yucai_client/template/domain/entities/template_entity.dart';
@@ -34,8 +37,22 @@ import 'package:yucai_client/transaction/domain/repositories/transaction_reposit
 import 'package:yucai_client/transaction/presentation/bloc/transaction_form_bloc.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_form_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _FakeAccountRepo extends Mock implements AccountRepository {}
+
+/// 时间框里 HH:MM 的值、日期框里 yyyy-MM-dd 的值(各一处)。
+final _timeValue = find.descendant(
+    of: find.byType(TimePickerInput),
+    matching: find.textContaining(RegExp(r'^\d{2}:\d{2}$')));
+final _dateValue = find.descendant(
+    of: find.byType(DatePickerInput),
+    matching: find.textContaining(RegExp(r'^\d{4}-\d{2}-\d{2}$')));
+
+/// 「现在」钮(F81 收尾裁定⑫):「交易详情」分组标题行右端的一枚快捷钮,
+/// 在两个输入框外面。
+final _nowButton = find.text('现在');
 
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
 
@@ -226,14 +243,14 @@ void main() {
   /// Pumps the page inside a BlocProvider at a fixed viewport width. Also
   /// awaits the async account load so the form is rendered.
   Future<void> pumpPage(WidgetTester tester, double width,
-      {String? initialAccountId}) async {
-    await tester.binding.setSurfaceSize(Size(width, 1000));
+      {double height = 1000, String? initialAccountId}) async {
+    await tester.binding.setSurfaceSize(Size(width, height));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final bloc = TransactionFormBloc(txnRepo, accountRepo)
       ..add(const LoadAccountsRequested());
     await tester.pumpWidget(
       MediaQuery(
-        data: MediaQueryData(size: Size(width, 1000)),
+        data: MediaQueryData(size: Size(width, height)),
         child: MaterialApp(
           home: TransactionFormPage(
               bloc: bloc, initialAccountId: initialAccountId),
@@ -267,6 +284,36 @@ void main() {
     // preview + hint
     expect(find.text('复式分录预览'), findsOneWidget);
     expect(find.text('录入提示'), findsOneWidget);
+  });
+
+  testWidgets('窄屏(390):交易日期、交易时间上下排,值和「现在」钮都不折行', (tester) async {
+    await pumpPage(tester, 390);
+    final dateBox = tester.getRect(find.byType(DatePickerInput));
+    final timeBox = tester.getRect(find.byType(TimePickerInput));
+    // 原型 .frow 在窄屏是单列:时间框排在日期框下面,同宽、同一条左边。
+    expect(timeBox.top, greaterThanOrEqualTo(dateBox.bottom),
+        reason: '时间框排在日期框下面');
+    expect(timeBox.left, moreOrLessEquals(dateBox.left, epsilon: 0.5),
+        reason: '与日期框同一条左边');
+    expect(timeBox.width, moreOrLessEquals(dateBox.width, epsilon: 0.5),
+        reason: '与日期框同宽');
+    // 并排时每个框只有 160 来像素:时间值被「现在」钮挤成两行,日期值也折行。
+    expect(tester.getSize(_timeValue).height, lessThan(30),
+        reason: '时间值不折行');
+    expect(tester.getSize(_nowButton).height, lessThan(40),
+        reason: '「现在」钮不折行');
+    expect(tester.getSize(_dateValue).height, lessThan(30),
+        reason: '日期值不折行');
+  });
+
+  testWidgets('宽屏(1440):交易日期、交易时间并排', (tester) async {
+    await pumpPage(tester, 1440);
+    final dateBox = tester.getRect(find.byType(DatePickerInput));
+    final timeBox = tester.getRect(find.byType(TimePickerInput));
+    expect(timeBox.left, greaterThan(dateBox.right),
+        reason: '时间框在日期框右边');
+    expect(timeBox.top, moreOrLessEquals(dateBox.top, epsilon: 0.5),
+        reason: '两框顶边齐平');
   });
 
   testWidgets('mobile & tablet are single-column (form above preview)', (tester) async {
@@ -932,4 +979,337 @@ void main() {
       expect(find.text('交易对象 / 商户'), findsOneWidget);
     });
   });
+
+  // ───── 复制交易:沿用原交易的日期与时间;时间框里的「现在」钮 ─────
+  // F81 收尾裁定⑪(2026-12-23):复制不再把日期、时间改成当前(推翻
+  // 2026-12-11 的开发反馈与规格 FR-19 原文);要当前时间,点时间框里的「现在」。
+  group('复制交易', () {
+    // 源交易的日期与时间都明显不是「现在」:复制后应原样带出。
+    final source = Transaction(
+      id: 'src-1',
+      transactionDate: DateTime(2020, 1, 2),
+      transactionTime: DateTime(2020, 1, 2, 8, 5),
+      description: '往年的午饭',
+      entries: const [
+        TransactionEntry(accountId: 'food', debitCents: 3500, creditCents: 0),
+        TransactionEntry(accountId: 'cash', debitCents: 0, creditCents: 3500),
+      ],
+    );
+
+    String ymd(DateTime d) =>
+        '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+    String hhmm(DateTime d) =>
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+    /// 表单里现在显示的日期文字与时间文字。
+    ({String date, String time}) shownOf(WidgetTester tester) {
+      // 字段里除值文字外还有标签文字(InputDecorator 的 labelText),按格式取。
+      String fieldText(Type field, RegExp pattern) => tester
+          .widgetList<Text>(find.descendant(
+              of: find.byType(field), matching: find.byType(Text)))
+          .map((t) => t.data ?? '')
+          .singleWhere(pattern.hasMatch);
+      return (
+        date: fieldText(DatePickerInput, RegExp(r'^\d{4}-\d{2}-\d{2}$')),
+        time: fieldText(TimePickerInput, RegExp(r'^\d{2}:\d{2}$')),
+      );
+    }
+
+    /// 以复制([isCopy] 为真)或编辑模式挂起表单,返回挂好后表单里显示的
+    /// 日期文字与时间文字。
+    Future<({String date, String time})> pumpExisting(
+        WidgetTester tester, {required bool isCopy}) async {
+      when(() => tagRepo.getTransactionTags('src-1'))
+          .thenAnswer((_) async => const dartz.Right(<Tag>[]));
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bloc = TransactionFormBloc(txnRepo, accountRepo)
+        ..add(const LoadAccountsRequested());
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(1440, 1000)),
+          child: MaterialApp(
+            home: TransactionFormPage(
+                bloc: bloc, existing: source, isCopy: isCopy),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return shownOf(tester);
+    }
+
+    testWidgets('复制:日期与时间沿用原交易,不取当前', (tester) async {
+      final shown = await pumpExisting(tester, isCopy: true);
+
+      expect(shown.date, '2020-01-02', reason: '日期与原交易相同');
+      expect(shown.time, '08:05', reason: '时间与原交易相同');
+      // 裁定③的「取当前」小字随之撤掉。
+      expect(find.text('取当前'), findsNothing);
+    });
+
+    testWidgets('复制:不改直接保存,提交的是原交易的日期与时间', (tester) async {
+      await pumpExisting(tester, isCopy: true);
+      when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
+          dartz.Right(Transaction(
+              id: 'copy-1',
+              transactionDate: DateTime(2020, 1, 2),
+              entries: const [])));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final captured =
+          verify(() => txnRepo.recordExpense(captureAny())).captured;
+      final p = captured.single as RecordExpenseParams;
+      expect(ymd(p.transactionDate), '2020-01-02',
+          reason: '提交的日期与原交易相同');
+      final submitted = DateTime.parse(p.transactionTime).toLocal();
+      expect(hhmm(submitted), '08:05', reason: '提交的时间与原交易相同');
+      // 复制走新建,不是更新。
+      verifyNever(() => txnRepo.update(any()));
+    });
+
+    // 「现在」钮(F81 收尾裁定⑪):一键把日期、时间都设成当前。
+    testWidgets('复制:点「现在」钮,日期、时间都变成当前;保存提交的也是当前',
+        (tester) async {
+      await pumpExisting(tester, isCopy: true);
+      final before = DateTime.now();
+      await tester.tap(_nowButton);
+      await tester.pumpAndSettle();
+      final after = DateTime.now();
+
+      final shown = shownOf(tester);
+      // 表单是在 before 与 after 之间改的;恰好跨过零点或分钟进位时,两个值都算对。
+      expect({ymd(before), ymd(after)}, contains(shown.date),
+          reason: '日期变成今天');
+      expect({hhmm(before), hhmm(after)}, contains(shown.time),
+          reason: '时间变成当前');
+      // 点的是钮,不是在开时间选择器。
+      expect(find.byType(TimePickerDialog), findsNothing);
+
+      when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
+          dartz.Right(Transaction(
+              id: 'copy-1',
+              transactionDate: DateTime.now(),
+              entries: const [])));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final p = verify(() => txnRepo.recordExpense(captureAny()))
+          .captured
+          .single as RecordExpenseParams;
+      expect({ymd(before), ymd(after)}, contains(ymd(p.transactionDate)),
+          reason: '提交的日期是今天');
+      // 与在日期框里选日期同口径:归一化成 UTC 零点(F38)。
+      expect(p.transactionDate.isUtc, isTrue, reason: '提交的日期是 UTC 的');
+      expect((p.transactionDate.hour, p.transactionDate.minute), (0, 0),
+          reason: '提交的日期是零点');
+      final submitted = DateTime.parse(p.transactionTime).toLocal();
+      expect({hhmm(before), hhmm(after)}, contains(hhmm(submitted)),
+          reason: '提交的时间是当前');
+    });
+
+    // 原交易没有时间:日期照原交易,时间框没有可沿用的,仍是当前时刻(编辑一直如此)。
+    testWidgets('复制:原交易没有时间时,日期沿用原交易、时间是当前时刻', (tester) async {
+      when(() => tagRepo.getTransactionTags('src-1')).thenAnswer(
+          (_) async => const dartz.Right(<Tag>[]));
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bloc = TransactionFormBloc(txnRepo, accountRepo)
+        ..add(const LoadAccountsRequested());
+      final before = DateTime.now();
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(1440, 1000)),
+          child: MaterialApp(
+            home: TransactionFormPage(
+                bloc: bloc,
+                existing: Transaction(
+                  id: 'src-1',
+                  transactionDate: DateTime(2020, 1, 2),
+                  description: '往年的午饭',
+                  entries: const [
+                    TransactionEntry(
+                        accountId: 'food', debitCents: 3500, creditCents: 0),
+                    TransactionEntry(
+                        accountId: 'cash', debitCents: 0, creditCents: 3500),
+                  ],
+                ),
+                isCopy: true),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final after = DateTime.now();
+
+      final shown = shownOf(tester);
+      expect(shown.date, '2020-01-02', reason: '日期与原交易相同');
+      expect({hhmm(before), hhmm(after)}, contains(shown.time),
+          reason: '原交易没有时间,时间框是当前时刻');
+    });
+
+    // F81 FR-19(整功能评审 G1-Sp-5):复制出来的表单里金额、描述、账户、
+    // 分类与原交易相同——提交时逐项与源交易比。
+    testWidgets('复制:不改直接保存,金额、描述、账户、分类与原交易相同(F81 FR-19)',
+        (tester) async {
+      await pumpExisting(tester, isCopy: true);
+      expect(find.text('往年的午饭'), findsOneWidget, reason: '描述预填');
+      when(() => txnRepo.recordExpense(any())).thenAnswer((_) async =>
+          dartz.Right(Transaction(
+              id: 'copy-1',
+              transactionDate: DateTime.now(),
+              entries: const [])));
+      await tester.ensureVisible(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+
+      final p = verify(() => txnRepo.recordExpense(captureAny()))
+          .captured
+          .single as RecordExpenseParams;
+      expect(p.amountCents, 3500, reason: '金额与原交易相同');
+      expect(p.description, '往年的午饭', reason: '描述与原交易相同');
+      expect(p.assetAccountId, 'cash', reason: '账户与原交易相同');
+      expect(p.expenseAccountId, 'food', reason: '分类与原交易相同');
+    });
+
+    // F81 FR-19「取消」:复制模式下不保存就关闭,交易的数量不变(复制走新建,
+    // 关掉表单不应留下任何写入)。
+    testWidgets('复制:不保存就关闭,不产生新交易(F81 FR-19)', (tester) async {
+      when(() => tagRepo.getTransactionTags('src-1'))
+          .thenAnswer((_) async => const dartz.Right(<Tag>[]));
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final bloc = TransactionFormBloc(txnRepo, accountRepo)
+        ..add(const LoadAccountsRequested());
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  // 表单要能 pop 回去,所以压在一个基座页上。
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => MediaQuery(
+                        data: const MediaQueryData(size: Size(1440, 1000)),
+                        child: TransactionFormPage(
+                            bloc: bloc, existing: source, isCopy: true),
+                      ),
+                    ),
+                  ),
+                  child: const Text('打开表单'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开表单'));
+      await tester.pumpAndSettle();
+      expect(find.text('往年的午饭'), findsOneWidget, reason: '表单照原交易预填');
+
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('打开表单'), findsOneWidget, reason: '关掉了表单');
+      expect(find.text('往年的午饭'), findsNothing);
+      verifyNever(() => txnRepo.recordExpense(any()));
+      verifyNever(() => txnRepo.recordIncome(any()));
+      verifyNever(() => txnRepo.recordTransfer(any()));
+      verifyNever(() => txnRepo.update(any()));
+    });
+
+    testWidgets('编辑:日期与时间仍沿用原交易', (tester) async {
+      final shown = await pumpExisting(tester, isCopy: false);
+      expect(shown.date, '2020-01-02');
+      expect(shown.time, '08:05');
+    });
+
+    testWidgets('编辑:点「现在」把原交易的日期、时间改成当前', (tester) async {
+      expect((await pumpExisting(tester, isCopy: false)).date, '2020-01-02');
+      final before = DateTime.now();
+      await tester.tap(_nowButton);
+      await tester.pumpAndSettle();
+      final after = DateTime.now();
+
+      final shown = shownOf(tester);
+      expect({ymd(before), ymd(after)}, contains(shown.date),
+          reason: '日期变成今天');
+      expect({hhmm(before), hhmm(after)}, contains(shown.time),
+          reason: '时间变成当前');
+      expect(find.byType(TimePickerDialog), findsNothing);
+    });
+  });
+
+  // 「现在」钮的位置(F81 收尾裁定⑫,2026-12-23 用户裁定):不放输入框里面,
+  // 放在「交易详情」分组标题行的右端;新建、编辑、复制是同一个表单,都带。
+  // 用户看过行业做法的调研和五个候选的真应用对比图之后选的这个位置。
+  void expectNowButtonInHeader(WidgetTester tester) {
+    expect(_nowButton, findsOneWidget);
+    final button = tester.getRect(_nowButton);
+    final title = tester.getRect(find.text('交易详情'));
+    final dateBox = tester.getRect(find.byType(DatePickerInput));
+    expect(button.center.dy, moreOrLessEquals(title.center.dy, epsilon: 3),
+        reason: '与「交易详情」标题同一行');
+    expect(button.left, greaterThan(title.right), reason: '在标题右边');
+    expect(button.bottom, lessThanOrEqualTo(dateBox.top),
+        reason: '在日期框上方:不在输入框里');
+    final timeBox = tester.getRect(find.byType(TimePickerInput));
+    // 整枚钮(连边框)的范围:钮外套着提示,按提示文字找。
+    final chip = tester.getRect(find.byTooltip('把日期和时间设成当前'));
+    expect(chip.right, moreOrLessEquals(timeBox.right, epsilon: 1),
+        reason: '贴着这一行内容的最右边');
+    expect(chip.contains(button.center), isTrue, reason: '文字在钮里面');
+    expect(
+        find.descendant(
+            of: find.byType(TimePickerInput), matching: find.text('现在')),
+        findsNothing,
+        reason: '时间框里没有「现在」');
+    expect(
+        find.descendant(
+            of: find.byType(DatePickerInput), matching: find.text('现在')),
+        findsNothing,
+        reason: '日期框里没有「现在」');
+  }
+
+  testWidgets('新建:「现在」钮在「交易详情」标题行的右端,不在输入框里', (tester) async {
+    await pumpPage(tester, 1440);
+    expectNowButtonInHeader(tester);
+  });
+
+  testWidgets('窄屏(390):「现在」钮同样在「交易详情」标题行的右端', (tester) async {
+    await pumpPage(tester, 390);
+    expectNowButtonInHeader(tester);
+  });
+  // ───────────────────── F82: 表单页不参与选字 ─────────────────────
+
+  // 守护用例(FR-18):记一笔表单里没有页面级组件,说明文字上拖选不出选区,按
+  // Ctrl+C 也复制不到东西。录入提示在表单和预览的下面,窗口要够高。
+  testWidgets('F82 表单里的说明文字上拖选:没有选中任何文字(FR-18)', (tester) async {
+    await pumpPage(tester, 1024, height: 3000);
+    expect(find.byType(PageTextSelection), findsNothing,
+        reason: '夹具前提:表单页里没有页面级组件');
+    for (final String note in <String>[
+      '录入提示',
+      '金额支持小数与千分位；保存后该分录将自动过账至对应账户，并在月度报表与对账单中体现。',
+      '（可多选）',
+    ]) {
+      final Finder finder = find.text(note);
+      expect(finder.hitTestable(), findsOneWidget,
+          reason: '夹具前提:「$note」在屏上');
+
+      installClipboardMock(tester);
+      resumeLifecycle(tester);
+      await markClipboard();
+      await dragSelectText(tester, finder);
+      await pressCtrlC(tester);
+      expect(lastCopied, '@',
+          reason: '在「$note」上拖选、按 Ctrl+C:剪贴板还是记号,没有选中任何文字');
+    }
+  });
+
 }

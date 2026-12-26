@@ -5,6 +5,8 @@ import 'package:yucai_client/app/route_observer.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/di/injection.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/debt_list_widgets.dart';
 import 'package:yucai_client/core/widgets/debt_view_semantics.dart';
@@ -123,25 +125,28 @@ class _ReceivablesPageState extends State<ReceivablesPage> with RouteAware {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocBuilder<DebtBloc, DebtState>(
-        builder: (context, state) {
-          final debts = _debtsOf(state);
-          final loading = state is DebtLoading && debts.isEmpty;
-          if (loading) return const Center(child: CircularProgressIndicator());
-          if (debts.isEmpty) {
-            // F63 FR-1 错误/空态分治(镜像 debts_page)。
-            if (state is DebtError && state.last.isEmpty) {
-              return ErrorRetryView(
-                message: state.message,
-                onRetry: () => context
-                    .read<DebtBloc>()
-                    .add(const LoadDebtsRequested(typeFilter: DebtType.borrowedOut)),
-              );
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocBuilder<DebtBloc, DebtState>(
+          builder: (context, state) {
+            final debts = _debtsOf(state);
+            final loading = state is DebtLoading && debts.isEmpty;
+            if (loading) return const Center(child: CircularProgressIndicator());
+            if (debts.isEmpty) {
+              // F63 FR-1 错误/空态分治(镜像 debts_page)。
+              if (state is DebtError && state.last.isEmpty) {
+                return ErrorRetryView(
+                  message: state.message,
+                  onRetry: () => context
+                      .read<DebtBloc>()
+                      .add(const LoadDebtsRequested(typeFilter: DebtType.borrowedOut)),
+                );
+              }
+              return _emptyState();
             }
-            return _emptyState();
-          }
-          return _content(debts);
-        },
+            return _content(debts);
+          },
+        ),
       ),
     );
   }
@@ -217,88 +222,91 @@ class _ReceivablesPageState extends State<ReceivablesPage> with RouteAware {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              DebtListOverviewCard(
-                sem: _sem,
-                preferred: preferred,
-                totalPrincipal: totalPrincipal,
-                totalRemaining: totalRemaining,
-                totalCollected: totalCollected,
-                count: filtered.length,
-                overallRatio: overallRatio,
-                nextCollectDate: nextCollectDate,
-                trendCents: _summary?.principalTrendCents,
-                newCountThisMonth: _summary?.newCountThisMonth ?? 0,
-                pendingInterestCents: _summary?.pendingInterestCents,
-                nextPayment: _summary?.nextPaymentDate == null
-                    ? null
-                    : OvNextPayment(
-                        date: _summary!.nextPaymentDate!,
-                        counterparty: _summary!.nextPaymentCounterparty,
-                        periodNo: _summary!.nextPaymentPeriodNo,
-                        amountCents: _summary!.nextPaymentAmountCents,
-                      ),
-                firstId: debts.isEmpty ? null : debts.first.id,
-                unpaidInterestCents: totalUnpaidInterest,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              DebtListStatStrip(cards: _statCards(filtered, preferred, totalUnpaidInterest)),
-              const SizedBox(height: AppSpacing.lg),
-              // F9 FR-4 共享查询控件条(搜索 + 排序;无分页条 —— 矩阵定案)。
-              DebtSearchSortBar(
-                searchText: _search,
-                sortKey: _sortKey,
-                sortDir: _sortDir,
-                onSearchCommit: (v) => setState(() => _search = v),
-                onSortChanged: (k, d) => setState(() {
-                  _sortKey = k;
-                  _sortDir = d;
-                }),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              // 分类筛选 chips(全部 + ReceivableSubtypes)。
-              DebtSubtypeChips(
-                labels: ReceivableSubtypes.labels,
-                selected: _subtype,
-                onChanged: (v) => setState(() => _subtype = v),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _sectionHeadWithFilter(searched.length),
-              const SizedBox(height: AppSpacing.sm),
-              if (filtered.isEmpty)
-                Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Center(
-                    child: Text('该筛选下无债权',
-                        style:
-                            TextStyle(color: context.yucai.muted, fontSize: 12)),
-                  ),
-                )
-              else
-                Column(
-                  // key 供测试把列表断言与 overview callout(summary 驱动,
-                  // 不随筛选变化)区分开。
-                  key: const ValueKey('debtListItems'),
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < filtered.length; i++) ...[
-                      DebtListCard(
-                        sem: _sem,
-                        debt: filtered[i],
-                        preferred: preferred,
-                        badgeFor: _badgeFor,
-                        avatarColorFor: _avatarColorFor,
-                      ),
-                      if (i < filtered.length - 1) const SizedBox(height: 10),
-                    ],
-                  ],
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DebtListOverviewCard(
+                  sem: _sem,
+                  preferred: preferred,
+                  totalPrincipal: totalPrincipal,
+                  totalRemaining: totalRemaining,
+                  totalCollected: totalCollected,
+                  count: filtered.length,
+                  overallRatio: overallRatio,
+                  nextCollectDate: nextCollectDate,
+                  trendCents: _summary?.principalTrendCents,
+                  newCountThisMonth: _summary?.newCountThisMonth ?? 0,
+                  pendingInterestCents: _summary?.pendingInterestCents,
+                  nextPayment: _summary?.nextPaymentDate == null
+                      ? null
+                      : OvNextPayment(
+                          date: _summary!.nextPaymentDate!,
+                          counterparty: _summary!.nextPaymentCounterparty,
+                          periodNo: _summary!.nextPaymentPeriodNo,
+                          amountCents: _summary!.nextPaymentAmountCents,
+                        ),
+                  firstId: debts.isEmpty ? null : debts.first.id,
+                  unpaidInterestCents: totalUnpaidInterest,
                 ),
-            ],
+                const SizedBox(height: AppSpacing.md),
+                DebtListStatStrip(cards: _statCards(filtered, preferred, totalUnpaidInterest)),
+                const SizedBox(height: AppSpacing.lg),
+                // F9 FR-4 共享查询控件条(搜索 + 排序;无分页条 —— 矩阵定案)。
+                DebtSearchSortBar(
+                  searchText: _search,
+                  sortKey: _sortKey,
+                  sortDir: _sortDir,
+                  onSearchCommit: (v) => setState(() => _search = v),
+                  onSortChanged: (k, d) => setState(() {
+                    _sortKey = k;
+                    _sortDir = d;
+                  }),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                // 分类筛选 chips(全部 + ReceivableSubtypes)。
+                DebtSubtypeChips(
+                  labels: ReceivableSubtypes.labels,
+                  selected: _subtype,
+                  onChanged: (v) => setState(() => _subtype = v),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _sectionHeadWithFilter(searched.length),
+                const SizedBox(height: AppSpacing.sm),
+                if (filtered.isEmpty)
+                  Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(
+                      child: Text('该筛选下无债权',
+                          style:
+                              TextStyle(color: context.yucai.muted, fontSize: 12)),
+                    ),
+                  )
+                else
+                  Column(
+                    // key 供测试把列表断言与 overview callout(summary 驱动,
+                    // 不随筛选变化)区分开。
+                    key: const ValueKey('debtListItems'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < filtered.length; i++) ...[
+                        DebtListCard(
+                          sem: _sem,
+                          debt: filtered[i],
+                          preferred: preferred,
+                          badgeFor: _badgeFor,
+                          avatarColorFor: _avatarColorFor,
+                        ),
+                        if (i < filtered.length - 1) const SizedBox(height: 10),
+                      ],
+                    ],
+                  ),
+              ],
+            ),
           ),
         ),
       ),

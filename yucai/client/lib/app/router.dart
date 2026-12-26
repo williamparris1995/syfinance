@@ -88,7 +88,9 @@ import 'package:yucai_client/transaction/presentation/pages/category_management_
 import 'package:yucai_client/transaction/presentation/pages/transaction_detail_page.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/pages/transactions_page.dart';
+import 'package:yucai_client/transaction/presentation/txn_entry_intent.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
 
 /// Bind-only route prefixes: cloud/session-bound pages guests may not open.
 /// Business routes are guest-accessible (offline-first, R6 FR-2); the server
@@ -123,6 +125,9 @@ GoRouter buildRouter(
   // F22 ADR-4:首关对话框 context 源 —— 每次构建换新 key(见全局声明注),
   // 并同步全局变量供 contextResolver 读取。
   rootNavigatorKey = GlobalKey<NavigatorState>();
+  // F81 FR-12:交易记录页离开时的筛选——页面被「分类管理」换掉、再从侧栏
+  // 回来是新建的,首查按它发(见 TxnListMemory)。
+  final txnListMemory = TxnListMemory();
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     observers: [routeObserver],
@@ -251,8 +256,10 @@ GoRouter buildRouter(
                             create: (_) {
                               final b = TransactionBloc(
                                   getIt<TransactionRepository>());
+                              // F84:近期交易每批 50 笔,与交易记录页用同一个常量。
                               b.add(LoadTransactionsRequested(
-                                  filter: TxnFilterState(accountId: id)));
+                                  filter: TxnFilterState(accountId: id),
+                                  pageSize: txnListPageSize));
                               b.add(LoadSummaryRequested(
                                   year: now.year,
                                   month: now.month,
@@ -286,27 +293,26 @@ GoRouter buildRouter(
                 // → 运行时崩。把 provide 提到路由层后，页面 build 直接返回
                 // _TransactionsView，State.context 一定在 Provider 下。
                 //
-                // F8 FR-3/ADR-4:extra 携 tagId(标签页卡 tap push 而来,照
-                // /holdings/trade Map extra 先例)→ 初始 filter 注入
-                // TransactionsPage(首查 list + summary 请求同口径);无 extra
-                // = 默认 TxnFilterState(),行为逐位不变(NFR)。
+                // F81 ADR-9:入口经路由参数带「进入意图」(翻译见
+                // txn_entry_intent.dart)—— 首页「查看本月交易」(重置为本月)、
+                // 账户详情页「查看本账户本月交易」(该账户加本月)、标签页的
+                // 标签卡(该标签加全部时间,照旧 push,照 /holdings/trade Map
+                // extra 先例)。没有 extra(侧栏、命令面板、详情页删除后回
+                // 列表)= 没有意图:页面已挂载时不动;新建时首查取离开时的
+                // 筛选(FR-12,见 txnListMemory),本次运行还没打开过交易记录页
+                // 才是本页缺省、范围是本月(F81 FR-11)。
+                //
+                // 页面已经挂载时(分支常驻)带着新的入口意图再 go 到这里(路由
+                // 参数变了):构建函数重跑,但下面的 bloc 不会被重建(只创建
+                // 一次),新的意图经页面的 didUpdateWidget 送达,由页面按序号
+                // 决定要不要重新加载;路由参数没变时页面根本不会被重建。
                 builder: (context, state) {
-                  final extraTagId = state.extra is Map
-                      ? (state.extra as Map)['tagId'] as String?
-                      : null;
-                  // 账户详情「查看全部」携 accountId 预筛(照 tagId 先例;
-                  // 调用方须 push —— go 复用 IndexedStack 已建分支会忽略
-                  // extra)。
-                  final extraAccountId = state.extra is Map
-                      ? (state.extra as Map)['accountId'] as String?
-                      : null;
-                  var initialFilter = const TxnFilterState();
-                  if (extraTagId != null && extraTagId.isNotEmpty) {
-                    initialFilter = TxnFilterState(tagId: extraTagId);
-                  } else if (extraAccountId != null &&
-                      extraAccountId.isNotEmpty) {
-                    initialFilter = TxnFilterState(accountId: extraAccountId);
-                  }
+                  final entryIntent = txnEntryIntentOf(state.extra);
+                  // F81 FR-12:没有入口意图(侧栏、命令面板)时取离开时的
+                  // 筛选;本次运行还没打开过交易记录页是本页缺省(FR-11)。
+                  final initialFilter = entryIntent?.filter ??
+                      txnListMemory.lastFilter ??
+                      TxnFilterState.listPageDefault;
                   return BlocProvider<TransactionBloc>(
                     create: (_) {
                       final b =
@@ -317,14 +323,34 @@ GoRouter buildRouter(
                           pageSize: TransactionsPage.listPageSize));
                       return b;
                     },
-                    child: TransactionsPage(initialFilter: initialFilter),
+                    // F81 FR-12:列表带筛选的每一个状态都记下当时的筛选——
+                    // 页面被「分类管理」换掉、再从侧栏回来是新建的,首查按
+                    // 它发(见 TxnListMemory)。
+                    child: BlocListener<TransactionBloc, TransactionState>(
+                      listener: (_, next) {
+                        final filter = switch (next) {
+                          TransactionsLoaded(:final filter) ||
+                          TransactionsLoading(:final filter) ||
+                          TransactionsLoadingMore(:final filter) ||
+                          TransactionsError(:final filter) =>
+                            filter,
+                          _ => null,
+                        };
+                        if (filter != null) txnListMemory.lastFilter = filter;
+                      },
+                      child: TransactionsPage(
+                        initialFilter: initialFilter,
+                        entryIntent: entryIntent,
+                      ),
+                    ),
                   );
                 },
                 routes: [
                   GoRoute(
                     path: 'new',
                     // TransactionFormPage 内部自建 BlocProvider<TransactionFormBloc>。
-                    // extra = Transaction(可选):复制模式 —— 全字段预填,提交走创建。
+                    // extra = Transaction(可选):复制模式 —— 预填原交易字段(日期与
+                    // 时间取当前),提交走创建。
                     builder: (_, state) => TransactionFormPage(
                       existing:
                           state.extra is Transaction ? state.extra as Transaction : null,

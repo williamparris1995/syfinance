@@ -22,6 +22,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
 import 'package:yucai_client/app/nav_settings.dart';
 import 'package:yucai_client/app/widgets/command_palette.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/currency/data/currency_settings.dart';
 import 'package:yucai_client/account/domain/usecases/create_account_usecase.dart';
@@ -42,6 +43,7 @@ import 'package:yucai_client/auth/domain/usecases/oidc_login_usecase.dart';
 import 'package:yucai_client/auth/presentation/bloc/auth_bloc.dart';
 import 'package:yucai_client/auth/presentation/bloc/auth_state.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -52,6 +54,8 @@ import 'package:yucai_client/holding/domain/entities/net_worth_entity.dart';
 import 'package:yucai_client/holding/domain/repositories/holding_repository.dart';
 import 'package:yucai_client/budget/domain/repositories/budget_repository.dart';
 import 'package:yucai_client/goal/domain/repositories/goal_repository.dart';
+
+import '../../core/selection/selection_test_support.dart';
 
 class _MockAccountRepo extends Mock implements AccountRepository {}
 class _MockTxnRepo extends Mock implements TransactionRepository {}
@@ -557,19 +561,101 @@ void main() {
     expect(find.byType(CommandPalette), findsNothing, reason: '执行后关闭');
   });
 
+  // ── F82 FR-15:拖选了一段文字之后,键盘快捷键照常 ──────────────────────
+  testWidgets('F82 拖选了一段文字之后按 Ctrl+K:命令面板照常打开(FR-15)',
+      (tester) async {
+    final txnRepo = getIt<TransactionRepository>();
+    when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
+        ListTransactionsResult(transactions: [
+          Transaction(
+            id: 't-lunch',
+            transactionDate: DateTime(2026, 12, 12, 12),
+            description: '午餐',
+            entries: const [
+              TransactionEntry(
+                  accountId: 'a1', debitCents: 3500, creditCents: 0),
+              TransactionEntry(
+                  accountId: 'a2', debitCents: 0, creditCents: 3500),
+            ],
+          ),
+        ], nextPageToken: '')));
+    await pumpShell(tester);
+    // 窗口放大到内容区放得下第一行(缺省的 800×600 里行在屏幕外,列表还没构建)。
+    tester.view.physicalSize = const Size(1440, 1100);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    GoRouter.of(tester.element(find.byType(Navigator).first)).go('/transactions');
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    final Finder row = find.text('午餐');
+    expect(row, findsOneWidget, reason: '夹具前提:交易记录页上有一行');
+    await dragSelectPoints(
+        tester, charPointAt(tester, row, 0), charPointAt(tester, row, 1));
+    expect(pageControllerOf(tester).hasSelection, isTrue,
+        reason: '夹具前提:拖选出了一段文字');
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyK);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byType(CommandPalette), findsOneWidget, reason: '命令面板照常打开');
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyK);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+  });
+
   // ── 反馈1a(反馈⑥ 回归):shell 层不再持选区 scope ─────────────────────
   // 根因:全局/内容区 scope 与多滚动容器并存 = 拖选边沿更新被静默丢弃
   // (Flutter #153004 家族);修法 = scope 下沉到页面体(CurrentRoute-
   // SelectionArea,见 core/widgets)。shell 层(chrome)不得再包
   // SelectionArea —— 一回来就复发。拖选正向契约见
+  // F82:页身自己带选区(PageTextSelection),所以不再断言「一个都没有」,改断言
+  // 「内容区里的每一个 SelectionArea 都在页面级组件里面」。
   // transactions_page_test(页身 scope 真手势)与 integration e2e(真机)。
-  testWidgets('反馈1a 回归锚:AppShell 内容区无 SelectionArea(scope 在页身)',
+  testWidgets('反馈1a 回归锚:内容区里的 SelectionArea 都在页身上(shell 层不包)',
       (tester) async {
     await pumpShell(tester);
-    expect(find.byType(SelectionArea), findsNothing,
-        reason: 'scope 已下沉页面体(CurrentRouteSelectionArea);'
-            'shell/路由层 scope = #153004 拖选失效复发点');
+    // 夹具前提:首页(外壳的缺省页)的页身带着选区。
+    expect(find.byType(SelectionArea), findsWidgets);
+    for (final Element scope in find.byType(SelectionArea).evaluate()) {
+      expect(
+          find.ancestor(
+              of: find.byWidget(scope.widget),
+              matching: find.byType(PageTextSelection)),
+          findsOneWidget,
+          reason: 'scope 已下沉页面体;shell/路由层 scope = #153004 拖选失效复发点');
+    }
   });
+  // ── F82 FR-18:外壳不参与选字 ──────────────────────────────────────────
+  testWidgets('F82 侧栏的账户名上拖选:没有选中任何文字(FR-18)', (tester) async {
+    // 侧栏只在宽窗口里(不小于 1100)。
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpShell(tester);
+    final Finder name = find.text('测试用户');
+    expect(name.hitTestable(), findsOneWidget,
+        reason: '夹具前提:侧栏上显示着账户名,在屏上');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await markClipboard();
+    final Rect box = tester.getRect(name);
+    await dragSelectPoints(
+        tester,
+        Offset(box.left + 1, box.center.dy),
+        Offset(box.right - 1, box.center.dy));
+    await pressCtrlC(tester);
+    expect(lastCopied, '@',
+        reason: '拖选账户名、按 Ctrl+C:剪贴板还是记号,没有选中任何文字');
+    expect(pageControllerOf(tester).hasSelection, isFalse,
+        reason: '页身上也没有选区');
+  });
+
 }
 
 class _SeededAuthedBloc extends AuthBloc {

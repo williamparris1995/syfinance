@@ -1,0 +1,4 @@
+/* F81 交易记录列表交互补齐 v26 令牌入口 —— 单一事实源直连(同 v1-v24 惯例,不复制值)。
+   令牌沿用 v24,本版不新增、不改值。
+   事实源:design-output-v2/ab/assets/theme.css(design-v2 双主题令牌+组件类)。 */
+@import url("../../../../../../design-output-v2/ab/assets/theme.css");

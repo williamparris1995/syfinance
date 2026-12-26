@@ -56,6 +56,9 @@ import 'package:yucai_client/transaction/presentation/bloc/transaction_bloc.dart
 import 'package:yucai_client/transaction/presentation/bloc/transaction_event.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
 import 'package:yucai_client/transaction/presentation/widgets/filter_bar.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list.dart';
+import 'package:yucai_client/transaction/presentation/widgets/txn_list_rows.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockAccountRepo extends Mock implements AccountRepository {}
 class _FakeTxnRepo extends Mock implements TransactionRepository {}
@@ -112,6 +115,13 @@ Account _loanAccount() => _account(
       loanMonthlyCents: 900000,
       loanNextPaymentDate: DateTime(2026, 7, 1),
     );
+
+// F82:近期交易的两笔跟着当前月走(本月的交易数才是确定的 2);
+// 全选用例里的期望值也从这里取日期,写死月份的话跨过一个月就红。
+DateTime _recentTxnDate(int day) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, day);
+}
 
 Transaction _txn(String id, DateTime date, {int amount = 5000}) {
   return Transaction(
@@ -181,12 +191,11 @@ void main() {
     // Issue ② 后 4th 卡「交易数」按当前 scope(默认 month)过滤 —— 夹具
     // 用当月日期保证 count=2 确定性(固定旧日期会随时间腐烂,正是本测试
     // 此前 drift 的原因)。
-    final now = DateTime.now();
     when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
         ListTransactionsResult(transactions: [
-              _txn('t1', DateTime(now.year, now.month, 19)),
-              _txn('t2', DateTime(now.year, now.month, 18)),
-            ], nextPageToken: '')));
+              _txn('t1', _recentTxnDate(19)),
+              _txn('t2', _recentTxnDate(18)),
+            ], nextPageToken: '', totalCount: 2)));
     // 反馈⑦:记一笔 push 出来的 TransactionFormPage 打开时拉描述建议;
     // 空表 stub(表单照常,无建议下拉)。
     when(() => txnRepo.recentDescriptions())
@@ -293,7 +302,8 @@ void main() {
               // account-scoped list + summary (Task 6.1 wiring the page does
               // on initState — emitted here so the harness mirrors it).
               b.add(const LoadTransactionsRequested(
-                  filter: TxnFilterState(accountId: 'a1')));
+                  filter: TxnFilterState(accountId: 'a1'),
+                  pageSize: txnListPageSize));
               b.add(LoadSummaryRequested(
                   year: DateTime.now().year,
                   month: DateTime.now().month,
@@ -472,7 +482,7 @@ void main() {
     expect(winH - rect.bottom, 28, reason: 'dock 距视口底缘 28');
     // 滚动容器 bottom padding ≥ 370(C' 满配 6 钮簇高 333 + 底距 28 + 冗余,
     // F59 design「~330+28+冗余≈370」逐页钉)防末屏遮挡。
-    final list = tester.widget<ListView>(find.byType(ListView).first);
+    final list = tester.widget<ListView>(find.bySubtype<ListView>().first);
     expect((list.padding as EdgeInsets).bottom, greaterThanOrEqualTo(370),
         reason: 'FR-3: 页面底部留白 ≥ 370px');
   });
@@ -642,7 +652,8 @@ void main() {
             create: (_) {
               final b = TransactionBloc(txnRepo);
               b.add(const LoadTransactionsRequested(
-                  filter: TxnFilterState(accountId: 'a1')));
+                  filter: TxnFilterState(accountId: 'a1'),
+                  pageSize: txnListPageSize));
               b.add(LoadSummaryRequested(
                   year: DateTime.now().year,
                   month: DateTime.now().month,
@@ -733,7 +744,8 @@ void main() {
                   create: (_) {
                     final b = TransactionBloc(txnRepo);
                     b.add(const LoadTransactionsRequested(
-                        filter: TxnFilterState(accountId: 'a1')));
+                        filter: TxnFilterState(accountId: 'a1'),
+                        pageSize: txnListPageSize));
                     b.add(LoadSummaryRequested(
                         year: DateTime.now().year,
                         month: DateTime.now().month,
@@ -1525,11 +1537,12 @@ void main() {
   /// expense 交易：expense 账户 a3（借方）+ asset 账户 a1（贷方）。
   /// amount 5000 cents → -¥50.00（负，红）。分类=支出账户 category label，
   /// 账户=asset 账户名。
-  Transaction expenseTxn(DateTime date, {DateTime? time}) => Transaction(
+  Transaction expenseTxn(DateTime date, {DateTime? time, String desc = '午餐'})
+      => Transaction(
         id: 'te',
         transactionDate: date,
         transactionTime: time,
-        description: '午餐',
+        description: desc,
         entries: [
           const TransactionEntry(
               accountId: 'a3', debitCents: 5000, creditCents: 0),
@@ -1539,8 +1552,14 @@ void main() {
       );
 
   testWidgets(
-      'recent txn row: expense → name + 分类·账户 + 红色金额 + MM-dd HH:mm '
+      'recent txn row (F84 shared card): expense → name + account + category chip + time + red amount '
       '(from transactionTime)', (tester) async {
+    // 栏宽按卡片的外宽量(F84):缺省的 800 宽窗口里卡片 728 宽,按界线是宽表行;
+    // 这一条钉的是卡片行的长相,放到 760 宽(卡片 688)上看。
+    tester.view.physicalSize = const Size(760, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     // list 必须返回 asset + expense 账户，供 entries 解析分类/账户名。
     final accounts = [
       _account(name: '现金'),
@@ -1569,21 +1588,32 @@ void main() {
 
     // 名称。
     expect(find.text('午餐'), findsOneWidget);
-    // 副行：分类 · 账户（餐饮 · 现金）。
-    expect(find.text('餐饮 · 现金'), findsOneWidget);
-    // 日期时间 MM-dd HH:mm（来自 transactionTime）。
-    expect(find.text('06-05 09:30'), findsOneWidget);
-    // 金额：expense → 负，红。
+    // F84:公共卡片行——副行是账户,分类在右上的 chip 里。
+    final card = find.ancestor(
+        of: find.text('午餐'), matching: find.byType(TxnCardRow));
+    expect(find.descendant(of: card, matching: find.text('现金')),
+        findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text('餐饮')),
+        findsOneWidget);
+    // 时间(来自 transactionTime):卡片行只写「· HH:mm」。
+    expect(find.text('· 09:30'), findsOneWidget);
+    // 金额:公共行不带正负号,只靠颜色(支出红)。
     final amt = tester.widgetList<Text>(find.byType(Text)).firstWhere(
-      (t) => t.data == '-¥50.00',
-      orElse: () => throw StateError('未找到 expense 金额 -¥50.00'),
+      (t) => t.data == '¥50.00',
+      orElse: () => throw StateError('未找到 expense 金额 ¥50.00'),
     );
     expect(amt.style?.color, AppColors.negative);
   });
 
   testWidgets(
-      'recent txn row: income → 绿色金额；transactionTime null → MM-dd fallback',
+      'recent txn row (F84 shared card): income → 绿色金额；没有时间就不写日期时间',
       (tester) async {
+    // 栏宽按卡片的外宽量(F84):缺省的 800 宽窗口里卡片 728 宽,按界线是宽表行;
+    // 这一条钉的是卡片行的长相,放到 760 宽(卡片 688)上看。
+    tester.view.physicalSize = const Size(760, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final accounts = [
       _account(name: '现金'),
       Account(
@@ -1621,20 +1651,27 @@ void main() {
     );
 
     expect(find.text('六月工资'), findsOneWidget);
-    expect(find.text('工资 · 现金'), findsOneWidget);
-    // transactionTime null → 回退 MM-dd（来自 transactionDate）。
-    expect(find.text('06-03'), findsOneWidget);
-    // income → 正（+），绿。
+    // F84:公共卡片行——副行是账户,分类在 chip 里;没有时间就不写。
+    final card = find.ancestor(
+        of: find.text('六月工资'), matching: find.byType(TxnCardRow));
+    expect(find.descendant(of: card, matching: find.text('现金')),
+        findsOneWidget);
+    expect(find.descendant(of: card, matching: find.text('工资')),
+        findsOneWidget);
+    // transactionTime null → 卡片行不写日期时间。
+    expect(find.textContaining('06-03'), findsNothing);
+    // income → 绿(公共行不带加号)。
     final amt = tester.widgetList<Text>(find.byType(Text)).firstWhere(
-      (t) => t.data == '+¥8,000.00',
+      (t) => t.data == '¥8000.00',
       orElse: () => throw StateError('未找到 income 金额'),
     );
     expect(amt.style?.color, AppColors.positive);
   });
 
-  testWidgets('recent txn panel head: 查看全部 link navigates to /transactions',
+  // F81 FR-14:入口文案与点进去看到的内容一致(该账户加本月)。导航本身由
+  // test/app/router_test.dart 的真壳用例证明(那里才有路由)。
+  testWidgets('recent txn panel head: 入口写「查看本账户本月交易」(F81 FR-14)',
       (tester) async {
-    // 用一个带 GoRouter 的 harness 验证导航。
     await pumpPage(tester);
 
     await tester.scrollUntilVisible(
@@ -1643,7 +1680,8 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
 
-    expect(find.textContaining('查看全部'), findsOneWidget);
+    expect(find.text('查看本账户本月交易'), findsOneWidget);
+    expect(find.text('查看全部 →'), findsNothing, reason: '入口文案不再是「查看全部」');
   });
 
   // ───── Task 14: stat 卡 colored icon square + 「实时」tag（视觉收尾）─────
@@ -1725,7 +1763,9 @@ void main() {
         categoryId: 'a3',
         categoryName: '其他支出',
         categoryType: AccountType.expense);
-    final txns = [expenseTxn(DateTime(2026, 6, 5))];
+    // F84:公共行按分类名和描述一起挑图标,「午餐」会命中餐饮;这里要一个
+    // 不带细化词的描述。
+    final txns = [expenseTxn(DateTime(2026, 6, 5), desc: '水电费')];
     await pumpPage(tester, transactions: txns, accounts: accounts);
     await tester.scrollUntilVisible(
       find.textContaining('近期交易'),
@@ -1809,7 +1849,8 @@ void main() {
 
     // F58:悬浮簇「转账」次级钮(储蓄账户)也用 arrowLeftRight —— 断言收紧到
     // 交易行内,行 icon 语义不变。
-    final row = find.byKey(const ValueKey('recentTxn-tt'));
+    final row = find.ancestor(
+        of: find.text('内部转账'), matching: find.byType(TxnCardRow));
     expect(
         find.descendant(
             of: row, matching: find.byIcon(LucideIcons.arrowLeftRight)),
@@ -2172,7 +2213,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.drag(find.bySubtype<ListView>().first, const Offset(0, -1200));
     await tester.pumpAndSettle();
 
     expect(find.text('还款计划'), findsNothing,
@@ -2502,7 +2543,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.drag(find.bySubtype<ListView>().first, const Offset(0, -1200));
     await tester.pumpAndSettle();
 
     expect(find.text('账单周期'), findsNothing);
@@ -2627,7 +2668,8 @@ void main() {
             create: (_) {
               final b = TransactionBloc(txnRepo);
               b.add(const LoadTransactionsRequested(
-                  filter: TxnFilterState(accountId: 'a1')));
+                  filter: TxnFilterState(accountId: 'a1'),
+                  pageSize: txnListPageSize));
               b.add(LoadSummaryRequested(
                   year: DateTime.now().year,
                   month: DateTime.now().month,
@@ -2750,7 +2792,8 @@ void main() {
                   create: (_) {
                     final b = TransactionBloc(txnRepo);
                     b.add(const LoadTransactionsRequested(
-                        filter: TxnFilterState(accountId: 'a1')));
+                        filter: TxnFilterState(accountId: 'a1'),
+                        pageSize: txnListPageSize));
                     b.add(LoadSummaryRequested(
                         year: DateTime.now().year,
                         month: DateTime.now().month,
@@ -2815,7 +2858,7 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.drag(find.byType(ListView).first, const Offset(0, -1200));
+    await tester.drag(find.bySubtype<ListView>().first, const Offset(0, -1200));
     await tester.pumpAndSettle();
 
     expect(find.text('现金分期'), findsNothing,
@@ -2883,4 +2926,74 @@ void main() {
       );
     },
   );
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (tester) async {
+    await pumpPage(tester);
+    await expectPageBodySelectable(tester, '可用余额');
+  });
+
+  testWidgets('F82 近期交易上拖选后右键:菜单里写「全选」(FR-11)', (tester) async {
+    // 近期交易在首屏下面:缺省窗口(600 高)里「交易 t1」落在窗口之外、点不中,
+    // 页面上第一个滚动区也不是它所在的那一个。把窗口拉高,让它直接在屏上。
+    tester.view.physicalSize = const Size(1200, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpPage(tester);
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    final Finder row = find.text('交易 t1').hitTestable();
+    expect(row, findsOneWidget, reason: '夹具前提:近期交易的那一行在屏上、点得中');
+    await dragSelectText(tester, row);
+    await rightClickAt(
+        tester, pointOnSelected(pageControllerOf(tester), '交易 t1'));
+
+    expect(find.text('全选'), findsOneWidget);
+    expect(find.textContaining('全选已加载'), findsNothing,
+        reason: '近期交易带翻页,全选只管当前这一页');
+  });
+  // 缺省窗口里,页面是按需构建的列表:近期交易、收支统计、账户信息在首屏下面,
+  // 按全选之前还没建出来。全选期间全部建出来、都进选区(FR-10)。同一视觉行上的
+  // 文字用制表符接在后面;近期交易是公共列表(F84):月节头、日表头各占一行,
+  // 卡片行上名称与账户小字在一个格里(之间是空格),金额另起一格。
+  testWidgets('F82 全选:首屏下面的近期交易、统计、账户信息都进选区(FR-10)', (tester) async {
+    // 栏宽按卡片的外宽量(F84):缺省的 800 宽窗口里卡片 728 宽,按界线是宽表行;
+    // 这一条钉的是卡片行的长相,放到 760 宽(卡片 688)上看。
+    tester.view.physicalSize = const Size(760, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now(); // 夹具的两天在当月
+    await pumpPage(tester);
+    expect(find.text('交易 t1'), findsNothing, reason: '夹具前提:近期交易还没建出来');
+    expect(find.text('账户信息'), findsNothing, reason: '夹具前提:账户信息还没建出来');
+
+    installClipboardMock(tester);
+    resumeLifecycle(tester);
+    await selectAllAndCopy(tester);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '账户类型\t币种',
+      '储蓄 · 活期\tCNY 人民币',
+      '本月收入\t本月支出',
+      '¥1,234.56\t¥789.00',
+      '近期交易\t查看本账户本月交易',
+      '日期降序',
+      '${now.year} 年 ${now.month} 月\t0 笔 · 收入 0.00 · 支出 0.00',
+      '${now.month} 月 19 日 · 0 笔',
+      '交易 t1 #a2 现金\t¥50.00',
+      '${now.month} 月 18 日 · 0 笔',
+      '交易 t2 #a2 现金\t¥50.00',
+      '已全部加载 · 共 2 笔',
+      '收支统计\t日\t月\t年',
+      '收入类\t¥1,234.56 · 61%',
+      '账户信息',
+    ]));
+    // F84:近期交易是公共列表——没有「本页 N 笔」了。
+    expect(lines.where((l) => l.contains('本页')), isEmpty);
+  });
 }

@@ -1,6 +1,7 @@
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
+import 'package:yucai_client/transaction/domain/txn_flavour.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart' show TxnFlavour;
 
 /// 交易行底层计算单源(2026-10-26 统一)。
@@ -10,32 +11,20 @@ import 'package:yucai_client/transaction/domain/value_objects.dart' show TxnFlav
 /// 漂移风险高(分腿摘要曾因此漏加一处)。本模块为唯一实现;widget 层
 /// 只做展示映射(名称/颜色/布局),不再自持判定逻辑。
 ///
-/// 与 domain [inferFlavour] 的关系:后者无账户元信息,「2 entries +
-/// balanced → transfer」会把收支误判为转账;数据层分组仍用它,行渲染
-/// 一律用本模块的账户类型感知版本。
+/// 与 domain 的关系:不看账户类型的 [inferFlavour](「2 entries + balanced →
+/// transfer」会把收支误判为转账)留给详情页和远端数据层;判断本身在领域层
+/// 的 [txnFlavourOfTypes](F81 挪过去的),本模块的两个函数只是签名兼容的
+/// 转调,行渲染的调用方不用改。
 
 /// 转账判定:恰好两条 entry 且两端账户都是 asset;无账户元信息时退化
 /// 为「两条且平衡」(与历史口径逐位一致)。
-bool txnIsTransfer(Transaction txn, Account? Function(String) accountOf) {
-  if (txn.entries.length != 2) return false;
-  final e0 = accountOf(txn.entries[0].accountId);
-  final e1 = accountOf(txn.entries[1].accountId);
-  if (e0 == null || e1 == null) return txn.isBalanced;
-  return e0.accountType == AccountType.asset &&
-      e1.accountType == AccountType.asset;
-}
+bool txnIsTransfer(Transaction txn, Account? Function(String) accountOf) =>
+    txnFlavourOf(txn, accountOf) == TxnFlavour.transfer;
 
 /// 收支类型推断(账户类型感知):transfer 优先;否则含 expense →
 /// expense,含 income → income,否则 compound。
-TxnFlavour txnFlavourOf(Transaction txn, Account? Function(String) accountOf) {
-  if (txnIsTransfer(txn, accountOf)) return TxnFlavour.transfer;
-  for (final e in txn.entries) {
-    final t = accountOf(e.accountId)?.accountType;
-    if (t == AccountType.expense) return TxnFlavour.expense;
-    if (t == AccountType.income) return TxnFlavour.income;
-  }
-  return TxnFlavour.compound;
-}
+TxnFlavour txnFlavourOf(Transaction txn, Account? Function(String) accountOf) =>
+    txnFlavourOfTypes(txn, (id) => accountOf(id)?.accountType);
 
 /// 账户格解析结果(账户 id/对象;名称映射留给调用方)。
 class TxnAccountCell {

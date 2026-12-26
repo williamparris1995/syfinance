@@ -12,9 +12,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/error/failures.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
-import 'package:yucai_client/core/widgets/current_route_selection_area.dart';
 import 'package:yucai_client/report/presentation/widgets/category_breakdown_pie.dart';
 import 'package:yucai_client/report/presentation/widgets/income_expense_trend_chart.dart';
 import 'package:yucai_client/report/presentation/widgets/monthly_comparison_bar.dart';
@@ -151,7 +152,8 @@ class _ReportPageState extends State<ReportPage> {
       backgroundColor: context.yucai.bg,
       // 反馈1a 修复:页身自包选区;/reports/full 压栈时 isCurrent=false
       // 摘除(取舍见 current_route_selection_area.dart 头注)。
-      body: CurrentRouteSelectionArea(child: _body()),
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(child: _body()),
     );
   }
 
@@ -159,65 +161,68 @@ class _ReportPageState extends State<ReportPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1120),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _PageHead(
-                scope: _scope,
-                selectedDate: _selectedDate,
-                // F8 FR-4/ADR-5:头部标签下拉(复用 ADR-3 TxnTagPicker)。boundRemote
-                // 态整体不挂载(交付物 4:外层定宽 SizedBox 一并条件化,控件自身
-                // 也兜底自隐藏,避免空白占位)。
-                tagPicker: tagFilterAvailable()
-                    ? SizedBox(
-                        width: 170,
-                        child: TxnTagPicker(
-                            value: _selectedTagId, onChanged: _setTag),
-                      )
-                    : null,
-                onScopeChanged: _switchScope,
-                onPickDate: _pickDate,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              FutureBuilder<Either<Failure, MonthlySummary>>(
-                future: _future,
-                builder: (context, snap) {
-                  if (snap.connectionState != ConnectionState.done) {
-                    return SizedBox(
-                      height: 320,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                            color: context.yucai.muted),
+      // F82:全页面文字选中与复制(design L10):滚动区里面套登记处。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1120),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _PageHead(
+                  scope: _scope,
+                  selectedDate: _selectedDate,
+                  // F8 FR-4/ADR-5:头部标签下拉(复用 ADR-3 TxnTagPicker)。boundRemote
+                  // 态整体不挂载(交付物 4:外层定宽 SizedBox 一并条件化,控件自身
+                  // 也兜底自隐藏,避免空白占位)。
+                  tagPicker: tagFilterAvailable()
+                      ? SizedBox(
+                          width: 170,
+                          child: TxnTagPicker(
+                              value: _selectedTagId, onChanged: _setTag),
+                        )
+                      : null,
+                  onScopeChanged: _switchScope,
+                  onPickDate: _pickDate,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                FutureBuilder<Either<Failure, MonthlySummary>>(
+                  future: _future,
+                  builder: (context, snap) {
+                    if (snap.connectionState != ConnectionState.done) {
+                      return SizedBox(
+                        height: 320,
+                        child: Center(
+                          child: CircularProgressIndicator(
+                              color: context.yucai.muted),
+                        ),
+                      );
+                    }
+                    if (!snap.hasData) {
+                      return SizedBox(
+                        height: 320,
+                        child: _StateView(
+                          icon: LucideIcons.alertCircle,
+                          message: '加载失败',
+                          onRetry: () => setState(() => _future = _load()),
+                        ),
+                      );
+                    }
+                    return snap.data!.fold(
+                      (f) => SizedBox(
+                        height: 320,
+                        child: _StateView(
+                          icon: LucideIcons.alertCircle,
+                          message: f.message.isEmpty ? '加载失败' : f.message,
+                          onRetry: () => setState(() => _future = _load()),
+                        ),
                       ),
+                      (summary) => _content(summary),
                     );
-                  }
-                  if (!snap.hasData) {
-                    return SizedBox(
-                      height: 320,
-                      child: _StateView(
-                        icon: LucideIcons.alertCircle,
-                        message: '加载失败',
-                        onRetry: () => setState(() => _future = _load()),
-                      ),
-                    );
-                  }
-                  return snap.data!.fold(
-                    (f) => SizedBox(
-                      height: 320,
-                      child: _StateView(
-                        icon: LucideIcons.alertCircle,
-                        message: f.message.isEmpty ? '加载失败' : f.message,
-                        onRetry: () => setState(() => _future = _load()),
-                      ),
-                    ),
-                    (summary) => _content(summary),
-                  );
-                },
-              ),
-            ],
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),

@@ -25,12 +25,38 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
 
 /// 页身选区:路由稳定可视态时包 [SelectionArea],过渡期裸透传。
+///
+/// F82 起有四个可选参数(焦点节点、右键菜单、选区变化的回调、选区组件的全局
+/// 键),原样转交给 [SelectionArea],页面级组件 `PageTextSelection` 靠它们接管
+/// 选区;都不传时与以前相同。过渡门把选区组件摘掉又挂回来时,选区组件是新的,
+/// 外面给的焦点节点不变。
 class CurrentRouteSelectionArea extends StatefulWidget {
-  const CurrentRouteSelectionArea({super.key, required this.child});
+  const CurrentRouteSelectionArea({
+    super.key,
+    required this.child,
+    this.focusNode,
+    this.contextMenuBuilder,
+    this.onSelectionChanged,
+    this.selectionKey,
+  });
 
   final Widget child;
+
+  /// 选区组件的焦点节点;不传时选区组件自己建一个。
+  final FocusNode? focusNode;
+
+  /// 选区组件的右键菜单;不传时用框架默认的。
+  final SelectableRegionContextMenuBuilder? contextMenuBuilder;
+
+  /// 选中的内容变化时的回调;没有选中文字时参数为 null。
+  final ValueChanged<SelectedContent?>? onSelectionChanged;
+
+  /// 选区组件([SelectionArea])的键;过渡期间选区组件不在树上,currentState 为 null。
+  /// 选区的状态从这里取:`currentState?.selectableRegion`。
+  final GlobalKey<SelectionAreaState>? selectionKey;
 
   @override
   State<CurrentRouteSelectionArea> createState() =>
@@ -86,6 +112,13 @@ class _CurrentRouteSelectionAreaState extends State<CurrentRouteSelectionArea> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      _inTransition ? widget.child : SelectionArea(child: widget.child);
+  Widget build(BuildContext context) => _inTransition
+      ? widget.child
+      : SelectionArea(
+          key: widget.selectionKey,
+          focusNode: widget.focusNode,
+          contextMenuBuilder: widget.contextMenuBuilder,
+          onSelectionChanged: widget.onSelectionChanged,
+          child: widget.child,
+        );
 }

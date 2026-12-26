@@ -45,9 +45,9 @@ void main() {
 
     expect(t.widget<Text>(find.text('全部')).style?.color,
         const Color(0xFFFFFFFF),
-        reason: '亮色 accent 面(翡翠 #059669)前景应为 onAccent 白(等值迁移)');
+        reason: '亮色 accent 面(翡翠 #047857)前景应为 onAccent 白(等值迁移)');
     expect(t.widget<Text>(find.text('支出')).style?.color,
-        const Color(0xFF64748B),
+        const Color(0xFF5D6B80),
         reason: '未选中 pill 应走 muted 语义(亮档)');
   });
 }

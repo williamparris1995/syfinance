@@ -1,6 +1,6 @@
 # Design — F22 退出入口与关闭行为 + 扫描调度治本
 
-**prototype: v1**([products/yucai-client/prototype/v1](../../prototype/v1/);Path B-fallback 自生成 HTML,契约=design-v2 既有确认产物直连)
+**prototype: v1**([products/yucai-client/prototype/v1](../../../prototype/v1/);Path B-fallback 自生成 HTML,契约=design-v2 既有确认产物直连)
 
 ## Context
 

@@ -15,12 +15,12 @@ void main() {
     test('light = 晨白:净白底 + 翡翠绿主色', () {
       expect(light.bg, const Color(0xFFF8FAFC));
       expect(light.surface, Colors.white);
-      expect(light.accent, const Color(0xFF059669));
+      expect(light.accent, const Color(0xFF047857));
       expect(light.accentDeep, const Color(0xFF047857));
       expect(light.onAccent, Colors.white);
       expect(light.fg, const Color(0xFF0F172A));
-      expect(light.muted, const Color(0xFF64748B));
-      expect(light.positive, const Color(0xFF059669));
+      expect(light.muted, const Color(0xFF5D6B80));
+      expect(light.positive, const Color(0xFF047857));
       expect(light.negative, const Color(0xFFE11D48));
       // 亮色侧栏 = 白底 + 翡翠激活(替代 v1 深色侧栏)。
       expect(light.sidebarBg, Colors.white);
@@ -55,7 +55,7 @@ void main() {
       final mid = light.lerp(dark, 0.5);
       expect(
         mid.accent,
-        Color.lerp(const Color(0xFF059669), const Color(0xFFE8C07A), 0.5),
+        Color.lerp(const Color(0xFF047857), const Color(0xFFE8C07A), 0.5),
       );
     });
 
@@ -77,7 +77,7 @@ void main() {
       final theme = AppTheme.light();
       expect(theme.brightness, Brightness.light);
       expect(theme.scaffoldBackgroundColor, const Color(0xFFF8FAFC));
-      expect(theme.colorScheme.primary, const Color(0xFF059669));
+      expect(theme.colorScheme.primary, const Color(0xFF047857));
       final yucai = theme.extension<YucaiTheme>();
       expect(yucai, YucaiTheme.light());
     });
@@ -100,7 +100,7 @@ void main() {
     test('legacy AppColors re-pointed to v2 light tokens (transition shim)',
         () {
       expect(AppColors.bg, const Color(0xFFF8FAFC));
-      expect(AppColors.accent, const Color(0xFF059669));
+      expect(AppColors.accent, const Color(0xFF047857));
       expect(AppColors.accentSoft, const Color(0xFFECFDF5));
       // v1 值不再出现。
       expect(AppColors.bg, isNot(const Color(0xFFF7F6F2)));
@@ -143,7 +143,7 @@ void main() {
         ),
       ));
       expect(captured!.bg, const Color(0xFFF8FAFC));
-      expect(captured!.accent, const Color(0xFF059669));
+      expect(captured!.accent, const Color(0xFF047857));
     });
 
     testWidgets('falls back to light tokens under a bare MaterialApp '
@@ -208,7 +208,8 @@ void main() {
         ),
       ));
       // 收入卡 label = dark muted(#8B93A3);金额 = dark positive(#34D399)。
-      final incomeLabel = tester.widget<Text>(find.text('本月收入'));
+      // F81 ADR-13:标题不带范围,是「收入」。
+      final incomeLabel = tester.widget<Text>(find.text('收入'));
       expect(incomeLabel.style!.color, const Color(0xFF8B93A3));
       final incomeValue = tester.widget<Text>(find.text('¥1,000.00'));
       expect(incomeValue.style!.color, const Color(0xFF34D399));

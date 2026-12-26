@@ -10,6 +10,8 @@ import 'package:yucai_client/backup/presentation/bloc/backup_bloc.dart';
 import 'package:yucai_client/backup/presentation/pages/backup_page.dart';
 import 'package:yucai_client/core/error/failures.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements BackupRepository {}
 
 const _sample = Backup(
@@ -115,5 +117,32 @@ void main() {
     await t.pumpAndSettle(); // create 失败 → BackupError → SnackBar
 
     expect(find.text('创建失败'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    final repo = _MockRepo();
+    when(() => repo.list()).thenAnswer((_) async => const Right([_sample]));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, 'a.zip');
+  });
+
+  testWidgets('F82 行尾的图标按钮不算文字:整张卡复制的结果里没有私有区字符(FR-18)',
+      (t) async {
+    final repo = _MockRepo();
+    when(() => repo.list()).thenAnswer((_) async => const Right([_sample]));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(lastCopied, isNotNull);
+    expect(RegExp(r'[\uE000-\uF8FF]').hasMatch(lastCopied!), isFalse,
+        reason: '行尾恢复/删除图标不能混进复制出来的文字');
+    expect(copiedLineStartingWith('a.zip'), 'a.zip\t1 KB · --');
   });
 }

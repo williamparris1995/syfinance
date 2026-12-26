@@ -1,6 +1,6 @@
 # Design — F26 净资产 hero 重设计(变体 A)
 
-**prototype: v2**([prototype/v2](../../../../prototype/v2/);hero-variants.html 变体 A,用户拍板;令牌直连 design-v2)
+**prototype: v2**([prototype/v2](../../../prototype/v2/);hero-variants.html 变体 A,用户拍板;令牌直连 design-v2)
 
 ## Context
 

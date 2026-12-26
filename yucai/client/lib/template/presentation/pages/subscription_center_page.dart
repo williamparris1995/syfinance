@@ -17,6 +17,9 @@ import 'package:get_it/get_it.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
 import 'package:yucai_client/account/domain/repositories/account_repository.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/template/domain/entities/template_entity.dart';
 import 'package:yucai_client/template/presentation/bloc/template_bloc.dart';
@@ -120,90 +123,93 @@ class _SubscriptionCenterPageState extends State<SubscriptionCenterPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocBuilder<TemplateBloc, TemplateState>(
-        builder: (context, state) {
-          if (state is TemplateLoading || state is TemplateInitial) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state is TemplateError) {
-            return Center(child: Text('加载失败:${state.message}'));
-          }
-          final subs = (state is TemplatesLoaded ? state.templates : const <Template>[])
-              .where((t) => t.direction == TemplateDirection.expense)
-              .toList();
-          // 轻条 header(对齐 TemplatePage 版式,但无返回箭头 —— 分支页
-          // 由 shell topbar 承担导航;右侧保留「模板管理」下钻入口)。
-          final header = Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('订阅中心',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 2),
-                      Text('周期扣款 · 与记账模板联动',
-                          style: TextStyle(
-                              fontSize: 12, color: context.yucai.muted)),
-                    ],
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: () => context.go('/accounts/templates'),
-                  icon: const Icon(LucideIcons.layers, size: 16),
-                  label: const Text('模板管理'),
-                ),
-              ],
-            ),
-          );
-          return Column(children: [
-            header,
-            Expanded(
-              child: RefreshIndicator(
-            onRefresh: () async {
-              context.read<TemplateBloc>().add(LoadTemplatesRequested());
-            },
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                _hero(context, subs),
-                const SizedBox(height: 16),
-                for (final t in subs) ...[
-                  _subCard(context, t),
-                  const SizedBox(height: 12),
-                ],
-                if (subs.isEmpty)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        children: [
-                          Icon(LucideIcons.repeat,
-                              size: 32, color: context.yucai.muted),
-                          const SizedBox(height: 8),
-                          Text('还没有周期支出订阅',
-                              style:
-                                  TextStyle(color: context.yucai.muted)),
-                          const SizedBox(height: 4),
-                          Text('在「模板管理」创建周期记账模板后,这里按订阅视角呈现',
-                              style: TextStyle(
-                                  fontSize: 12, color: context.yucai.muted)),
-                        ],
-                      ),
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocBuilder<TemplateBloc, TemplateState>(
+          builder: (context, state) {
+            if (state is TemplateLoading || state is TemplateInitial) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (state is TemplateError) {
+              return Center(child: Text('加载失败:${state.message}'));
+            }
+            final subs = (state is TemplatesLoaded ? state.templates : const <Template>[])
+                .where((t) => t.direction == TemplateDirection.expense)
+                .toList();
+            // 轻条 header(对齐 TemplatePage 版式,但无返回箭头 —— 分支页
+            // 由 shell topbar 承担导航;右侧保留「模板管理」下钻入口)。
+            final header = Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('订阅中心',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleLarge
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text('周期扣款 · 与记账模板联动',
+                            style: TextStyle(
+                                fontSize: 12, color: context.yucai.muted)),
+                      ],
                     ),
                   ),
-                _caliberCard(context),
-              ],
+                  TextButton.icon(
+                    onPressed: () => context.go('/accounts/templates'),
+                    icon: const Icon(LucideIcons.layers, size: 16),
+                    label: const Text('模板管理'),
+                  ),
+                ],
+              ),
+            );
+            return Column(children: [
+              header,
+              Expanded(
+                child: RefreshIndicator(
+              onRefresh: () async {
+                context.read<TemplateBloc>().add(LoadTemplatesRequested());
+              },
+              child: TrackedListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  _hero(context, subs),
+                  const SizedBox(height: 16),
+                  for (final t in subs) ...[
+                    _subCard(context, t),
+                    const SizedBox(height: 12),
+                  ],
+                  if (subs.isEmpty)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          children: [
+                            Icon(LucideIcons.repeat,
+                                size: 32, color: context.yucai.muted),
+                            const SizedBox(height: 8),
+                            Text('还没有周期支出订阅',
+                                style:
+                                    TextStyle(color: context.yucai.muted)),
+                            const SizedBox(height: 4),
+                            Text('在「模板管理」创建周期记账模板后,这里按订阅视角呈现',
+                                style: TextStyle(
+                                    fontSize: 12, color: context.yucai.muted)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  _caliberCard(context),
+                ],
+              ),
             ),
-          ),
-            ),
-          ]);
-        },
+              ),
+            ]);
+          },
+        ),
       ),
     );
   }
@@ -262,75 +268,78 @@ class _SubscriptionCenterPageState extends State<SubscriptionCenterPage> {
   Widget _subCard(BuildContext context, Template t) {
     final due = _daysUntilNext(t);
     final dueSoon = due != null && due <= 30;
-    return Card(
-      color: context.yucai.surface,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Wrap(
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 4,
-                    children: [
-                      Text(t.name,
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700)),
-                      _chip(context, _cycleLabel(t), context.yucai.accent),
-                      if (t.paused)
-                        _chip(context, '已暂停', context.yucai.negative),
-                      if (dueSoon && !t.paused)
-                        _chip(context, '$due 天后续费', context.yucai.negative),
-                      if (t.autoRecord && !t.paused)
-                        _chip(context, '自动记账', context.yucai.positive),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Card(
+        color: context.yucai.surface,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      runSpacing: 4,
+                      children: [
+                        Text(t.name,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700)),
+                        _chip(context, _cycleLabel(t), context.yucai.accent),
+                        if (t.paused)
+                          _chip(context, '已暂停', context.yucai.negative),
+                        if (dueSoon && !t.paused)
+                          _chip(context, '$due 天后续费', context.yucai.negative),
+                        if (t.autoRecord && !t.paused)
+                          _chip(context, '自动记账', context.yucai.positive),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    icon: const Icon(LucideIcons.moreHorizontal, size: 18),
+                    onSelected: (v) {
+                      final bloc = context.read<TemplateBloc>();
+                      if (v == 'toggle') {
+                        bloc.add(t.paused
+                            ? ResumeTemplateRequested(t.id)
+                            : PauseTemplateRequested(t.id));
+                      } else if (v == 'record') {
+                        bloc.add(RecordTemplateRequested(t.id));
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'toggle',
+                        child: Text(t.paused ? '恢复扣款' : '暂停扣款'),
+                      ),
+                      const PopupMenuItem(
+                        value: 'record',
+                        child: Text('立即记一笔'),
+                      ),
                     ],
                   ),
-                ),
-                PopupMenuButton<String>(
-                  icon: const Icon(LucideIcons.moreHorizontal, size: 18),
-                  onSelected: (v) {
-                    final bloc = context.read<TemplateBloc>();
-                    if (v == 'toggle') {
-                      bloc.add(t.paused
-                          ? ResumeTemplateRequested(t.id)
-                          : PauseTemplateRequested(t.id));
-                    } else if (v == 'record') {
-                      bloc.add(RecordTemplateRequested(t.id));
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'toggle',
-                      child: Text(t.paused ? '恢复扣款' : '暂停扣款'),
-                    ),
-                    const PopupMenuItem(
-                      value: 'record',
-                      child: Text('立即记一笔'),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text('¥${_fmt(_monthlyEquivalentCents(t))}/月',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 4),
-            Text(
-              '每期 ¥${_fmt(t.amountCents)}'
-              '${_categoryLabel(t) != null ? ' · ${_categoryLabel(t)}' : ''}'
-              ' · 下次 ${t.nextDate ?? '-'}${due != null && due >= 0 ? '($due 天)' : ''}',
-              style: TextStyle(fontSize: 12, color: context.yucai.muted),
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text('¥${_fmt(_monthlyEquivalentCents(t))}/月',
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              Text(
+                '每期 ¥${_fmt(t.amountCents)}'
+                '${_categoryLabel(t) != null ? ' · ${_categoryLabel(t)}' : ''}'
+                ' · 下次 ${t.nextDate ?? '-'}${due != null && due >= 0 ? '($due 天)' : ''}',
+                style: TextStyle(fontSize: 12, color: context.yucai.muted),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -1,0 +1,1952 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>御财 v2 · 交易记录列表 形态对比</title>
+<script>document.documentElement.dataset.theme = localStorage.getItem('yc2-theme') || 'dark';</script>
+<link rel="stylesheet" href="../../../../../../../design-output-v2/ab/assets/theme.css?v=4">
+<style>
+  /* ============================================================
+     页面专属:交易记录列表 形态对比(F81)
+     骨架自 base.html fork,零硬编码色值,全 var(--*)
+     页面类前缀 tl-;字号只用底版出现过的值
+     ============================================================ */
+  body{height:auto}
+  .rd-wrap{max-width:1100px;margin:0 auto}
+  .du-sec{margin-bottom:30px;scroll-margin-top:76px}
+
+  /* —— 区块头(照底版) —— */
+  .sec-head{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+  .sec-idx{width:26px;height:26px;border-radius:9px;display:grid;place-items:center;font-size:12px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);flex:none}
+  .sec-title{font-size:16px;font-weight:700}
+  .sec-sub{font-size:12px;color:var(--muted)}
+  .badge-rec{margin-left:auto;font-size:11.5px;font-weight:800;padding:4px 12px;border-radius:999px;background:var(--btn-bg);color:var(--btn-fg);box-shadow:var(--btn-shadow);letter-spacing:1px}
+
+  /* —— 背景卡行(照底版) —— */
+  .vio-row{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line)}
+  .vio-row:last-child{border-bottom:0}
+  .vno{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);margin-top:1px}
+  .vio-row b{font-size:13px}
+  .vio-row p{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.65}
+
+  /* —— 对比网格与通用小件(照底版) —— */
+  .rd-grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .rd-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}
+  .rd-grid5{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+  .rd-grid3 > *,.rd-grid2 > *,.rd-grid5 > *,.sum-strip > *{min-width:0}
+  .cu-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;gap:8px;flex-wrap:wrap}
+  .cu-head h3{font-size:13.5px;font-weight:700}
+  .cap{font-size:11.5px;color:var(--muted);line-height:1.7;margin-top:12px}
+  .rd-ph{color:var(--muted);opacity:.5}
+  .rd-hi{border-color:var(--acc)}
+  .rd-diff{margin-top:14px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:3px}
+  .rd-diff > *{min-width:0}
+  .rd-diff .cap{margin:0}
+  .rd-field-hint{margin:0}
+  .seg-sm{display:flex;gap:4px;background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:11px;padding:3px}
+  .seg-sm a{font-size:12px;font-weight:700;color:var(--muted);border-radius:8px;padding:6px 13px}
+  .seg-sm a.on{background:var(--btn-bg);color:var(--btn-fg)}
+  .mini-badge{display:inline-block;font-size:10px;font-weight:800;color:var(--btn-fg);background:var(--btn-bg);border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:1px}
+  .tab-note{font-size:11.5px;color:var(--muted);margin-top:12px;line-height:1.7}
+  .tl-pick{margin-top:10px;color:var(--fg);font-weight:600}
+  .tl-lead{margin-top:0;margin-bottom:14px}
+
+  /* —— tl:交易记录页缩略与区块一(范围控件) —— */
+  .tl-stack{display:grid;gap:16px}
+  .tl-stack > *,.tl-sum > *,.tl-mgrid > *,.tl-custom-dates > *{min-width:0}
+  .tl-page{background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:16px}
+  .tl-ph{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+  .tl-ph-title{font-size:16px;font-weight:700;line-height:1.3}
+  .tl-ph-sub{font-size:12px;color:var(--muted);margin-top:3px}
+  .tl-btn-sm{padding:6px 12px;border-radius:9px;font-size:12.5px;gap:5px}
+  .tl-btn-sm .ic{width:14px;height:14px}
+
+  .tl-filter{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .tl-filter-wrap{row-gap:8px}
+  .tl-search{width:170px;padding:0 10px;height:30px;border-radius:8px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);gap:6px}
+  .tl-search .ic{width:14px;height:14px}
+  .tl-search input{font-size:12px}
+  .tl-type-seg{height:30px;align-items:center;padding:2px;border-radius:9px;gap:2px}
+  .tl-type-seg a{font-size:12px;padding:3px 9px;border-radius:7px;white-space:nowrap;line-height:1.4}
+  .tl-dd{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border-radius:8px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:12.5px;color:var(--fg);white-space:nowrap;cursor:pointer}
+  .tl-dd .tl-chev{width:13px;height:13px;color:var(--muted);transform:rotate(90deg);flex:none}
+  .tl-dd-hi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--surface));color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-dd-hi{color:var(--acc)}
+  .tl-dd-hi .tl-chev{color:var(--acc)}
+  .tl-seg-hi{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 16%,transparent)}
+  .tl-reset{font-size:12px;color:var(--muted);padding:0 6px;height:30px;display:inline-flex;align-items:center;cursor:pointer}
+  .tl-inline-note{font-size:11px;color:var(--muted);white-space:nowrap}
+  .tl-break{flex-basis:100%;height:0}
+
+  .tl-date-group{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+  .tl-date-in{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 9px;border-radius:8px;background:var(--surface);border:1px solid var(--border);box-shadow:var(--shadow);font-size:12px;color:var(--fg);white-space:nowrap}
+  .tl-date-in .ic{width:13px;height:13px;color:var(--muted);flex:none}
+  .tl-date-in.rd-hi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 8%,var(--surface))}
+  .tl-date-sep{font-size:12px;color:var(--muted)}
+  .tl-apply-sm{height:30px;padding:0 11px;border-radius:8px;font-size:12px}
+  .tl-quick-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:-4px 0 12px;font-size:11.5px;color:var(--muted)}
+  .tl-qlink{color:var(--link);font-weight:600}
+  .tl-qlink-on{color:var(--acc-deep);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+  [data-theme="dark"] .tl-qlink-on{color:var(--acc)}
+
+  .tl-pop-dock{display:flex;align-items:flex-start;gap:12px;margin:-4px 0 14px;flex-wrap:wrap}
+  .tl-pop-dock-mid{padding-left:360px}
+  .tl-pop-dock-date{padding-left:410px}
+  .tl-range-pop{width:300px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:12px}
+  .tl-pop-narrow{width:260px;max-width:100%}
+  .tl-pop-tag{font-size:11px;color:var(--muted);margin-bottom:6px;font-weight:600}
+  .tl-presets{display:grid;gap:2px}
+  .tl-presets > *{min-width:0}
+  .tl-preset{display:flex;align-items:center;justify-content:space-between;height:30px;padding:0 10px;border-radius:8px;font-size:12.5px;color:var(--fg)}
+  .tl-preset-on{background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-preset-on{color:var(--acc)}
+  .tl-preset-mark{font-size:11px;font-weight:700}
+  .tl-pop-div{height:1px;background:var(--line);margin:10px 0}
+  .tl-yr-bar{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:12.5px;font-weight:700}
+  .tl-yr-btn{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;background:var(--chip-bg);border:1px solid var(--chip-border);color:var(--muted);font-size:13px}
+  .tl-mgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:4px}
+  .tl-mcell{height:26px;border-radius:6px;display:grid;place-items:center;font-size:11.5px;color:var(--muted);background:var(--surface-2);border:1px solid transparent}
+  .tl-mcell-on{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc-deep);border-color:var(--acc);font-weight:700}
+  [data-theme="dark"] .tl-mcell-on{color:var(--acc)}
+  .tl-custom-row{display:flex;align-items:flex-end;gap:6px;flex-wrap:wrap}
+  .tl-custom-dates{display:grid;grid-template-columns:1fr 1fr;gap:6px;flex:1;min-width:180px}
+  .tl-cd-item{display:flex;flex-direction:column;gap:3px}
+  .tl-cd-lb{font-size:10px;color:var(--muted);font-weight:600}
+  .tl-cd-val{height:28px;padding:0 7px;border-radius:7px;background:var(--surface-2);border:1px solid var(--border);display:flex;align-items:center;font-size:11.5px;color:var(--fg)}
+
+  .tl-sum{grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:0}
+  .tl-page .tl-sum .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px}
+  .tl-sum .mini-head{margin-bottom:6px;gap:6px}
+  .tl-sum .mini-title{font-size:12px}
+  .tl-sum .mini-big{font-size:16px;margin-bottom:0;line-height:1.25}
+  .tl-amt-pos{color:var(--pos)}
+  .tl-amt-neg{color:var(--neg)}
+  .tl-amt-fg{color:var(--fg)}
+  .tl-avg-sub{font-size:11px;color:var(--muted);margin-top:4px;line-height:1.4}
+
+  /* —— tl:区块二(按月分段与表格卡) —— */
+  .tl-card-tight{padding:14px}
+  .tl-page-compact{padding:12px}
+  .tl-page-compact .tl-ph{margin-bottom:10px}
+  .tl-page-compact .tl-ph-title{font-size:14px}
+  .tl-page-compact .tl-ph-sub{font-size:11px}
+  .tl-page-compact .tl-btn-sm{padding:4px 9px;font-size:11.5px}
+  .rd-grid3 .tl-sum{grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px}
+  .rd-grid3 .tl-sum:last-child{margin-bottom:0}
+  .rd-grid3 .tl-page .tl-sum .card{padding:8px 10px}
+  .rd-grid3 .tl-sum .mini-head{margin-bottom:4px}
+  .rd-grid3 .tl-sum .mini-title{font-size:11.5px;line-height:1.35}
+  .rd-grid3 .tl-sum .mini-big{font-size:14px}
+  .rd-grid3 .tl-avg-sub{font-size:10px}
+
+  .tl-page .tlist.card,.tl-page .tl-list.card{padding:0;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+  .tlist .grid-head,.tlist .grid-row{grid-template-columns:38px minmax(0,1.35fr) 32px 44px 66px;gap:6px;padding:7px 8px;border-radius:0}
+  .tlist .grid-head{padding:8px 8px;border-bottom:1px solid var(--line);font-size:10px;background:var(--surface-2)}
+  .tlist .grid-head > *,.tlist .grid-row > *{min-width:0}
+  .tlist .c-date{font-size:11px;white-space:nowrap}
+  .tlist .c-main{overflow:hidden}
+  .tlist .c-main .g-strong{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tlist .g-acct{display:none}
+  .tlist .tl-cat{font-size:11px;white-space:nowrap}
+  .tlist .c-acct{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tlist .c-amt{font-size:11.5px;white-space:nowrap}
+  .tcell-r{text-align:right}
+  .g-num.tr{color:var(--cyan)}
+
+  .tl-month{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;min-height:36px;padding:6px 10px;background:color-mix(in srgb,var(--acc) 10%,var(--surface));border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+  .tl-month-title{font-size:13.5px;font-weight:700;color:var(--fg)}
+  .tl-month-sub{font-size:11.5px;color:var(--muted)}
+  .tl-month-sticky{border-top:2px solid var(--acc);box-shadow:var(--shadow)}
+  .tl-sticky-note{font-size:10px;color:var(--acc-deep);background:color-mix(in srgb,var(--acc) 12%,var(--surface));padding:4px 10px;border-bottom:1px dashed var(--acc);line-height:1.4}
+  [data-theme="dark"] .tl-sticky-note{color:var(--acc)}
+  .tl-scroll-clip{overflow:hidden;position:relative}
+  .tl-scroll-peek{margin-top:-13px;opacity:.62}
+  .tl-day{min-height:26px;padding:4px 10px;display:flex;align-items:center;font-size:11px;color:var(--muted);background:var(--surface);border-bottom:1px solid var(--line)}
+  .tl-ellipsis{text-align:center;font-size:11px;color:var(--muted);padding:7px 8px;border-bottom:1px solid var(--line)}
+  .tl-more{text-align:center;font-size:11.5px;color:var(--muted);padding:9px 8px}
+
+  .tl-mcard-stack{display:grid;gap:12px}
+  .tl-mcard-stack > *{min-width:0}
+  .tl-page .tl-head-card.card{padding:0;overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface)}
+  .tl-head-card .grid-head{border-bottom:0}
+  .tl-page .tl-mcard.card{padding:0;overflow:hidden;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+  .tl-mcard-head{margin-bottom:0;padding:9px 10px;background:color-mix(in srgb,var(--acc) 7%,var(--surface));border-bottom:1px solid var(--border);flex-wrap:wrap;gap:4px 8px}
+  .tl-mcard-head h4{font-size:13.5px;font-weight:700}
+
+  /* —— tl:区块三(汇总卡与页头联动) —— */
+  .tl-plan-block{margin-bottom:18px}
+  .tl-plan-block:last-of-type{margin-bottom:0}
+  .tl-plan-head{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+  .tl-plan-title{font-size:14px;font-weight:700}
+  .tl-sub-hi{color:var(--acc-deep);font-weight:600}
+  [data-theme="dark"] .tl-sub-hi{color:var(--acc)}
+  .tl-title-hi{color:var(--acc-deep)}
+  [data-theme="dark"] .tl-title-hi{color:var(--acc)}
+
+  /* —— 窄窗格(<900px)压回桌面布局:侧栏与面包屑保持可见 —— */
+  @media (max-width:900px){
+    body{display:grid;grid-template-columns:236px 1fr}
+    body>*{min-width:0}
+    .sidebar{display:flex}
+    .crumb{display:block}
+    .topbar{padding:14px 20px;gap:12px}
+    .search{width:180px;flex:none}
+    .page{padding:24px 20px 48px}
+    .page-head{flex-direction:row;align-items:flex-end;gap:16px}
+    .page-head h1{font-size:24px}
+    .bottom-nav{display:none}
+    .tl-pop-dock-mid,.tl-pop-dock-date{padding-left:0}
+    .tl-sum{grid-template-columns:repeat(2,1fr)}
+    .tl-search{width:150px}
+  }
+
+  /* —— tl:区块四(右键菜单、选中文字与预填表单) —— */
+  .tl-sel{background:color-mix(in srgb,var(--acc) 30%,transparent);border-radius:3px;padding:0 2px}
+  .tl-row-act{background:color-mix(in srgb,var(--acc) 8%,var(--surface-2))}
+  .tl-menu-wrap{padding:4px 10px 10px;display:flex;justify-content:flex-start}
+  .tl-menu-wrap-s{padding-left:48px}
+  .tl-menu-wrap-r{padding-left:72px}
+  .tl-menu{width:190px;max-width:100%;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow),0 8px 22px color-mix(in srgb,var(--bg) 55%,transparent);padding:4px}
+  .tl-mi{display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:7px;font-size:13px;color:var(--fg);border:1px solid transparent}
+  .tl-mi .ic{width:15px;height:15px;color:var(--muted);flex:none}
+  .tl-mi-hi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);font-weight:700;color:var(--acc-deep)}
+  [data-theme="dark"] .tl-mi-hi{color:var(--acc)}
+  .tl-mi-hi .ic{color:var(--acc)}
+  .tl-mi-tag{margin-left:auto;font-size:10px;font-weight:700;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc-deep)}
+  [data-theme="dark"] .tl-mi-tag{color:var(--acc)}
+  .tl-mi-div{height:1px;background:var(--line);margin:3px 6px}
+  .tl-mi-danger{color:var(--neg)}
+  .tl-mi-danger .ic{color:var(--neg)}
+
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:11px;padding:4px;margin-bottom:12px}
+  .seg > *{min-width:0}
+  .seg a{text-align:center;padding:6px 0;border-radius:8px;font-weight:700;font-size:12.5px;color:var(--muted)}
+  .seg a.on{background:var(--btn-bg);color:var(--btn-fg);box-shadow:var(--btn-shadow)}
+  .frow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+  .frow > *{min-width:0}
+  .f-field{background:var(--chip-bg);border:1px solid var(--chip-border);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+  .f-field .fl{font-size:10px;color:var(--muted);font-weight:600;letter-spacing:.5px;display:flex;align-items:center;justify-content:space-between;gap:4px}
+  .f-field .fv{font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:6px;color:var(--fg)}
+  .f-field .fv .ic{width:13px;height:13px;color:var(--muted);flex:none}
+  .f-field.tl-wide{grid-column:1/-1}
+
+  .tl-form{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;box-shadow:var(--shadow)}
+  .tl-form-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+  .tl-form-title{font-size:14px;font-weight:700}
+  .tl-famt{display:flex;align-items:baseline;justify-content:center;gap:4px;padding:6px 0 12px}
+  .tl-famt-cur{font-size:16px;font-weight:700;color:var(--muted)}
+  .tl-famt-val{font-size:24px;font-weight:800;color:var(--fg);line-height:1.1}
+  .tl-fhi{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 9%,var(--surface))}
+  .tl-fhi-val{color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-fhi-val{color:var(--acc)}
+  .tl-now-tag{font-size:10px;font-weight:700;color:var(--acc-deep)}
+  [data-theme="dark"] .tl-now-tag{color:var(--acc)}
+  .tl-factions{display:flex;gap:8px;margin-top:10px}
+  .tl-factions .btn-ghost,.tl-factions .btn-primary{justify-content:center;padding:7px 12px;border-radius:9px;font-size:12.5px}
+  .tl-factions .btn-ghost{flex:1}
+  .tl-factions .btn-primary{flex:1.6}
+  @media (max-width:900px){
+    .tl-menu-wrap-s,.tl-menu-wrap-r{padding-left:10px}
+  }
+
+  /* —— tl:区块五(手机宽度、抽屉、空状态与入口特写) —— */
+  .tl-phones{display:flex;flex-wrap:wrap;gap:20px;justify-content:center;align-items:flex-start}
+  .tl-phone{width:390px;max-width:100%;border-radius:24px;border:1px solid var(--border);background:var(--bg);padding:16px;position:relative;overflow:hidden;box-shadow:var(--shadow)}
+  .tl-phone-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .tl-phone-title{font-size:16px;font-weight:700;line-height:1.3}
+  .tl-phone-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .tl-phone-fbtn{width:32px;height:32px;border-radius:9px}
+  .tl-phone-fbtn .ic{width:15px;height:15px}
+  .tl-phone-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .tl-phone-sum > *{min-width:0}
+  .tl-phone-sc{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:8px 9px;box-shadow:var(--shadow)}
+  .tl-phone-sc .mini-title{font-size:11px;display:block;margin-bottom:3px}
+  .tl-phone-sv{font-size:13.5px;font-weight:800;line-height:1.25}
+  .tl-pmonth{border-radius:10px;border:1px solid var(--border);margin-bottom:8px}
+  .tl-pday{font-size:11.5px;color:var(--muted);font-weight:600;padding:6px 4px 5px}
+  .tl-pcards{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;margin-bottom:6px;box-shadow:var(--shadow)}
+  .tl-prow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  .tl-prow:last-child{border-bottom:0}
+  .tl-prow-main{min-width:0;flex:1}
+  .tl-prow-name{font-size:13.5px;font-weight:600;color:var(--fg)}
+  .tl-prow-sub{font-size:11.5px;color:var(--muted);margin-top:2px}
+  .tl-prow-amt{font-size:13.5px;font-weight:700;white-space:nowrap}
+  .tl-phone-foot{display:flex;justify-content:flex-end;margin-top:12px}
+  .tl-phone-fab{width:46px;height:46px;border-radius:50%;background:var(--fab-bg);color:var(--fab-fg);box-shadow:var(--fab-shadow);border:0;display:grid;place-items:center;cursor:pointer}
+
+  .tl-phone-sheet-frame{padding:0}
+  .tl-phone-bg-peek{padding:14px 16px 12px;opacity:.42}
+  .tl-sheet-scrim{background:color-mix(in srgb,var(--fg) 8%,transparent);padding-top:8px}
+  .tl-sheet{background:var(--surface);border-top:1px solid var(--border);border-radius:18px 18px 0 0;padding:10px 14px 16px;box-shadow:var(--shadow)}
+  .tl-sheet-bar{width:34px;height:4px;border-radius:999px;background:var(--border);margin:0 auto 10px}
+  .tl-sheet-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .tl-sheet-title{font-size:14px;font-weight:700}
+  .tl-sheet-sec{margin-bottom:12px}
+  .tl-sheet-lb{font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:7px}
+  .tl-sheet-pills{display:flex;flex-wrap:wrap;gap:6px}
+  .tl-spill{height:28px;padding:0 11px;border-radius:999px;display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:var(--muted);background:var(--surface-2);border:1px solid var(--border)}
+  .tl-spill-on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 14%,transparent);color:var(--acc-deep);font-weight:700}
+  [data-theme="dark"] .tl-spill-on{color:var(--acc)}
+  .tl-mgrid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .tl-mgrid-4 > *{min-width:0}
+  .tl-mgrid-4 .tl-mcell{height:30px;font-size:12px}
+  .tl-sheet-dates{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tl-sheet-dates > *{min-width:0}
+  .tl-sheet-hint{font-size:11px;color:var(--muted);margin-top:5px}
+  .tl-sheet-div{height:1px;background:var(--line);margin:12px 0}
+  .tl-sheet-mini{display:grid;gap:8px;margin-bottom:12px}
+  .tl-sheet-mini > *{min-width:0}
+  .tl-sheet-search{width:100%}
+  .tl-sheet-apply{width:100%;justify-content:center;padding:10px 14px;border-radius:11px;font-size:13.5px}
+
+  .tl-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px 16px;gap:8px}
+  svg.ic.tl-empty-ic{width:48px;height:48px;stroke-width:1.4;color:var(--muted);opacity:.65}
+  .tl-empty-title{font-size:14px;font-weight:700;color:var(--fg);margin-top:4px}
+  .tl-empty-desc{font-size:12.5px;color:var(--muted);margin-bottom:6px}
+
+  .tl-entry-col{display:flex;flex-direction:column;gap:8px}
+  .tl-entry-meta{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .tl-entry-lb{font-size:12.5px;font-weight:700;color:var(--fg)}
+  .tl-entry{background:var(--bg);border:1px solid var(--border);border-radius:14px;padding:14px}
+  .tl-entry-card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow)}
+  .tl-entry-hd{margin-bottom:10px;flex-wrap:wrap}
+  .tl-entry-hd h4{font-size:14px;font-weight:700;display:flex;align-items:center;gap:6px}
+  .tl-entry-btn{font-size:12px;font-weight:700;color:var(--acc-deep);border:1px solid var(--acc);background:color-mix(in srgb,var(--acc) 10%,transparent);border-radius:8px;padding:2px 6px;white-space:nowrap}
+  [data-theme="dark"] .tl-entry-btn{color:var(--acc)}
+  .tl-entry-cands{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;margin-bottom:10px;border-radius:10px;background:var(--surface-2);border:1px solid var(--border)}
+  .tl-ec{display:inline-flex;align-items:center;font-size:11.5px;color:var(--muted);padding:3px 8px;border-radius:7px;background:var(--surface);border:1px solid var(--border)}
+  .tl-ec-on{border-color:var(--acc);color:var(--acc-deep);background:color-mix(in srgb,var(--acc) 10%,var(--surface));font-weight:700}
+  [data-theme="dark"] .tl-ec-on{color:var(--acc)}
+  .tl-txn-ic{font-size:12px;font-weight:700;color:var(--muted)}
+
+  /* —— tl:区块六(全宽表格、按金额排序与决策清单) —— */
+  .tl-list-gap{margin-top:12px}
+  .tl-list-wide .grid-head,.tl-list-wide .grid-row{grid-template-columns:76px minmax(0,1.4fr) 88px 148px 110px;gap:12px;padding:10px 14px}
+  .tl-list-wide .grid-head{font-size:11.5px;padding:9px 14px}
+  .tl-list-wide .c-date,.tl-list-wide .tl-cat,.tl-list-wide .c-acct{font-size:12px}
+  .tl-list-wide .c-main .g-strong{font-size:13.5px}
+  .tl-list-wide .c-amt{font-size:13px}
+  .tl-tbl-wrap{overflow-x:auto}
+  .cmp{width:100%;border-collapse:collapse;font-size:12.5px}
+  .cmp th,.cmp td{padding:11px 14px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;line-height:1.65}
+  .cmp thead th{font-size:11.5px;color:var(--muted);letter-spacing:.5px;font-weight:700}
+  .cmp td.dim{font-weight:700;white-space:nowrap;color:var(--fg)}
+  .cmp .col-r{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+  .cmp thead th.col-r{color:var(--nav-active-fg);border-bottom:2px solid var(--acc)}
+  .tl-cmp tr:last-child td{border-bottom:0}
+  .tl-jump{color:var(--fg)}
+  .tl-jump:hover{color:var(--link);text-decoration:underline;text-underline-offset:3px}
+  .tl-rec-val{font-weight:700;color:var(--acc-deep)}
+  [data-theme="dark"] .tl-rec-val{color:var(--acc)}
+  .tl-rec-note{color:var(--muted);font-size:12px}
+  @media (max-width:900px){
+    .tl-list-wide .grid-head,.tl-list-wide .grid-row{grid-template-columns:50px minmax(0,1.2fr) 44px 104px 86px;gap:6px;padding:8px 10px}
+    .tl-list-wide .c-main .g-strong{font-size:12px}
+    .tl-list-wide .c-amt{font-size:12px}
+    .tl-list-wide .c-date,.tl-list-wide .tl-cat,.tl-list-wide .c-acct{font-size:11px}
+    .tl-cmp th,.tl-cmp td{padding:9px 10px;font-size:12px}
+    .tl-cmp td.dim{white-space:normal}
+  }
+  /* landing patch: centring boxes state min-width:0 for children explicitly */
+  .sec-idx>*,.vno>*,.tl-yr-btn>*,.tl-mcell>*,.tl-phone-fab>*{min-width:0}
+  .tl-sticky-cap{color:var(--acc-deep)}
+  [data-theme="dark"] .tl-sticky-cap{color:var(--acc)}
+</style>
+</head>
+<body>
+
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-dashboard" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><line x1="3" y1="21" x2="21" y2="21"/><line x1="7" y1="21" x2="7" y2="13"/><line x1="12" y1="21" x2="12" y2="5"/><line x1="17" y1="21" x2="17" y2="9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></symbol>
+  <symbol id="i-trend" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></symbol>
+  <symbol id="i-landmark" viewBox="0 0 24 24"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></symbol>
+  <symbol id="i-upright" viewBox="0 0 24 24"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></symbol>
+  <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.42 0l8.58-8.58a1 1 0 0 0 0-1.42L12 2z"/><circle cx="7" cy="7" r="1.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4.5"/><line x1="12" y1="19.5" x2="12" y2="22"/><line x1="4.9" y1="4.9" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.1" y2="19.1"/><line x1="2" y1="12" x2="4.5" y2="12"/><line x1="19.5" y1="12" x2="22" y2="12"/><line x1="4.9" y1="19.1" x2="6.7" y2="17.3"/><line x1="17.3" y1="6.7" x2="19.1" y2="4.9"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/></symbol>
+  <symbol id="i-eq" viewBox="0 0 24 24"><line x1="4" y1="10" x2="20" y2="10"/><line x1="4" y1="14" x2="20" y2="14"/></symbol>
+  <symbol id="i-desc" viewBox="0 0 24 24"><line x1="5" y1="21" x2="5" y2="14"/><line x1="12" y1="21" x2="12" y2="10"/><line x1="19" y1="21" x2="19" y2="6"/></symbol>
+  <symbol id="i-waves" viewBox="0 0 24 24"><path d="M3 12c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/><path d="M3 17c2-2.2 4-2.2 6 0s4 2.2 6 0 4-2.2 6 0"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="8" rx="2"/><line x1="4" y1="12" x2="20" y2="12"/></symbol>
+  <symbol id="i-tl-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+  <symbol id="i-tl-select" viewBox="0 0 24 24"><path d="M5 3a2 2 0 0 0-2 2"/><path d="M19 3a2 2 0 0 1 2 2"/><path d="M21 19a2 2 0 0 1-2 2"/><path d="M5 21a2 2 0 0 1-2-2"/><path d="M9 3h1"/><path d="M9 21h1"/><path d="M14 3h1"/><path d="M14 21h1"/><path d="M3 9v1"/><path d="M21 9v1"/><path d="M3 14v1"/><path d="M21 14v1"/></symbol>
+  <symbol id="i-tl-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-tl-dup" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16H3a1 1 0 0 1-1-1V4a2 2 0 0 1 2-2h11a1 1 0 0 1 1 1v1"/><line x1="14.5" y1="11.5" x2="14.5" y2="17.5"/><line x1="11.5" y1="14.5" x2="17.5" y2="14.5"/></symbol>
+  <symbol id="i-tl-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-tl-filter" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></symbol>
+</svg>
+
+<aside class="sidebar">
+  <div class="brand">
+    <div class="brand-mark">御</div>
+    <div>
+      <div class="brand-name">御财</div>
+      <div class="brand-sub">YUCAI FINANCE</div>
+    </div>
+  </div>
+  <nav>
+    <div class="nav-group">
+      <div class="g-label">概览</div>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/dashboard.html"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/report.html"><svg class="ic"><use href="#i-chart"/></svg>报表分析</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">资产</div>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/accounts.html"><svg class="ic"><use href="#i-wallet"/></svg>账户管理</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/performance.html"><svg class="ic"><use href="#i-trend"/></svg>投资组合</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-landmark"/></svg>债务管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-upright"/></svg>债权管理</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">收支</div>
+      <a class="nav-item active" href="../../../../../../../design-output-v2/ab/transactions.html"><svg class="ic"><use href="#i-receipt"/></svg>交易记录</a>
+      <a class="nav-item" href="../../../../../../../design-output-v2/ab/budgets.html"><svg class="ic"><use href="#i-pie"/></svg>预算管理</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-target"/></svg>目标追踪</a>
+    </div>
+    <div class="nav-group">
+      <div class="g-label">工具</div>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-tag"/></svg>标签</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-layers"/></svg>模板</a>
+      <a class="nav-item" href="#"><svg class="ic"><use href="#i-sliders"/></svg>设置</a>
+    </div>
+  </nav>
+  <div class="user">
+    <div class="avatar">A</div>
+    <div>
+      <div class="user-name">Andy</div>
+      <div class="user-mail">andy@yucai.app</div>
+    </div>
+  </div>
+</aside>
+
+<main class="main">
+  <header class="topbar">
+    <div class="crumb">资产 <span class="sep">›</span> 债务管理 <span class="sep">›</span> <b>交易记录列表 形态对比</b></div>
+    <div class="topbar-right">
+      <div class="search">
+        <svg class="ic"><use href="#i-search"/></svg>
+        <input placeholder="搜索…">
+      </div>
+      <button class="icon-btn" id="themeToggle" aria-label="切换亮暗主题" title="切换亮暗主题">
+        <svg class="ic ic-sun"><use href="#i-sun"/></svg>
+        <svg class="ic ic-moon"><use href="#i-moon"/></svg>
+      </button>
+      <button class="icon-btn" aria-label="通知"><svg class="ic"><use href="#i-bell"/></svg><i class="dot"></i></button>
+    </div>
+  </header>
+
+  <div class="page">
+    <div class="rd-wrap">
+      <div class="page-head">
+        <div>
+          <h1>交易记录列表 形态对比</h1>
+          <p class="date">交易记录页 · 范围 · 月分组 · 汇总卡 · 右键 · 入口</p>
+        </div>
+      </div>
+
+      <!-- ============ 背景卡 ============ -->
+      <section class="du-sec" id="tl-bg" data-od-id="f81-bg">
+        <div class="card">
+          <div class="card-head"><h2>背景 · 为什么要改交易记录页</h2><span class="chip">交易记录页</span></div>
+          <div class="vio-row">
+            <span class="vno">1</span>
+            <div><b>现状</b><p>交易记录页能搜、能筛、能排序,但在已登录联网时这些操作不生效,列表的顺序还是乱的,按月分组被切成十几个只有一两行的小节;点「支出」和点「收入」出来的是同一批;选月份会漏掉月末最后一天。其余页面里只有三个页面能选中文字。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">2</span>
+            <div><b>真实场景</b><p>想看 <span class="num">12</span> 月花了多少,打开页面先看到的是乱序的全部记录,得自己往下找;想找上个月打车的几笔,搜索框输进去没有反应;想照着昨天那笔午饭再记一笔,得点进详情页。</p></div>
+          </div>
+          <div class="vio-row">
+            <span class="vno">3</span>
+            <div><b>本票要做的</b><p>交易列表在三种使用模式下结果一致;默认显示本月,范围可以选本月、上月、任意月份、任意起止日期、全部时间;按日期排序时按月分段,每段写着笔数和收支小计;汇总卡跟着范围和筛选变;行上右键可以「复制交易」,选中的文字右键可以「复制」。</p></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块一:范围控件长什么样 ============ -->
+      <section class="du-sec" id="tl-s1" data-od-id="f81-s1">
+        <div class="sec-head">
+          <span class="sec-idx">1</span>
+          <span class="sec-title">范围控件长什么样</span>
+          <span class="sec-sub">替换筛选行里现有的「月份」下拉。同一份筛选行,只有范围控件不同;每张都画成展开的样子</span>
+        </div>
+        <p class="tab-note tl-lead">可选:本月 / 上月 / 近 <span class="num">3</span> 个月 / 今年 / 全部时间;可选任意一个月;可填任意起止日期(两端都算在内)。</p>
+
+        <div class="tl-stack">
+          <!-- 候选 甲 -->
+          <div class="card" data-od-id="f81-s1-a">
+            <div class="sec-head">
+              <span class="sec-idx">甲</span>
+              <span class="sec-title">候选 甲 · 一枚「范围」下拉</span>
+              <span class="badge-rec">推荐</span>
+            </div>
+            <div class="tl-page">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">2026 年 12 月 · 共 8 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="tl-filter">
+                <div class="search tl-search"><svg class="ic"><use href="#i-search"/></svg><input placeholder="搜索描述…" aria-label="搜索描述"></div>
+                <div class="seg-sm tl-type-seg">
+                  <a class="on" href="#">全部</a><a href="#">收入</a><a href="#">支出</a><a href="#">转账</a>
+                </div>
+                <span class="tl-dd">账户<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">分类<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd tl-dd-hi">本月<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">标签<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">日期降序<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-reset">重置</span>
+              </div>
+              <div class="tl-pop-dock tl-pop-dock-mid">
+                <div class="tl-range-pop">
+                  <div class="tl-presets">
+                    <div class="tl-preset tl-preset-on"><span>本月</span><span class="tl-preset-mark">当前</span></div>
+                    <div class="tl-preset"><span>上月</span></div>
+                    <div class="tl-preset"><span>近 <span class="num">3</span> 个月</span></div>
+                    <div class="tl-preset"><span>今年</span></div>
+                    <div class="tl-preset"><span>全部时间</span></div>
+                  </div>
+                  <div class="tl-pop-div"></div>
+                  <div class="tl-yr-bar">
+                    <span class="tl-yr-btn">‹</span>
+                    <span class="num">2026</span>
+                    <span class="tl-yr-btn">›</span>
+                  </div>
+                  <div class="tl-mgrid num">
+                    <span class="tl-mcell">1 月</span><span class="tl-mcell">2 月</span><span class="tl-mcell">3 月</span><span class="tl-mcell">4 月</span><span class="tl-mcell">5 月</span><span class="tl-mcell">6 月</span>
+                    <span class="tl-mcell">7 月</span><span class="tl-mcell">8 月</span><span class="tl-mcell">9 月</span><span class="tl-mcell">10 月</span><span class="tl-mcell">11 月</span><span class="tl-mcell tl-mcell-on">12 月</span>
+                  </div>
+                  <div class="tl-pop-div"></div>
+                  <div class="tl-custom-row">
+                    <div class="tl-custom-dates">
+                      <div class="tl-cd-item"><span class="tl-cd-lb">开始</span><span class="tl-cd-val num">2026-12-01</span></div>
+                      <div class="tl-cd-item"><span class="tl-cd-lb">结束</span><span class="tl-cd-val num">2026-12-31</span></div>
+                    </div>
+                    <button class="btn-primary tl-apply-sm" type="button">应用</button>
+                  </div>
+                </div>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num tl-amt-pos">8,000.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">3,419.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num tl-amt-pos">4,581.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">916.20</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(5 天)</div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看懂</b> · 能——钮面写着当前范围。</p>
+              <p class="cap"><b>选一个范围要几步</b> · 四个预设一步;任意月份两步(展开、点月份);自定义三步(展开、填两个日期、应用)。</p>
+              <p class="cap"><b>占筛选行多少位置</b> · 一枚钮,最省,筛选行不折行。</p>
+              <p class="cap"><b>实现改动面</b> · 小——替换现有的「月份」下拉。</p>
+            </div>
+          </div>
+
+          <!-- 候选 乙 -->
+          <div class="card" data-od-id="f81-s1-b">
+            <div class="sec-head">
+              <span class="sec-idx">乙</span>
+              <span class="sec-title">候选 乙 · 预设常显,再加月份和自定义两个入口</span>
+            </div>
+            <div class="tl-page">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">2026 年 12 月 · 共 8 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="tl-filter tl-filter-wrap">
+                <div class="search tl-search"><svg class="ic"><use href="#i-search"/></svg><input placeholder="搜索描述…" aria-label="搜索描述"></div>
+                <div class="seg-sm tl-type-seg">
+                  <a class="on" href="#">全部</a><a href="#">收入</a><a href="#">支出</a><a href="#">转账</a>
+                </div>
+                <span class="tl-dd">账户<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">分类<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <div class="seg-sm tl-type-seg tl-seg-hi">
+                  <a class="on" href="#">本月</a><a href="#">上月</a><a href="#">今年</a><a href="#">全部</a>
+                </div>
+                <span class="tl-break" aria-hidden="true"></span>
+                <span class="tl-dd tl-dd-hi">月份<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">自定义…</span>
+                <span class="tl-inline-note">点开填起止日期</span>
+                <span class="tl-dd">标签<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">日期降序<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-reset">重置</span>
+              </div>
+              <div class="tl-pop-dock">
+                <div class="tl-range-pop tl-pop-narrow">
+                  <div class="tl-yr-bar">
+                    <span class="tl-yr-btn">‹</span>
+                    <span class="num">2026</span>
+                    <span class="tl-yr-btn">›</span>
+                  </div>
+                  <div class="tl-mgrid num">
+                    <span class="tl-mcell">1 月</span><span class="tl-mcell">2 月</span><span class="tl-mcell">3 月</span><span class="tl-mcell">4 月</span><span class="tl-mcell">5 月</span><span class="tl-mcell">6 月</span>
+                    <span class="tl-mcell">7 月</span><span class="tl-mcell">8 月</span><span class="tl-mcell">9 月</span><span class="tl-mcell">10 月</span><span class="tl-mcell">11 月</span><span class="tl-mcell tl-mcell-on">12 月</span>
+                  </div>
+                </div>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num tl-amt-pos">8,000.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">3,419.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num tl-amt-pos">4,581.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">916.20</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(5 天)</div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看懂</b> · 能——四个预设常显,当前项高亮。</p>
+              <p class="cap"><b>选一个范围要几步</b> · 四个预设一步;任意月份两步;自定义三步。</p>
+              <p class="cap"><b>占筛选行多少位置</b> · 三个控件,筛选行会折成两行。</p>
+              <p class="cap"><b>实现改动面</b> · 中——筛选行要重新排版。</p>
+            </div>
+          </div>
+
+          <!-- 候选 丙 -->
+          <div class="card" data-od-id="f81-s1-c">
+            <div class="sec-head">
+              <span class="sec-idx">丙</span>
+              <span class="sec-title">候选 丙 · 起止日期常显</span>
+            </div>
+            <div class="tl-page">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">2026 年 12 月 · 共 8 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="tl-filter tl-filter-wrap">
+                <div class="search tl-search"><svg class="ic"><use href="#i-search"/></svg><input placeholder="搜索描述…" aria-label="搜索描述"></div>
+                <div class="seg-sm tl-type-seg">
+                  <a class="on" href="#">全部</a><a href="#">收入</a><a href="#">支出</a><a href="#">转账</a>
+                </div>
+                <span class="tl-dd">账户<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">分类<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <div class="tl-date-group">
+                  <span class="tl-date-in rd-hi num"><svg class="ic"><use href="#i-cal"/></svg>2026-12-01</span>
+                  <span class="tl-date-sep">至</span>
+                  <span class="tl-date-in rd-hi num"><svg class="ic"><use href="#i-cal"/></svg>2026-12-31</span>
+                  <button class="btn-primary tl-apply-sm" type="button">应用</button>
+                </div>
+                <span class="tl-dd">标签<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">日期降序<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-reset">重置</span>
+              </div>
+              <div class="tl-quick-links">
+                <a class="tl-qlink tl-qlink-on" href="#">本月</a>
+                <span>·</span>
+                <a class="tl-qlink" href="#">上月</a>
+                <span>·</span>
+                <a class="tl-qlink" href="#">今年</a>
+                <span>·</span>
+                <a class="tl-qlink" href="#">全部时间</a>
+              </div>
+              <div class="tl-pop-dock tl-pop-dock-date">
+                <div class="tl-range-pop tl-pop-narrow">
+                  <div class="tl-pop-tag">开始日期 · 月份视图</div>
+                  <div class="tl-yr-bar">
+                    <span class="tl-yr-btn">‹</span>
+                    <span class="num">2026</span>
+                    <span class="tl-yr-btn">›</span>
+                  </div>
+                  <div class="tl-mgrid num">
+                    <span class="tl-mcell">1 月</span><span class="tl-mcell">2 月</span><span class="tl-mcell">3 月</span><span class="tl-mcell">4 月</span><span class="tl-mcell">5 月</span><span class="tl-mcell">6 月</span>
+                    <span class="tl-mcell">7 月</span><span class="tl-mcell">8 月</span><span class="tl-mcell">9 月</span><span class="tl-mcell">10 月</span><span class="tl-mcell">11 月</span><span class="tl-mcell tl-mcell-on">12 月</span>
+                  </div>
+                </div>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num tl-amt-pos">8,000.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">3,419.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num tl-amt-pos">4,581.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">916.20</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(5 天)</div>
+                </div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>一眼能否看懂</b> · 能——起止日期直接看得见。</p>
+              <p class="cap"><b>选一个范围要几步</b> · 任意月份要四步(点开始、翻到那个月、点日、再点结束)。</p>
+              <p class="cap"><b>占筛选行多少位置</b> · 两个日期框加一行快捷方式,最占。</p>
+              <p class="cap"><b>实现改动面</b> · 中——筛选行要重新排版。</p>
+            </div>
+          </div>
+        </div>
+        <p class="tab-note tl-pick">在下面选一个:___</p>
+      </section>
+
+      <!-- ============ 区块二:按月分段怎么画 ============ -->
+      <section class="du-sec" id="tl-s2" data-od-id="f81-s2">
+        <div class="sec-head">
+          <span class="sec-idx">2</span>
+          <span class="sec-title">按月分段怎么画</span>
+          <span class="sec-sub">范围选「全部时间」,按日期降序。三个候选用的是同一份数据,只有月份这一节的样子不同</span>
+        </div>
+        <p class="tab-note tl-lead">范围是本月时,列表里只有一段,节头就在表头正下方。</p>
+
+        <div class="rd-grid3">
+          <!-- 候选 甲 -->
+          <div class="card tl-card-tight" data-od-id="f81-s2-a">
+            <div class="sec-head">
+              <span class="sec-idx">甲</span>
+              <span class="sec-title">候选 甲 · 加粗的月节头</span>
+              <span class="badge-rec">推荐</span>
+            </div>
+            <div class="tl-page tl-page-compact">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">全部时间 · 共 11 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num tl-amt-pos">16,000.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">3,486.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num tl-amt-pos">12,514.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">1,564.25</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(8 天)</div>
+                </div>
+              </div>
+              <div class="card tlist tl-list">
+                <div class="grid-head num">
+                  <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+                </div>
+                <div class="tl-month">
+                  <span class="tl-month-title num">2026 年 12 月</span>
+                  <span class="tl-month-sub num">8 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">3,419.00</span></span>
+                </div>
+                <div class="tl-day num">12 月 10 日 · 周四 · 2 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                  <span class="tl-cat g-sub">餐饮</span>
+                  <span class="c-acct g-sub">现金</span>
+                  <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong">地铁通勤</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥6.00</span>
+                </div>
+                <div class="tl-day num">12 月 9 日 · 周三 · 2 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥28.50</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">盒马周采购</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">日用</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num out tcell-r">−¥126.50</span>
+                </div>
+                <div class="tl-ellipsis num">… 12 月另有 4 笔</div>
+                <div class="tl-month">
+                  <span class="tl-month-title num">2026 年 11 月</span>
+                  <span class="tl-month-sub num">3 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">67.00</span></span>
+                </div>
+                <div class="tl-day num">11 月 28 日 · 周六 · 1 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">11-28</span>
+                  <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥32.00</span>
+                </div>
+                <div class="tl-day num">11 月 20 日 · 周五 · 1 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">11-20</span>
+                  <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                  <span class="tl-cat g-sub">餐饮</span>
+                  <span class="c-acct g-sub">现金</span>
+                  <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                </div>
+                <div class="tl-day num">11 月 10 日 · 周二 · 1 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">11-10</span>
+                  <span class="c-main"><div class="g-strong">11 月工资</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">薪资</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num in tcell-r">+¥8,000.00</span>
+                </div>
+                <div class="tl-more num">已全部加载 · 共 11 笔</div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>月与月分不分得开</b> · 分得开——色带比现在的淡细线重得多。</p>
+              <p class="cap"><b>长列表里知不知道自己在哪个月</b> · 滚过节头时知道,滚过去以后要靠日期列。</p>
+              <p class="cap"><b>多占多少高度</b> · 每个月多 <span class="num">36px</span>。</p>
+              <p class="cap"><b>实现改动面</b> · 小——只改节头的样式。</p>
+            </div>
+          </div>
+
+          <!-- 候选 乙 -->
+          <div class="card tl-card-tight" data-od-id="f81-s2-b">
+            <div class="sec-head">
+              <span class="sec-idx">乙</span>
+              <span class="sec-title">候选 乙 · 月节头吸顶</span>
+            </div>
+            <div class="tl-page tl-page-compact">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">全部时间 · 共 11 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num tl-amt-pos">16,000.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">3,486.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num tl-amt-pos">12,514.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">1,564.25</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(8 天)</div>
+                </div>
+              </div>
+              <div class="card tlist tl-list">
+                <div class="grid-head num">
+                  <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+                </div>
+                <div class="tl-month tl-month-sticky">
+                  <span class="tl-month-title num">2026 年 12 月</span>
+                  <span class="tl-month-sub num">8 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">3,419.00</span></span>
+                </div>
+                
+                <div class="tl-scroll-clip">
+                  <div class="grid-row num tl-scroll-peek">
+                    <span class="c-date g-sub">12-10</span>
+                    <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                    <span class="tl-cat g-sub">餐饮</span>
+                    <span class="c-acct g-sub">现金</span>
+                    <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                  </div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">12-10</span>
+                    <span class="c-main"><div class="g-strong">地铁通勤</div><div class="g-sub g-acct">支付宝</div></span>
+                    <span class="tl-cat g-sub">交通</span>
+                    <span class="c-acct g-sub">支付宝</span>
+                    <span class="c-amt g-num out tcell-r">−¥6.00</span>
+                  </div>
+                </div>
+                <div class="tl-day num">12 月 9 日 · 周三 · 2 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥28.50</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">盒马周采购</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">日用</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num out tcell-r">−¥126.50</span>
+                </div>
+                <div class="tl-ellipsis num">… 12 月另有 4 笔</div>
+                <div class="tl-month">
+                  <span class="tl-month-title num">2026 年 11 月</span>
+                  <span class="tl-month-sub num">3 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">67.00</span></span>
+                </div>
+                <div class="tl-day num">11 月 28 日 · 周六 · 1 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">11-28</span>
+                  <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥32.00</span>
+                </div>
+                <div class="tl-day num">11 月 20 日 · 周五 · 1 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">11-20</span>
+                  <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                  <span class="tl-cat g-sub">餐饮</span>
+                  <span class="c-acct g-sub">现金</span>
+                  <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                </div>
+                <div class="tl-day num">11 月 10 日 · 周二 · 1 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">11-10</span>
+                  <span class="c-main"><div class="g-strong">11 月工资</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">薪资</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num in tcell-r">+¥8,000.00</span>
+                </div>
+                <div class="tl-more num">已全部加载 · 共 11 笔</div>
+              </div>
+            </div>
+            <div class="rd-diff">
+                <p class="cap tl-sticky-cap">示意:向下滚动时,当前月的节头停在表头下面,行从它下面钻过去。</p>
+              <p class="cap"><b>月与月分不分得开</b> · 分得开,而且一直看得见。</p>
+              <p class="cap"><b>长列表里知不知道自己在哪个月</b> · 一直知道。</p>
+              <p class="cap"><b>多占多少高度</b> · 滚动时表头下面多占 <span class="num">36px</span>。</p>
+              <p class="cap"><b>实现改动面</b> · 大——列表要从「普通滚动列表」改成「带吸附节头的列表」。</p>
+            </div>
+          </div>
+
+          <!-- 候选 丙 -->
+          <div class="card tl-card-tight" data-od-id="f81-s2-c">
+            <div class="sec-head">
+              <span class="sec-idx">丙</span>
+              <span class="sec-title">候选 丙 · 每个月一张卡片</span>
+            </div>
+            <div class="tl-page tl-page-compact">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">全部时间 · 共 11 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num tl-amt-pos">16,000.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">3,486.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num tl-amt-pos">12,514.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">1,564.25</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(8 天)</div>
+                </div>
+              </div>
+              <div class="tl-mcard-stack">
+                <div class="card tlist tl-head-card">
+                  <div class="grid-head num">
+                    <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+                  </div>
+                </div>
+                <div class="card tlist tl-mcard">
+                  <div class="card-head tl-mcard-head">
+                    <h4 class="num">2026 年 12 月</h4>
+                    <span class="tl-month-sub num">8 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">3,419.00</span></span>
+                  </div>
+                  <div class="tl-day num">12 月 10 日 · 周四 · 2 笔</div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">12-10</span>
+                    <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                    <span class="tl-cat g-sub">餐饮</span>
+                    <span class="c-acct g-sub">现金</span>
+                    <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                  </div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">12-10</span>
+                    <span class="c-main"><div class="g-strong">地铁通勤</div><div class="g-sub g-acct">支付宝</div></span>
+                    <span class="tl-cat g-sub">交通</span>
+                    <span class="c-acct g-sub">支付宝</span>
+                    <span class="c-amt g-num out tcell-r">−¥6.00</span>
+                  </div>
+                  <div class="tl-day num">12 月 9 日 · 周三 · 2 笔</div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">12-09</span>
+                    <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                    <span class="tl-cat g-sub">交通</span>
+                    <span class="c-acct g-sub">支付宝</span>
+                    <span class="c-amt g-num out tcell-r">−¥28.50</span>
+                  </div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">12-09</span>
+                    <span class="c-main"><div class="g-strong">盒马周采购</div><div class="g-sub g-acct">储蓄卡</div></span>
+                    <span class="tl-cat g-sub">日用</span>
+                    <span class="c-acct g-sub">储蓄卡</span>
+                    <span class="c-amt g-num out tcell-r">−¥126.50</span>
+                  </div>
+                  <div class="tl-ellipsis num">… 12 月另有 4 笔</div>
+                </div>
+                <div class="card tlist tl-mcard">
+                  <div class="card-head tl-mcard-head">
+                    <h4 class="num">2026 年 11 月</h4>
+                    <span class="tl-month-sub num">3 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">67.00</span></span>
+                  </div>
+                  <div class="tl-day num">11 月 28 日 · 周六 · 1 笔</div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">11-28</span>
+                    <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                    <span class="tl-cat g-sub">交通</span>
+                    <span class="c-acct g-sub">支付宝</span>
+                    <span class="c-amt g-num out tcell-r">−¥32.00</span>
+                  </div>
+                  <div class="tl-day num">11 月 20 日 · 周五 · 1 笔</div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">11-20</span>
+                    <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                    <span class="tl-cat g-sub">餐饮</span>
+                    <span class="c-acct g-sub">现金</span>
+                    <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                  </div>
+                  <div class="tl-day num">11 月 10 日 · 周二 · 1 笔</div>
+                  <div class="grid-row num">
+                    <span class="c-date g-sub">11-10</span>
+                    <span class="c-main"><div class="g-strong">11 月工资</div><div class="g-sub g-acct">储蓄卡</div></span>
+                    <span class="tl-cat g-sub">薪资</span>
+                    <span class="c-acct g-sub">储蓄卡</span>
+                    <span class="c-amt g-num in tcell-r">+¥8,000.00</span>
+                  </div>
+                </div>
+                <div class="tl-more num">已全部加载 · 共 11 笔</div>
+              </div>
+            </div>
+            <div class="rd-diff">
+              <p class="cap"><b>月与月分不分得开</b> · 最分得开——一个月一张卡。</p>
+              <p class="cap"><b>长列表里知不知道自己在哪个月</b> · 滚到卡片中间时要回头看卡头。</p>
+              <p class="cap"><b>多占多少高度</b> · 每个月多约 <span class="num">52px</span>(卡头加卡片间距)。</p>
+              <p class="cap"><b>实现改动面</b> · 中——表头和每个月要拆成不同的卡片。</p>
+            </div>
+          </div>
+        </div>
+        <p class="tab-note tl-pick">在下面选一个:___</p>
+      </section>
+
+      <!-- ============ 区块三:汇总卡和页头怎么跟着范围变 ============ -->
+      <section class="du-sec" id="tl-s3" data-od-id="f81-s3">
+        <div class="sec-head">
+          <span class="sec-idx">3</span>
+          <span class="sec-title">汇总卡和页头怎么跟着范围变</span>
+          <span class="sec-sub">同一个页面缩略,只画页头副标题和四张汇总卡;范围一变,笔数和四个数一起变</span>
+        </div>
+
+        <!-- 方案 甲 -->
+        <div class="tl-plan-block" data-od-id="f81-s3-a">
+          <div class="tl-plan-head">
+            <span class="sec-idx">甲</span>
+            <span class="tl-plan-title">方案 甲 · 卡片标题不带范围</span>
+            <span class="badge-rec">推荐</span>
+          </div>
+          <div class="rd-grid3">
+            <div class="card tl-card-tight" data-od-id="f81-s3-a1">
+              <div class="cu-head"><h3>本月</h3><span class="chip num">2026 年 12 月</span></div>
+              <div class="tl-page tl-page-compact">
+                <div class="tl-ph">
+                  <div>
+                    <div class="tl-ph-title">交易记录</div>
+                    <div class="tl-ph-sub tl-sub-hi num">2026 年 12 月 · 共 8 笔</div>
+                  </div>
+                </div>
+                <div class="sum-strip tl-sum">
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">收入</span></div>
+                    <div class="mini-big num tl-amt-pos">8,000.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">支出</span></div>
+                    <div class="mini-big num">3,419.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">净额</span></div>
+                    <div class="mini-big num tl-amt-pos">4,581.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">日均</span></div>
+                    <div class="mini-big num">916.20</div>
+                    <div class="tl-avg-sub num">净额 ÷ 有收支的天数(5 天)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card tl-card-tight" data-od-id="f81-s3-a2">
+              <div class="cu-head"><h3>自定义</h3><span class="chip num">11 月 10 日到 11 月 20 日</span></div>
+              <div class="tl-page tl-page-compact">
+                <div class="tl-ph">
+                  <div>
+                    <div class="tl-ph-title">交易记录</div>
+                    <div class="tl-ph-sub tl-sub-hi num">2026 年 11 月 10 日 – 11 月 20 日 · 共 2 笔</div>
+                  </div>
+                </div>
+                <div class="sum-strip tl-sum">
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">收入</span></div>
+                    <div class="mini-big num tl-amt-pos">8,000.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">支出</span></div>
+                    <div class="mini-big num">35.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">净额</span></div>
+                    <div class="mini-big num tl-amt-pos">7,965.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">日均</span></div>
+                    <div class="mini-big num">3,982.50</div>
+                    <div class="tl-avg-sub num">净额 ÷ 有收支的天数(2 天)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card tl-card-tight" data-od-id="f81-s3-a3">
+              <div class="cu-head"><h3>全部时间</h3><span class="chip">不限范围</span></div>
+              <div class="tl-page tl-page-compact">
+                <div class="tl-ph">
+                  <div>
+                    <div class="tl-ph-title">交易记录</div>
+                    <div class="tl-ph-sub tl-sub-hi num">全部时间 · 共 11 笔</div>
+                  </div>
+                </div>
+                <div class="sum-strip tl-sum">
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">收入</span></div>
+                    <div class="mini-big num tl-amt-pos">16,000.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">支出</span></div>
+                    <div class="mini-big num">3,486.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">净额</span></div>
+                    <div class="mini-big num tl-amt-pos">12,514.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title">日均</span></div>
+                    <div class="mini-big num">1,564.25</div>
+                    <div class="tl-avg-sub num">净额 ÷ 有收支的天数(8 天)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 方案 乙 -->
+        <div class="tl-plan-block" data-od-id="f81-s3-b">
+          <div class="tl-plan-head">
+            <span class="sec-idx">乙</span>
+            <span class="tl-plan-title">方案 乙 · 卡片标题带范围</span>
+          </div>
+          <div class="rd-grid3">
+            <div class="card tl-card-tight" data-od-id="f81-s3-b1">
+              <div class="cu-head"><h3>本月</h3><span class="chip num">2026 年 12 月</span></div>
+              <div class="tl-page tl-page-compact">
+                <div class="tl-ph">
+                  <div>
+                    <div class="tl-ph-title">交易记录</div>
+                    <div class="tl-ph-sub num">2026 年 12 月 · 共 8 笔</div>
+                  </div>
+                </div>
+                <div class="sum-strip tl-sum">
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">12 月收入</span></div>
+                    <div class="mini-big num tl-amt-pos">8,000.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">12 月支出</span></div>
+                    <div class="mini-big num">3,419.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">12 月净额</span></div>
+                    <div class="mini-big num tl-amt-pos">4,581.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">12 月日均</span></div>
+                    <div class="mini-big num">916.20</div>
+                    <div class="tl-avg-sub num">净额 ÷ 有收支的天数(5 天)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card tl-card-tight" data-od-id="f81-s3-b2">
+              <div class="cu-head"><h3>自定义</h3><span class="chip num">11 月 10 日到 11 月 20 日</span></div>
+              <div class="tl-page tl-page-compact">
+                <div class="tl-ph">
+                  <div>
+                    <div class="tl-ph-title">交易记录</div>
+                    <div class="tl-ph-sub num">2026 年 11 月 10 日 – 11 月 20 日 · 共 2 笔</div>
+                  </div>
+                </div>
+                <div class="sum-strip tl-sum">
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">11 月 10 日–20 日收入</span></div>
+                    <div class="mini-big num tl-amt-pos">8,000.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">11 月 10 日–20 日支出</span></div>
+                    <div class="mini-big num">35.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">11 月 10 日–20 日净额</span></div>
+                    <div class="mini-big num tl-amt-pos">7,965.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi num">11 月 10 日–20 日日均</span></div>
+                    <div class="mini-big num">3,982.50</div>
+                    <div class="tl-avg-sub num">净额 ÷ 有收支的天数(2 天)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card tl-card-tight" data-od-id="f81-s3-b3">
+              <div class="cu-head"><h3>全部时间</h3><span class="chip">不限范围</span></div>
+              <div class="tl-page tl-page-compact">
+                <div class="tl-ph">
+                  <div>
+                    <div class="tl-ph-title">交易记录</div>
+                    <div class="tl-ph-sub num">全部时间 · 共 11 笔</div>
+                  </div>
+                </div>
+                <div class="sum-strip tl-sum">
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi">全部时间收入</span></div>
+                    <div class="mini-big num tl-amt-pos">16,000.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi">全部时间支出</span></div>
+                    <div class="mini-big num">3,486.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi">全部时间净额</span></div>
+                    <div class="mini-big num tl-amt-pos">12,514.00</div>
+                  </div>
+                  <div class="card">
+                    <div class="mini-head"><span class="mini-title tl-title-hi">全部时间日均</span></div>
+                    <div class="mini-big num">1,564.25</div>
+                    <div class="tl-avg-sub num">净额 ÷ 有收支的天数(8 天)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <p class="tab-note">方案 甲:卡片干净,范围只在页头写一次;卡片单独看的时候不知道是哪段时间。方案 乙:每张卡自带范围,标题在自定义区间下会很长。</p>
+        <p class="tab-note tl-pick">在下面选一个:___</p>
+      </section>
+
+      <!-- ============ 区块四:右键菜单与复制交易 ============ -->
+      <section class="du-sec" id="tl-s4" data-od-id="f81-s4">
+        <div class="sec-head">
+          <span class="sec-idx">4</span>
+          <span class="sec-title">右键菜单与复制交易</span>
+          <span class="sec-sub">同样一张列表,右键点在哪里决定出哪个菜单</span>
+        </div>
+        <p class="tab-note tl-lead">拖选文字后按 Ctrl+C 照旧能复制;在输入框里按 Ctrl+V 照旧能粘贴。</p>
+
+        <div class="rd-grid3">
+          <!-- 四之一 -->
+          <div class="card tl-card-tight" data-od-id="f81-s4-1">
+            <div class="cu-head"><h3>四之一 · 选中文字后右键</h3><span class="chip">选区菜单</span></div>
+            <div class="tl-page tl-page-compact">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">2026 年 12 月 · 共 8 笔</div>
+                </div>
+              </div>
+              <div class="card tlist tl-list">
+                <div class="grid-head num">
+                  <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+                </div>
+                <div class="tl-month">
+                  <span class="tl-month-title num">2026 年 12 月</span>
+                  <span class="tl-month-sub num">8 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">3,419.00</span></span>
+                </div>
+                <div class="tl-day num">12 月 10 日 · 周四 · 2 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong"><span class="tl-sel">午饭</span></div><div class="g-sub g-acct">现金</div></span>
+                  <span class="tl-cat g-sub">餐饮</span>
+                  <span class="c-acct g-sub">现金</span>
+                  <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                </div>
+                <div class="tl-menu-wrap tl-menu-wrap-s">
+                  <div class="tl-menu">
+                    <div class="tl-mi"><svg class="ic"><use href="#i-tl-copy"/></svg><span>复制</span></div>
+                    <div class="tl-mi"><svg class="ic"><use href="#i-tl-select"/></svg><span>全选</span></div>
+                  </div>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong">地铁通勤</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥6.00</span>
+                </div>
+                <div class="tl-day num">12 月 9 日 · 周三 · 2 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥28.50</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">盒马周采购</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">日用</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num out tcell-r">−¥126.50</span>
+                </div>
+                <div class="tl-ellipsis num">… 12 月另有 4 笔</div>
+              </div>
+            </div>
+            <p class="cap">右键点在选中的文字上,先给复制。</p>
+          </div>
+
+          <!-- 四之二 -->
+          <div class="card tl-card-tight" data-od-id="f81-s4-2">
+            <div class="cu-head"><h3>四之二 · 没有选中时在行上右键</h3><span class="chip">行菜单</span></div>
+            <div class="tl-page tl-page-compact">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">2026 年 12 月 · 共 8 笔</div>
+                </div>
+              </div>
+              <div class="card tlist tl-list">
+                <div class="grid-head num">
+                  <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+                </div>
+                <div class="tl-month">
+                  <span class="tl-month-title num">2026 年 12 月</span>
+                  <span class="tl-month-sub num">8 笔 · 收入 <span class="tl-amt-pos">8,000.00</span> · 支出 <span class="tl-amt-fg">3,419.00</span></span>
+                </div>
+                <div class="tl-day num">12 月 10 日 · 周四 · 2 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                  <span class="tl-cat g-sub">餐饮</span>
+                  <span class="c-acct g-sub">现金</span>
+                  <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong">地铁通勤</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥6.00</span>
+                </div>
+                <div class="tl-day num">12 月 9 日 · 周三 · 2 笔</div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥28.50</span>
+                </div>
+                <div class="grid-row num tl-row-act">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">盒马周采购</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">日用</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num out tcell-r">−¥126.50</span>
+                </div>
+                <div class="tl-menu-wrap tl-menu-wrap-r">
+                  <div class="tl-menu">
+                    <div class="tl-mi"><svg class="ic"><use href="#i-tl-edit"/></svg><span>编辑</span></div>
+                    <div class="tl-mi tl-mi-hi"><svg class="ic"><use href="#i-tl-dup"/></svg><span>复制交易</span><span class="tl-mi-tag">新增</span></div>
+                    <div class="tl-mi"><svg class="ic"><use href="#i-tl-copy"/></svg><span>复制备注</span></div>
+                    <div class="tl-mi-div"></div>
+                    <div class="tl-mi tl-mi-danger"><svg class="ic"><use href="#i-tl-trash"/></svg><span>删除</span></div>
+                  </div>
+                </div>
+                <div class="tl-ellipsis num">… 12 月另有 4 笔</div>
+              </div>
+            </div>
+            <p class="cap">右键点在没有选中的地方,还是原来的行菜单,多了一项复制交易。</p>
+          </div>
+
+          <!-- 四之三 -->
+          <div class="card tl-card-tight" data-od-id="f81-s4-3">
+            <div class="cu-head"><h3>四之三 · 点「复制交易」之后</h3><span class="chip">预填新建</span></div>
+            <div class="tl-page tl-page-compact">
+              <div class="tl-form">
+                <div class="tl-form-head">
+                  <span class="tl-form-title">记一笔</span>
+                  <span class="chip num">复制自 12-10 午饭</span>
+                </div>
+                <div class="seg">
+                  <a class="on" href="#">支出</a>
+                  <a href="#">收入</a>
+                  <a href="#">转账</a>
+                </div>
+                <div class="tl-famt num">
+                  <span class="tl-famt-cur">¥</span>
+                  <span class="tl-famt-val">35.00</span>
+                </div>
+                <div class="frow">
+                  <div class="f-field tl-wide">
+                    <span class="fl">描述</span>
+                    <span class="fv">午饭</span>
+                  </div>
+                  <div class="f-field">
+                    <span class="fl">账户</span>
+                    <span class="fv">现金<svg class="ic"><use href="#i-chev"/></svg></span>
+                  </div>
+                  <div class="f-field">
+                    <span class="fl">分类</span>
+                    <span class="fv">餐饮<svg class="ic"><use href="#i-chev"/></svg></span>
+                  </div>
+                  <div class="f-field rd-hi tl-fhi">
+                    <span class="fl">日期 <span class="tl-now-tag">取当前</span></span>
+                    <span class="fv tl-fhi-val num">2026 年 12 月 11 日</span>
+                  </div>
+                  <div class="f-field rd-hi tl-fhi">
+                    <span class="fl">时间 <span class="tl-now-tag">取当前</span></span>
+                    <span class="fv tl-fhi-val num">14:32</span>
+                  </div>
+                  <div class="f-field tl-wide">
+                    <span class="fl">备注</span>
+                    <span class="fv"><span class="rd-ph">留空(选填)</span></span>
+                  </div>
+                </div>
+                <div class="tl-factions">
+                  <button class="btn-ghost" type="button">取消</button>
+                  <button class="btn-primary" type="button">保存</button>
+                </div>
+              </div>
+            </div>
+            <p class="cap">照那一笔预填,日期和时间取当前;保存后多一笔,原来那笔不变;不保存就关闭,什么都不发生。</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块五:手机宽度、空状态与入口文案 ============ -->
+      <section class="du-sec" id="tl-s5" data-od-id="f81-s5">
+        <div class="sec-head">
+          <span class="sec-idx">5</span>
+          <span class="sec-title">手机宽度、空状态与入口文案</span>
+          <span class="sec-sub">三种边角情形:窄窗口、所选范围里没有交易、从别的页面点进来</span>
+        </div>
+
+        <div class="tl-stack">
+          <!-- 五之一:手机宽度 -->
+          <div class="card" data-od-id="f81-s5-1">
+            <div class="cu-head"><h3>五之一 · 手机宽度(390)</h3><span class="chip">窄窗口 · 列表与筛选抽屉</span></div>
+            <div class="tl-phones">
+              <!-- 左:手机列表 -->
+              <div class="tl-phone" data-od-id="f81-s5-phone-list">
+                <div class="tl-phone-hd">
+                  <div>
+                    <div class="tl-phone-title">交易记录</div>
+                    <div class="tl-phone-sub num">2026 年 12 月 · 共 8 笔</div>
+                  </div>
+                  <button class="icon-btn tl-phone-fbtn" type="button" aria-label="筛选"><svg class="ic"><use href="#i-tl-filter"/></svg></button>
+                </div>
+                <div class="tl-phone-sum">
+                  <div class="tl-phone-sc">
+                    <span class="mini-title">收入</span>
+                    <div class="tl-phone-sv num tl-amt-pos">8,000.00</div>
+                  </div>
+                  <div class="tl-phone-sc">
+                    <span class="mini-title">支出</span>
+                    <div class="tl-phone-sv num">3,419.00</div>
+                  </div>
+                  <div class="tl-phone-sc">
+                    <span class="mini-title">净额</span>
+                    <div class="tl-phone-sv num tl-amt-pos">4,581.00</div>
+                  </div>
+                </div>
+                <div class="tl-month tl-pmonth">
+                  <span class="tl-month-title num">2026 年 12 月 · 8 笔</span>
+                </div>
+                <div class="tl-pday num">12 月 10 日 · 2 笔</div>
+                <div class="tl-pcards">
+                  <div class="tl-prow">
+                    <div class="tl-prow-main">
+                      <div class="tl-prow-name">午饭</div>
+                      <div class="tl-prow-sub">餐饮 · 现金</div>
+                    </div>
+                    <div class="tl-prow-amt num">−¥35.00</div>
+                  </div>
+                  <div class="tl-prow">
+                    <div class="tl-prow-main">
+                      <div class="tl-prow-name">地铁通勤</div>
+                      <div class="tl-prow-sub">交通 · 支付宝</div>
+                    </div>
+                    <div class="tl-prow-amt num">−¥6.00</div>
+                  </div>
+                </div>
+                <div class="tl-pday num">12 月 9 日 · 2 笔</div>
+                <div class="tl-pcards">
+                  <div class="tl-prow">
+                    <div class="tl-prow-main">
+                      <div class="tl-prow-name">打车回家</div>
+                      <div class="tl-prow-sub">交通 · 支付宝</div>
+                    </div>
+                    <div class="tl-prow-amt num">−¥28.50</div>
+                  </div>
+                  <div class="tl-prow">
+                    <div class="tl-prow-main">
+                      <div class="tl-prow-name">盒马周采购</div>
+                      <div class="tl-prow-sub">日用 · 储蓄卡</div>
+                    </div>
+                    <div class="tl-prow-amt num">−¥126.50</div>
+                  </div>
+                </div>
+                <div class="tl-phone-foot">
+                  <button class="tl-phone-fab" type="button" aria-label="记一笔"><svg class="ic"><use href="#i-plus"/></svg></button>
+                </div>
+              </div>
+
+              <!-- 右:筛选抽屉 -->
+              <div class="tl-phone tl-phone-sheet-frame" data-od-id="f81-s5-phone-sheet">
+                <div class="tl-phone-bg-peek">
+                  <div class="tl-phone-hd">
+                    <div>
+                      <div class="tl-phone-title">交易记录</div>
+                      <div class="tl-phone-sub num">2026 年 12 月 · 共 8 笔</div>
+                    </div>
+                    <button class="icon-btn tl-phone-fbtn" type="button" aria-label="筛选"><svg class="ic"><use href="#i-tl-filter"/></svg></button>
+                  </div>
+                </div>
+                <div class="tl-sheet-scrim">
+                  <div class="tl-sheet">
+                    <div class="tl-sheet-bar"></div>
+                    <div class="tl-sheet-hd">
+                      <span class="tl-sheet-title">筛选</span>
+                      <span class="tl-reset">重置</span>
+                    </div>
+                    <div class="tl-sheet-sec">
+                      <div class="tl-sheet-lb">快捷范围</div>
+                      <div class="tl-sheet-pills">
+                        <span class="tl-spill tl-spill-on">本月</span>
+                        <span class="tl-spill">上月</span>
+                        <span class="tl-spill">近 <span class="num">3</span> 个月</span>
+                        <span class="tl-spill">今年</span>
+                        <span class="tl-spill">全部时间</span>
+                      </div>
+                    </div>
+                    <div class="tl-sheet-sec">
+                      <div class="tl-sheet-lb">选择月份</div>
+                      <div class="tl-yr-bar">
+                        <span class="tl-yr-btn">‹</span>
+                        <span class="num">2026</span>
+                        <span class="tl-yr-btn">›</span>
+                      </div>
+                      <div class="tl-mgrid-4 num">
+                        <span class="tl-mcell">1 月</span><span class="tl-mcell">2 月</span><span class="tl-mcell">3 月</span><span class="tl-mcell">4 月</span>
+                        <span class="tl-mcell">5 月</span><span class="tl-mcell">6 月</span><span class="tl-mcell">7 月</span><span class="tl-mcell">8 月</span>
+                        <span class="tl-mcell">9 月</span><span class="tl-mcell">10 月</span><span class="tl-mcell">11 月</span><span class="tl-mcell tl-mcell-on">12 月</span>
+                      </div>
+                    </div>
+                    <div class="tl-sheet-sec">
+                      <div class="tl-sheet-lb">自定义起止</div>
+                      <div class="tl-sheet-dates">
+                        <div class="tl-cd-item"><span class="tl-cd-lb">开始</span><span class="tl-cd-val num">2026-12-01</span></div>
+                        <div class="tl-cd-item"><span class="tl-cd-lb">结束</span><span class="tl-cd-val num">2026-12-31</span></div>
+                      </div>
+                      <div class="tl-sheet-hint">两端都算在内</div>
+                    </div>
+                    <div class="tl-sheet-div"></div>
+                    <div class="tl-sheet-mini">
+                      <div class="seg-sm tl-type-seg">
+                        <a class="on" href="#">全部</a><a href="#">收入</a><a href="#">支出</a><a href="#">转账</a>
+                      </div>
+                      <div class="search tl-search tl-sheet-search"><svg class="ic"><use href="#i-search"/></svg><input placeholder="搜索描述…" aria-label="手机搜索描述"></div>
+                    </div>
+                    <button class="btn-primary tl-sheet-apply" type="button">应用</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 五之二:空状态 -->
+          <div class="card" data-od-id="f81-s5-2">
+            <div class="cu-head"><h3>五之二 · 本月没有交易时</h3><span class="chip">空状态</span></div>
+            <div class="tl-page">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">2026 年 10 月 · 共 0 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="tl-filter">
+                <div class="search tl-search"><svg class="ic"><use href="#i-search"/></svg><input placeholder="搜索描述…" aria-label="空状态搜索描述"></div>
+                <div class="seg-sm tl-type-seg">
+                  <a class="on" href="#">全部</a><a href="#">收入</a><a href="#">支出</a><a href="#">转账</a>
+                </div>
+                <span class="tl-dd">账户<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">分类<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd tl-dd-hi num">2026 年 10 月<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">标签<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">日期降序<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-reset">重置</span>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num">0.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">0.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num">0.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">0.00</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(0 天)</div>
+                </div>
+              </div>
+              <div class="card tlist tl-list tl-list-wide tl-list-gap">
+                <div class="grid-head num">
+                  <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+                </div>
+                <div class="tl-empty">
+                  <svg class="ic tl-empty-ic"><use href="#i-receipt"/></svg>
+                  <div class="tl-empty-title num">2026 年 10 月还没有交易</div>
+                  <div class="tl-empty-desc">可以换一个时间范围,或者直接看全部</div>
+                  <button class="btn-ghost tl-btn-sm" type="button">查看全部时间</button>
+                </div>
+              </div>
+            </div>
+            <p class="cap">空状态的提示里直接给出路,不用再去找范围控件。</p>
+          </div>
+
+          <!-- 五之三:入口文案 -->
+          <div class="card" data-od-id="f81-s5-3">
+            <div class="cu-head"><h3>五之三 · 入口上写什么</h3><span class="chip">首页 · 账户详情页</span></div>
+            <div class="rd-grid2">
+              <!-- 左:首页近期交易 -->
+              <div class="tl-entry-col" data-od-id="f81-s5-entry-dash">
+                <div class="tl-entry-meta">
+                  <span class="tl-entry-lb">首页 · 仪表盘</span>
+                  <span class="chip">重置为本月</span>
+                </div>
+                <div class="tl-entry">
+                  <div class="tl-entry-card">
+                    <div class="card-head tl-entry-hd">
+                      <h4>近期交易</h4>
+                      <a class="tl-entry-btn" href="#">查看本月交易 ›</a>
+                    </div>
+                    <div class="tl-entry-cands">
+                      <span class="tl-ec tl-ec-on">甲 查看本月交易 ›<span class="mini-badge">推荐</span></span>
+                      <span class="tl-ec">乙 交易记录 ›</span>
+                      <span class="tl-ec">丙 更多 ›</span>
+                    </div>
+                    <div class="txn">
+                      <div class="txn-ic tl-txn-ic">餐</div>
+                      <div class="txn-main"><div class="txn-name">午饭</div><div class="txn-cat num">12-10 · 餐饮 · 现金</div></div>
+                      <div class="txn-amt out num">−¥35.00</div>
+                    </div>
+                    <div class="txn">
+                      <div class="txn-ic tl-txn-ic">交</div>
+                      <div class="txn-main"><div class="txn-name">地铁通勤</div><div class="txn-cat num">12-10 · 交通 · 支付宝</div></div>
+                      <div class="txn-amt out num">−¥6.00</div>
+                    </div>
+                    <div class="txn">
+                      <div class="txn-ic tl-txn-ic">交</div>
+                      <div class="txn-main"><div class="txn-name">打车回家</div><div class="txn-cat num">12-09 · 交通 · 支付宝</div></div>
+                      <div class="txn-amt out num">−¥28.50</div>
+                    </div>
+                  </div>
+                </div>
+                <p class="cap">现在写的是「查看全部」,点进去是本月,文案和结果对不上;首页入口每次都重置为本月。</p>
+              </div>
+
+              <!-- 右:账户详情页近期交易 -->
+              <div class="tl-entry-col" data-od-id="f81-s5-entry-acct">
+                <div class="tl-entry-meta">
+                  <span class="tl-entry-lb">账户详情页 · 储蓄卡</span>
+                  <span class="chip">带上该账户</span>
+                </div>
+                <div class="tl-entry">
+                  <div class="tl-entry-card">
+                    <div class="card-head tl-entry-hd">
+                      <h4>近期交易 <span class="chip">储蓄卡</span></h4>
+                      <a class="tl-entry-btn" href="#">查看本账户本月交易 ›</a>
+                    </div>
+                    <div class="tl-entry-cands">
+                      <span class="tl-ec tl-ec-on">甲 查看本账户本月交易 ›<span class="mini-badge">推荐</span></span>
+                      <span class="tl-ec">乙 交易记录 ›</span>
+                      <span class="tl-ec">丙 更多 ›</span>
+                    </div>
+                    <div class="txn">
+                      <div class="txn-ic tl-txn-ic">日</div>
+                      <div class="txn-main"><div class="txn-name">盒马周采购</div><div class="txn-cat num">12-09 · 日用 · 储蓄卡</div></div>
+                      <div class="txn-amt out num">−¥126.50</div>
+                    </div>
+                    <div class="txn">
+                      <div class="txn-ic tl-txn-ic">薪</div>
+                      <div class="txn-main"><div class="txn-name">12 月工资</div><div class="txn-cat num">12-08 · 薪资 · 储蓄卡</div></div>
+                      <div class="txn-amt in num">+¥8,000.00</div>
+                    </div>
+                    <div class="txn">
+                      <div class="txn-ic tl-txn-ic">居</div>
+                      <div class="txn-main"><div class="txn-name">房租</div><div class="txn-cat num">12-01 · 居住 · 储蓄卡</div></div>
+                      <div class="txn-amt out num">−¥3,200.00</div>
+                    </div>
+                  </div>
+                </div>
+                <p class="cap">现在也是「查看全部」,点进去只看这个账户的本月交易;每次进入都带上该账户。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ 区块六:按金额排序与决策清单 ============ -->
+      <section class="du-sec" id="tl-s6" data-od-id="f81-s6">
+        <div class="sec-head">
+          <span class="sec-idx">6</span>
+          <span class="sec-title">按金额排序与决策清单</span>
+        </div>
+
+        <div class="tl-stack">
+          <!-- 六之一:按金额排序时不分组 -->
+          <div class="card" data-od-id="f81-s6-1">
+            <div class="cu-head"><h3>六之一 · 排序选「金额降序」时</h3><span class="chip">平铺无分组</span></div>
+            <div class="tl-page">
+              <div class="tl-ph">
+                <div>
+                  <div class="tl-ph-title">交易记录</div>
+                  <div class="tl-ph-sub num">2026 年 12 月 · 共 8 笔</div>
+                </div>
+                <button class="btn-primary tl-btn-sm" type="button"><svg class="ic"><use href="#i-plus"/></svg>记一笔</button>
+              </div>
+              <div class="tl-filter">
+                <div class="search tl-search"><svg class="ic"><use href="#i-search"/></svg><input placeholder="搜索描述…" aria-label="金额排序搜索描述"></div>
+                <div class="seg-sm tl-type-seg">
+                  <a class="on" href="#">全部</a><a href="#">收入</a><a href="#">支出</a><a href="#">转账</a>
+                </div>
+                <span class="tl-dd">账户<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">分类<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">本月<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd">标签<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-dd tl-dd-hi">金额降序<svg class="ic tl-chev"><use href="#i-chev"/></svg></span>
+                <span class="tl-reset">重置</span>
+              </div>
+              <div class="sum-strip tl-sum">
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">收入</span></div>
+                  <div class="mini-big num tl-amt-pos">8,000.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">支出</span></div>
+                  <div class="mini-big num">3,419.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">净额</span></div>
+                  <div class="mini-big num tl-amt-pos">4,581.00</div>
+                </div>
+                <div class="card">
+                  <div class="mini-head"><span class="mini-title">日均</span></div>
+                  <div class="mini-big num">916.20</div>
+                  <div class="tl-avg-sub num">净额 ÷ 有收支的天数(5 天)</div>
+                </div>
+              </div>
+              <div class="card tlist tl-list tl-list-wide tl-list-gap">
+                <div class="grid-head num">
+                  <span>日期</span><span>名称·分类</span><span>分类</span><span>账户</span><span class="tcell-r">金额</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-08</span>
+                  <span class="c-main"><div class="g-strong">12 月工资</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">薪资</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num in tcell-r">+¥8,000.00</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-01</span>
+                  <span class="c-main"><div class="g-strong">房租</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">居住</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num out tcell-r">−¥3,200.00</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-08</span>
+                  <span class="c-main"><div class="g-strong">转至理财卡</div><div class="g-sub g-acct">储蓄卡 → 理财卡</div></span>
+                  <span class="tl-cat g-sub">转账</span>
+                  <span class="c-acct g-sub">储蓄卡 → 理财卡</span>
+                  <span class="c-amt g-num tr tcell-r">¥1,000.00</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">盒马周采购</div><div class="g-sub g-acct">储蓄卡</div></span>
+                  <span class="tl-cat g-sub">日用</span>
+                  <span class="c-acct g-sub">储蓄卡</span>
+                  <span class="c-amt g-num out tcell-r">−¥126.50</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong">午饭</div><div class="g-sub g-acct">现金</div></span>
+                  <span class="tl-cat g-sub">餐饮</span>
+                  <span class="c-acct g-sub">现金</span>
+                  <span class="c-amt g-num out tcell-r">−¥35.00</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-09</span>
+                  <span class="c-main"><div class="g-strong">打车回家</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥28.50</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-05</span>
+                  <span class="c-main"><div class="g-strong">打车上班</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥23.00</span>
+                </div>
+                <div class="grid-row num">
+                  <span class="c-date g-sub">12-10</span>
+                  <span class="c-main"><div class="g-strong">地铁通勤</div><div class="g-sub g-acct">支付宝</div></span>
+                  <span class="tl-cat g-sub">交通</span>
+                  <span class="c-acct g-sub">支付宝</span>
+                  <span class="c-amt g-num out tcell-r">−¥6.00</span>
+                </div>
+                <div class="tl-more num">已显示 8 笔 · 共 8 笔</div>
+              </div>
+            </div>
+            <p class="cap">只有按日期排序时才按月、按日分段;按金额排的时候分段没有意义,去掉。</p>
+          </div>
+
+          <!-- 六之二:决策清单 -->
+          <div class="card" data-od-id="f81-s6-2">
+            <div class="cu-head"><h3>六之二 · 请逐项选一个</h3><span class="chip num">共 6 项</span></div>
+            <div class="tl-tbl-wrap">
+              <table class="cmp tl-cmp">
+                <thead>
+                  <tr>
+                    <th>要定的项</th>
+                    <th>候选</th>
+                    <th class="col-r">推荐</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="dim"><a class="tl-jump" href="#tl-s1">范围控件(区块一)</a></td>
+                    <td>甲 一枚「范围」下拉 / 乙 预设常显加月份和自定义 / 丙 起止日期常显</td>
+                    <td class="col-r"><span class="tl-rec-val">甲</span><span class="mini-badge">推荐</span></td>
+                  </tr>
+                  <tr>
+                    <td class="dim"><a class="tl-jump" href="#tl-s2">月分组(区块二)</a></td>
+                    <td>甲 加粗月节头 / 乙 月节头吸顶 / 丙 每月一张卡片</td>
+                    <td class="col-r"><span class="tl-rec-val">甲</span><span class="mini-badge">推荐</span></td>
+                  </tr>
+                  <tr>
+                    <td class="dim"><a class="tl-jump" href="#tl-s3">汇总卡标题(区块三)</a></td>
+                    <td>甲 不带范围,范围写在页头 / 乙 标题带范围</td>
+                    <td class="col-r"><span class="tl-rec-val">甲</span><span class="mini-badge">推荐</span></td>
+                  </tr>
+                  <tr>
+                    <td class="dim"><a class="tl-jump" href="#tl-s4">行菜单(区块四)</a></td>
+                    <td>加一项「复制交易」,点了打开预填表单再保存</td>
+                    <td class="col-r"><span class="tl-rec-note">(只有这一种,确认即可)</span></td>
+                  </tr>
+                  <tr>
+                    <td class="dim"><a class="tl-jump" href="#tl-s5">入口文案(区块五)</a></td>
+                    <td>首页:甲 查看本月交易 / 乙 交易记录 / 丙 更多;账户详情页:甲 查看本账户本月交易 / 乙 交易记录 / 丙 更多</td>
+                    <td class="col-r"><span class="tl-rec-val">都是甲</span><span class="mini-badge">推荐</span></td>
+                  </tr>
+                  <tr>
+                    <td class="dim"><a class="tl-jump" href="#tl-s5">手机上的范围选择(区块五)</a></td>
+                    <td>与桌面同一个面板,竖排三段:快捷范围、选择月份、自定义起止</td>
+                    <td class="col-r"><span class="tl-rec-note">(只有这一种,确认即可)</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+      <footer class="foot">御财 v2 设计原型 · 交易记录列表 形态对比 · 演示数据</footer>
+    </div>
+  </div>
+</main>
+
+<nav class="bottom-nav">
+  <a href="../../../../../../../design-output-v2/ab/dashboard.html"><svg class="ic"><use href="#i-dashboard"/></svg>仪表盘</a>
+  <a href="../../../../../../../design-output-v2/ab/transactions.html"><svg class="ic"><use href="#i-receipt"/></svg>交易</a>
+  <a class="fab" href="../../../../../../../design-output-v2/ab/transaction-form.html"><svg class="ic" style="width:22px;height:22px"><use href="#i-plus"/></svg></a>
+  <a href="../../../../../../../design-output-v2/ab/accounts.html"><svg class="ic"><use href="#i-wallet"/></svg>账户</a>
+  <a href="#"><svg class="ic"><use href="#i-user"/></svg>我的</a>
+</nav>
+
+<script src="../../../../../../../design-output-v2/ab/assets/app.js"></script>
+</body>
+</html>

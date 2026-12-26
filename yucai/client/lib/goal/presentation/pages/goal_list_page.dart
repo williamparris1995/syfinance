@@ -4,6 +4,8 @@
 //  + styles.css + mock-data.js。**大 UI 对齐原型**(2026-07):
 //   - topbar:title + sub(共 N 个)+ 刷新 icon-btn + btn-gold「新建目标」。
 //   - 类型筛选 chips:全部 / 储蓄 / 债务清偿 / 投资(原型 nav-sec 类型筛选)。
+//   - F83(2026-12):筛选条上方加搜索行 —— 搜索框(看名称和备注)+ 右端的排序
+//     控件;选了排序卡片平铺,不再分组。
 //   - 完成/进行中 分组(原型 section-group)+ 计数 badge。
 //   - ConicProgressRing 卡片(原型 progress-ring conic-gradient)+ 类型徽章 +
 //     current/target + deadline 倒计时 + 左侧 status 色条(原型 goal-card 左 border)。
@@ -28,16 +30,23 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/text/name_collation.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
+import 'package:yucai_client/core/widgets/search_field.dart';
+import 'package:yucai_client/core/widgets/sort_control.dart';
 import 'package:yucai_client/currency/domain/currency_convert.dart';
 import 'package:yucai_client/goal/domain/entities/goal_entity.dart';
 import 'package:yucai_client/goal/presentation/bloc/goal_bloc.dart';
 import 'package:yucai_client/goal/presentation/bloc/goal_event.dart';
 import 'package:yucai_client/goal/presentation/bloc/goal_state.dart';
 
-/// 目标列表页。对齐 OD 原型:topbar + 类型筛选 chips + 分组卡片 + btn-gold 新建。
+/// 目标列表页。对齐 OD 原型:topbar + 搜索行(F83:搜索框 + 排序控件)+ 类型筛选
+/// chips + 分组卡片(选了排序则平铺)+ btn-gold 新建。
 class GoalListPage extends StatefulWidget {
   const GoalListPage({super.key});
 
@@ -48,8 +57,28 @@ class GoalListPage extends StatefulWidget {
 /// 类型筛选枚举(对齐原型 nav-sec 类型筛选 + 全部)。
 enum _TypeFilter { all, savings, debtPayoff, investment }
 
+/// F83:目标页的排序项,声明顺序就是菜单顺序(design ADR-3)。
+enum _GoalSort {
+  deadlineAsc('截止日升序'),
+  deadlineDesc('截止日降序'),
+  progressDesc('进度降序'),
+  progressAsc('进度升序'),
+  nameDesc('名称降序'),
+  nameAsc('名称升序');
+
+  const _GoalSort(this.label);
+  final String label;
+}
+
 class _GoalListPageState extends State<GoalListPage> {
   _TypeFilter _typeFilter = _TypeFilter.all;
+
+  /// F83 FR-4:提交制搜索词('' = 无;看名称和备注,不分大小写、匹配任意位置)。
+  String _search = '';
+
+  /// F83:选中的排序,null = 默认顺序(先「进行中」后「已完成」,走原来的代码)。
+  /// 页面自己的状态,和搜索、类型筛选一起留着(FR-6);页面重新建立时回到默认。
+  _GoalSort? _sort;
 
   @override
   void initState() {
@@ -71,20 +100,66 @@ class _GoalListPageState extends State<GoalListPage> {
     }
   }
 
+  /// F83 FR-4:搜索看名称和备注,不分大小写、匹配任意位置;没填备注(空串也算
+  /// 没填)的目标只看名称。搜索词为空原样返回。
+  List<GoalView> _searchedOf(List<GoalView> source) {
+    final q = _search.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    // F83:备注是 null 或空串时恒不匹配:q 非空,空串 contains 不了它。
+    bool hits(String? text) => text != null && text.toLowerCase().contains(q);
+    return source.where((g) => hits(g.name) || hits(g.notes)).toList();
+  }
+
+  /// F83 FR-2:排的是类型筛选、搜索之后的 [source]。没选排序原样返回(页面照旧
+  /// 分组渲染);选了就复制一份再排,不动上游的列表。
+  List<GoalView> _sortedOf(List<GoalView> source) {
+    final s = _sort;
+    if (s == null) return source;
+    return [...source]..sort(
+      (a, b) => thenByName(_primaryOf(a, b, s), a.name, a.id, b.name, b.id),
+    );
+  }
+
+  /// F83 FR-2、FR-3:主比较键。截止日交给 [_byDeadline](没填的排最后,升降都
+  /// 一样);进度比 progressPct(卡面上的数),名称按拼音比([compareByName]),这两
+  /// 项的降序 = 升序的结果取负。值相同的收尾(名称升序,再按 id)由 [thenByName] 做。
+  int _primaryOf(GoalView a, GoalView b, _GoalSort s) => switch (s) {
+    _GoalSort.deadlineAsc => _byDeadline(a, b, desc: false),
+    _GoalSort.deadlineDesc => _byDeadline(a, b, desc: true),
+    _GoalSort.progressDesc => -a.progressPct.compareTo(b.progressPct),
+    _GoalSort.progressAsc => a.progressPct.compareTo(b.progressPct),
+    _GoalSort.nameDesc => -compareByName(a.name, b.name),
+    _GoalSort.nameAsc => compareByName(a.name, b.name),
+  };
+
+  /// 按截止日比:没填的排最后,升序降序都一样(F83 FR-2);收尾交给 thenByName。
+  static int _byDeadline(GoalView a, GoalView b, {required bool desc}) {
+    final da = a.deadline;
+    final db = b.deadline;
+    if (da == null && db == null) return 0;
+    if (da == null) return 1;
+    if (db == null) return -1;
+    final c = da.compareTo(db);
+    return desc ? -c : c;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocBuilder<GoalBloc, GoalState>(
-        builder: (context, state) {
-          // topbar 永远显示(标题 + sub + 刷新 + 新建),body 三态切换。
-          return Column(
-            children: [
-              _topbar(state),
-              Expanded(child: _body(state)),
-            ],
-          );
-        },
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocBuilder<GoalBloc, GoalState>(
+          builder: (context, state) {
+            // topbar 永远显示(标题 + sub + 刷新 + 新建),body 三态切换。
+            return Column(
+              children: [
+                _topbar(state),
+                Expanded(child: _body(state)),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -163,25 +238,65 @@ class _GoalListPageState extends State<GoalListPage> {
     return const Center(child: CircularProgressIndicator());
   }
 
-  // ───────────────────────── 主内容(类型筛选 + 分组) ─────────────────────────
+  // ───────────────────────── 主内容(搜索行 + 类型筛选 + 分组) ─────────────────────────
 
   Widget _content(List<GoalView> allGoals) {
+    // F83:管道是 类型筛选 → 搜索 → 排序(design ADR-7)。筛选条的计数仍按全部算,
+    // 不随搜索变。
+    final searched = _searchedOf(_applyTypeFilter(allGoals));
+    final sorted = _sortedOf(searched);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
           AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.xl),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _typeFilterRow(allGoals),
-              const SizedBox(height: AppSpacing.sm),
-              _groups(_applyTypeFilter(allGoals)),
-            ],
+      // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+      child: SelectionTrackerScope(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1200),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _searchRow(),
+                const SizedBox(height: AppSpacing.sm),
+                _typeFilterRow(allGoals),
+                const SizedBox(height: AppSpacing.sm),
+                // F83 FR-1:空表先判,空的那句话才出得来(两句话随搜索词切换);
+                // 选了排序 → 平铺成一列;没选排序 → 照旧分「进行中 / 已完成」两组。
+                if (sorted.isEmpty)
+                  _noMatch()
+                else if (_sort != null)
+                  _flat(sorted)
+                else
+                  _groups(sorted),
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  /// F83 FR-1 / FR-4:搜索行 —— 搜索框占满,右端是排序控件(裁定⑨、design ADR-2)。
+  Widget _searchRow() {
+    return Row(
+      children: [
+        Expanded(
+          child: SearchField(
+            value: _search,
+            onCommit: (v) => setState(() => _search = v),
+            hintText: '搜索目标名、备注…',
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        SortControl<_GoalSort>(
+          options: [
+            for (final s in _GoalSort.values)
+              SortOption(value: s, label: s.label),
+          ],
+          value: _sort,
+          onChanged: (v) => setState(() => _sort = v),
+        ),
+      ],
     );
   }
 
@@ -217,16 +332,6 @@ class _GoalListPageState extends State<GoalListPage> {
     final inProgress = goals.where((g) => !g.isCompleted).toList()
       ..sort(_byDeadlineAsc);
     final completed = goals.where((g) => g.isCompleted).toList();
-    if (inProgress.isEmpty && completed.isEmpty) {
-      // 类型筛选下无匹配。
-      return Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-        child: Center(
-          child: Text('该类型下无目标',
-              style: TextStyle(color: context.yucai.muted, fontSize: 13)),
-        ),
-      );
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -254,6 +359,34 @@ class _GoalListPageState extends State<GoalListPage> {
           ],
         ],
       ],
+    );
+  }
+
+  /// F83 FR-1(design ADR-4):选了排序之后平铺 —— 一列卡片,卡间 12(和组内卡片
+  /// 的间距相同),不带「进行中 / 已完成」组标题;卡片本身不改,「已达成」照旧。
+  Widget _flat(List<GoalView> goals) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < goals.length; i++) ...[
+          _GoalCard(goal: goals[i]),
+          if (i < goals.length - 1) const SizedBox(height: AppSpacing.sm),
+        ],
+      ],
+    );
+  }
+
+  /// F83(design ADR-7):列表位置的空状态。搜索词为空写今天的「该类型下无目标」
+  /// (类型筛选下一片都没有);搜索词不为空写「未找到匹配的目标」。
+  Widget _noMatch() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+      child: Center(
+        child: Text(
+          _search.trim().isEmpty ? '该类型下无目标' : '未找到匹配的目标',
+          style: TextStyle(color: context.yucai.muted, fontSize: 13),
+        ),
+      ),
     );
   }
 
@@ -523,119 +656,128 @@ class _GoalCard extends StatelessWidget {
         ? context.yucai.positive
         : (isUrgent ? context.yucai.negative : context.yucai.accent);
 
-    return DataCard(
-      key: ValueKey('goalCard_${goal.id}'),
-      onTap: () => context.push('/goals/${goal.id}'),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 左侧 status 色条。
-            Container(
-              width: 3,
-              margin: const EdgeInsets.only(right: AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: accentColor,
-                borderRadius: BorderRadius.circular(2),
+    // F82:一张卡(一行)是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        key: ValueKey('goalCard_${goal.id}'),
+        onTap: () => context.push('/goals/${goal.id}'),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 左侧 status 色条。
+              Container(
+                width: 3,
+                margin: const EdgeInsets.only(right: AppSpacing.sm),
+                decoration: BoxDecoration(
+                  color: accentColor,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 顶部:Name + 类型徽章。
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(goal.name,
-                                style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w600,
-                                    fontFamily: AppTypography.displayFamily,
-                                    fontFamilyFallback:
-                                        AppTypography.displayFallback)),
-                            if (goal.notes != null &&
-                                goal.notes!.isNotEmpty) ...[
-                              const SizedBox(height: 3),
-                              Text(goal.notes!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 顶部:Name + 类型徽章。
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(goal.name,
+                                    style: const TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        fontFamily: AppTypography.displayFamily,
+                                        fontFamilyFallback:
+                                            AppTypography.displayFallback)),
+                                if (goal.notes != null &&
+                                    goal.notes!.isNotEmpty) ...[
+                                  const SizedBox(height: 3),
+                                  Text(goal.notes!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: context.yucai.muted)),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _TypeChip(meta: meta),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // 中部:ConicProgressRing(左)+ current/target(右)。
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        ConicProgressRing(
+                          key: const ValueKey('goalRing'),
+                          progress: ringValue,
+                          color: ringColor,
+                          pctLabel: pctLabel,
+                          size: ConicRingSize.md,
+                        ),
+                        const SizedBox(width: AppSpacing.md),
+                        // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+                        CopyCell(
+                          child: Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _fmtSymbol(
+                                      goal.currentAmountCents, goal.currencyCode),
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: AppTypography.tabularFigures),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  '目标 ${_fmtSymbol(goal.targetAmountCents, goal.currencyCode)}',
                                   style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: context.yucai.muted)),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _TypeChip(meta: meta),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  // 中部:ConicProgressRing(左)+ current/target(右)。
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      ConicProgressRing(
-                        key: const ValueKey('goalRing'),
-                        progress: ringValue,
-                        color: ringColor,
-                        pctLabel: pctLabel,
-                        size: ConicRingSize.md,
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              _fmtSymbol(
-                                  goal.currentAmountCents, goal.currencyCode),
-                              style: const TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  fontFeatures: AppTypography.tabularFigures),
+                                      fontSize: 12.5,
+                                      color: context.yucai.muted,
+                                      fontFeatures: AppTypography.tabularFigures),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              '目标 ${_fmtSymbol(goal.targetAmountCents, goal.currencyCode)}',
-                              style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: context.yucai.muted,
-                                  fontFeatures: AppTypography.tabularFigures),
-                            ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  // 底部:deadline 倒计时。
-                  Row(
-                    children: [
-                      Icon(LucideIcons.calendar,
-                          size: 13, color: context.yucai.muted),
-                      const SizedBox(width: 4),
-                      Text(
-                        _deadlineText(goal, daysLeft),
-                        style: TextStyle(
-                            fontSize: 12,
-                            color:
-                                isUrgent ? context.yucai.negative : context.yucai.muted,
-                            fontWeight: isUrgent
-                                ? FontWeight.w600
-                                : FontWeight.w400),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    // 底部:deadline 倒计时。
+                    Row(
+                      children: [
+                        Icon(LucideIcons.calendar,
+                            size: 13, color: context.yucai.muted),
+                        const SizedBox(width: 4),
+                        Text(
+                          _deadlineText(goal, daysLeft),
+                          style: TextStyle(
+                              fontSize: 12,
+                              color:
+                                  isUrgent ? context.yucai.negative : context.yucai.muted,
+                              fontWeight: isUrgent
+                                  ? FontWeight.w600
+                                  : FontWeight.w400),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

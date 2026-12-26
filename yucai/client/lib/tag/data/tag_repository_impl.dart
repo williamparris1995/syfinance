@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:dartz/dartz.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:grpc/grpc.dart';
@@ -184,7 +186,13 @@ class TagRepositoryImpl implements TagRepository {
     required String transactionId,
   }) =>
       _routedWrite(MirrorModule.tag,
-          () => _remote.addTagToTransaction(tagId: tagId, transactionId: transactionId),
+          // F81(FR-2):绑定在线下远端成功之后,本机的关联也写一份(见
+          // _remoteThenLocalLink)。
+          () => _remoteThenLocalLink(
+              () => _remote.addTagToTransaction(
+                  tagId: tagId, transactionId: transactionId),
+              () => _local.addTagToTransaction(
+                  tagId: tagId, transactionId: transactionId)),
           // 联表(transaction_tags)不在备份契约,本地私有:旗标忽略。
           (markPending) => _local.addTagToTransaction(
               tagId: tagId, transactionId: transactionId));
@@ -195,7 +203,11 @@ class TagRepositoryImpl implements TagRepository {
     required String transactionId,
   }) =>
       _routedWrite(MirrorModule.tag,
-          () => _remote.removeTagFromTransaction(tagId: tagId, transactionId: transactionId),
+          () => _remoteThenLocalLink(
+              () => _remote.removeTagFromTransaction(
+                  tagId: tagId, transactionId: transactionId),
+              () => _local.removeTagFromTransaction(
+                  tagId: tagId, transactionId: transactionId)),
           // 联表不在备份契约:旗标忽略。
           (markPending) => _local.removeTagFromTransaction(
               tagId: tagId, transactionId: transactionId));
@@ -205,6 +217,22 @@ class TagRepositoryImpl implements TagRepository {
       _guard(() => _useLocalDs
           ? _local.getTransactionTags(transactionId)
           : _remote.getTransactionTags(transactionId));
+
+  /// F81(FR-2;整功能评审 B-Sp-1):标签关联只存本机——交易记录页的标签
+  /// 筛选、标签页的入口读本机的关联表,服务端那份关联不下行。绑定在线下
+  /// 只写服务端的话,在线挂的标签筛不到。远端写成功之后把本机的那一份也写
+  /// 上;本机写不进去(交易或标签还没进镜像)不影响写操作的结果,只记一条
+  /// 日志(只打异常的类型,不带出语句参数)。
+  Future<void> _remoteThenLocalLink(
+      Future<void> Function() remote, Future<void> Function() localLink) async {
+    await remote();
+    try {
+      await localLink();
+    } catch (e) {
+      debugPrint(
+          '[tag] local tag link write after remote write failed: ${e.runtimeType}');
+    }
+  }
 
   /// 统一 try/Either 包装(对齐 BackupRepositoryImpl._guard)。
   /// Bound-state mirror hook (R6 H): after a SUCCESSFUL REMOTE

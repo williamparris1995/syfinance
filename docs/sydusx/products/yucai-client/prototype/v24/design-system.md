@@ -26,7 +26,7 @@ ui/f76-daily-accrual.html 是一页「视觉伴侣」对比页,对应 design.md 
 
 ## Components
 
-interest-rule-field(计息规则选择;状态:默认 / 已选按日 / 周期不适用灰显 / 分类不适用隐藏 / 登录在线灰显),契约见 [components.md](components.md);其余组件沿用 [v18 的组件清单](../../v18/components.md)与 [v23 的组件清单](../v23/components.md)。
+interest-rule-field(计息规则选择;状态:默认 / 已选按日 / 周期不适用灰显 / 分类不适用隐藏 / 登录在线灰显),契约见 [components.md](components.md);其余组件沿用 [v18 的组件清单](../v18/components.md)与 [v23 的组件清单](../v23/components.md)。
 
 ## 场景覆盖(design.md 使用场景设定的六条关键路径)
 

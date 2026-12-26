@@ -3,6 +3,8 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
@@ -33,7 +35,8 @@ import 'package:yucai_client/debt/domain/debt_query.dart';
 /// 原型刻意的固定深色金渐变卡(两主题一致),卡内固定内景色(卡面渐变
 /// #1F2126/#24201A/#1C1E21、白系文本、金饰 #D9B97E/#D9B878/#E7DFCA/#F3EFEA、
 /// 进度金渐变 #C9A86B/#E0C489)**不随主题迁**——固定深底上亮暗两态均可辨识
-/// 且不刺眼;辅助文字走 context.yucai.muted、辉光走 context.yucai.accent
+/// 且不刺眼;辅助文字与趋势胶囊的绿恒取暗色主题的令牌(F85:亮色主题的灰与绿
+/// 压在固定深底上不到 4.5 比 1;暗色下本就是这两个值)、辉光走 context.yucai.accent
 /// (暗色下自动切鎏金)。语义色(pill/badge 半透明底)改由令牌 withValues 派生。
 /// 另:schedule 激活 chip 的投影 #1A1C1E21 系深灰黑阴影——暗色墨黑底上天然
 /// 不可见,恰好等效 v2 暗色「无阴影」设计(同 debt_list_widgets 豁免口径),
@@ -91,14 +94,16 @@ class DebtDetailHero extends StatelessWidget {
         border: Border.all(color: avatarColor.withValues(alpha: 0.55), width: 1),
       ),
       alignment: Alignment.center,
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: _lighten(avatarColor),
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
-          fontFamily: AppTypography.displayFamily,
-          fontFamilyFallback: AppTypography.displayFallback,
+      child: SelectionContainer.disabled(
+        child: Text(
+          initial,
+          style: TextStyle(
+            color: _lighten(avatarColor),
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            fontFamily: AppTypography.displayFamily,
+            fontFamilyFallback: AppTypography.displayFallback,
+          ),
         ),
       ),
     );
@@ -143,7 +148,7 @@ class DebtDetailHero extends StatelessWidget {
                     '${accountName == null ? '' : ' · 关联账户 $accountName'}',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: context.yucai.muted,
+                      color: YucaiTheme.dark().muted,
                       fontFeatures: AppTypography.tabularFigures,
                     ),
                   ),
@@ -157,7 +162,7 @@ class DebtDetailHero extends StatelessWidget {
           sem.detailHeroRemainingLabel,
           style: TextStyle(
             fontSize: 11,
-            color: context.yucai.muted,
+            color: YucaiTheme.dark().muted,
             fontFeatures: AppTypography.tabularFigures,
           ),
         ),
@@ -212,7 +217,7 @@ class DebtDetailHero extends StatelessWidget {
                 '${sem.detailHeroPaidProgCollected} ${sharedFmtSymbol(debt.totalPrincipalCents - debt.remainingPrincipalCents, preferred)}',
                 style: TextStyle(
                   fontSize: 11.5,
-                  color: context.yucai.muted,
+                  color: YucaiTheme.dark().muted,
                   fontFeatures: AppTypography.tabularFigures,
                 ),
               ),
@@ -323,7 +328,7 @@ class DebtDetailHero extends StatelessWidget {
               : '${sem.detailHeroPaidCountLabel} $paidCount / $total 期',
           style: TextStyle(
             fontSize: 12.5,
-            color: context.yucai.muted,
+            color: YucaiTheme.dark().muted,
             fontFeatures: AppTypography.tabularFigures,
           ),
         ),
@@ -335,11 +340,13 @@ class DebtDetailHero extends StatelessWidget {
   Widget _trendPill(BuildContext context, int trendCents) {
     final decreasing = trendCents < 0;
     final abs = trendCents.abs();
-    // pill 底色由 positive/negative 令牌 20% 派生(原 v1 绿/红 20% 透底),
-    // 暗色下跟随主题(暗色 positive/negative 为提亮档)。
-    final fg = decreasing ? context.yucai.positive : context.yucai.negative;
+    // pill 底色由 positive/negative 令牌 20% 派生(原 v1 绿/红 20% 透底)。
+    // F85:大卡是固定深色面(两主题一致),减少时的绿恒取暗色主题的令牌——
+    // 亮色主题的绿压在卡面上只有 2.47 到 2.56。
+    final onDarkGreen = YucaiTheme.dark().positive;
+    final fg = decreasing ? onDarkGreen : context.yucai.negative;
     final bg = decreasing
-        ? context.yucai.positive.withValues(alpha: 0.20)
+        ? onDarkGreen.withValues(alpha: 0.20)
         : context.yucai.negative.withValues(alpha: 0.20);
     final icon = decreasing ? LucideIcons.arrowDown : LucideIcons.arrowUp;
     return Container(
@@ -370,6 +377,14 @@ class DebtDetailHero extends StatelessWidget {
 
   /// hero 右侧 4-tile:年利率 / 月供 / 到期日 / 已收·已还期数。
   Widget _heroSide(BuildContext context) {
+    // F82:四张格子各套一层登记处。
+    final tiles = <Widget>[
+      _heroTile(context, '年利率', '${(debt.interestRate * 100).toStringAsFixed(2)}%'),
+      _heroTile(context, '月供', sharedFmtSymbol(_approxMonthly(debt), preferred)),
+      _heroTile(context, '到期日', sharedFmtDate(debt.dueDate)),
+      _heroTile(context, sem.isReceivable ? '已收期数' : '已还期数',
+          '$paidCount / $total'),
+    ];
     return GridView.count(
       key: const ValueKey('heroSide'),
       shrinkWrap: true,
@@ -380,11 +395,7 @@ class DebtDetailHero extends StatelessWidget {
       mainAxisExtent: 72,
       childAspectRatio: 1.55,
       children: [
-        _heroTile(context, '年利率', '${(debt.interestRate * 100).toStringAsFixed(2)}%'),
-        _heroTile(context, '月供', sharedFmtSymbol(_approxMonthly(debt), preferred)),
-        _heroTile(context, '到期日', sharedFmtDate(debt.dueDate)),
-        _heroTile(context, sem.isReceivable ? '已收期数' : '已还期数',
-            '$paidCount / $total'),
+        for (final tile in tiles) SelectionTrackerScope(child: tile),
       ],
     );
   }
@@ -407,7 +418,7 @@ class DebtDetailHero extends StatelessWidget {
             label,
             style: TextStyle(
               fontSize: 10.5,
-              color: context.yucai.muted,
+              color: YucaiTheme.dark().muted,
               letterSpacing: 0.6,
             ),
           ),
@@ -445,6 +456,8 @@ class DebtDetailHero extends StatelessWidget {
                   color: Color(0xFFD9B97E), shape: BoxShape.circle),
             ),
             const SizedBox(width: 5),
+            // F82:徽章上的字是这笔债务的类型,参与选字(用户 2026-12-16 裁定,
+            // 与列表页的 DebtTypeBadge 一致);头像上的首字才是装饰。
             Text(label,
                 style: const TextStyle(
                     color: Color(0xFFD9B97E),
@@ -618,7 +631,11 @@ class DebtDetailStatsRow extends StatelessWidget {
       mainAxisSpacing: 13,
       crossAxisSpacing: 13,
       mainAxisExtent: 140,
-      children: [for (final s in stats) _StatCard(data: s)],
+      // F82:每一张卡套一层登记处。
+      children: [
+        for (final s in stats)
+          SelectionTrackerScope(child: _StatCard(data: s)),
+      ],
     );
   }
 }
@@ -664,9 +681,9 @@ class _StatCard extends StatelessWidget {
             Text(data.sub,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 11,
-                    color: context.yucai.muted,
+              style: TextStyle(
+                  fontSize: 11,
+                  color: context.yucai.muted,
                     fontFeatures: AppTypography.tabularFigures))
           else
             Text.rich(
@@ -1310,47 +1327,49 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
     final isSettled = _isSettlementEntry(e);
     // F77:结清交易 id(实还口径函数的参数,与 _isSettlementEntry 同源)。
     final settlementTxnId = widget.debt.settlementTransactionId;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      decoration: BoxDecoration(
-        // 逾期卡底/描边 = negative 令牌 3%/20% 派生(原 v1 红 3%/20% 透底),
-        // 暗色下跟随主题(暗色 negative 为提亮档,可辨识且不刺眼)。
-        color: isSettled
-            ? context.yucai.accent.withValues(alpha: 0.06)
-            : status == PaymentStatus.overdue
-                ? context.yucai.negative.withValues(alpha: 0.03)
-                : context.yucai.surface,
-        border: Border.all(
-            color: status == PaymentStatus.overdue
-                ? context.yucai.negative.withValues(alpha: 0.20)
-                : context.yucai.border),
-        borderRadius: BorderRadius.circular(AppRadius.sm),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Flexible(
-                child: _dateCell(e, sem,
-                    label: '第 $idx 期 · ${sharedFmtDate(e.paymentDate)}',
-                    fontSize: 13),
-              ),
-              _statusBadges(e, sem),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                  child: _cardAmtCell(sem.tableCol2Header,
-                      sharedFmtSymbol(e.principalCents, widget.preferred))),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        decoration: BoxDecoration(
+          // 逾期卡底/描边 = negative 令牌 3%/20% 派生(原 v1 红 3%/20% 透底),
+          // 暗色下跟随主题(暗色 negative 为提亮档,可辨识且不刺眼)。
+          color: isSettled
+              ? context.yucai.accent.withValues(alpha: 0.06)
+              : status == PaymentStatus.overdue
+                  ? context.yucai.negative.withValues(alpha: 0.03)
+                  : context.yucai.surface,
+          border: Border.all(
+              color: status == PaymentStatus.overdue
+                  ? context.yucai.negative.withValues(alpha: 0.20)
+                  : context.yucai.border),
+          borderRadius: BorderRadius.circular(AppRadius.sm),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: _dateCell(e, sem,
+                      label: '第 $idx 期 · ${sharedFmtDate(e.paymentDate)}',
+                      fontSize: 13),
+                ),
+                _statusBadges(e, sem),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                    child: _cardAmtCell(sem.tableCol2Header,
+                        sharedFmtSymbol(e.principalCents, widget.preferred))),
               // F77(9/10):结清期次利息=实还−本金、不带「优惠 …」副行;
               // 合计=实还、不带「毛额 …」副行。
-              Expanded(
-                  child: _cardAmtCell(
-                      sem.tableCol3Header,
+                Expanded(
+                    child: _cardAmtCell(
+                        sem.tableCol3Header,
                       isSettled
                           ? sharedFmtSymbol(
                               actualPaidInterestCents(
@@ -1360,62 +1379,67 @@ class _DebtDetailScheduleState extends State<DebtDetailSchedule> {
                               e.interestCents - e.discountCents,
                               widget.preferred),
                       sub: !isSettled && e.discountCents > 0
-                          ? '优惠 ${sharedFmtSymbol(e.discountCents, widget.preferred)}'
-                          : null)),
-              Expanded(
-                  child: _cardAmtCell(
-                      '合计',
-                      sharedFmtSymbol(
+                            ? '优惠 ${sharedFmtSymbol(e.discountCents, widget.preferred)}'
+                            : null)),
+                Expanded(
+                    child: _cardAmtCell(
+                        '合计',
+                        sharedFmtSymbol(
                           isSettled
                               ? actualPaidCents(
                                   e, settlementTransactionId: settlementTxnId)
                               : e.totalCents - e.discountCents,
                           widget.preferred),
-                      total: true,
+                        total: true,
                       sub: !isSettled && e.discountCents > 0
-                          ? '毛额 ${sharedFmtSymbol(e.totalCents, widget.preferred)}'
-                          : null)),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [_scheduleAction(e)],
-          ),
-        ],
+                            ? '毛额 ${sharedFmtSymbol(e.totalCents, widget.preferred)}'
+                            : null)),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [_scheduleAction(e)],
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _cardAmtCell(String k, String v,
       {bool total = false, String? sub}) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(k, style: TextStyle(fontSize: 11, color: context.yucai.muted)),
-        const SizedBox(height: 2),
-        Text(v,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-                fontSize: 13,
-                fontWeight: total ? FontWeight.w600 : FontWeight.w400,
-                color: context.yucai.fg,
-                fontFeatures: AppTypography.tabularFigures)),
-        // v15b:银行净额口径副行 —— 利息格主=实息(毛−优),副「优惠 ¥x」;
-        // 合计格主=实付(每期还款),副「毛额 ¥y」(本金+毛息)。
-        if (sub != null) ...[
-          const SizedBox(height: 1),
-          Text(sub,
+    // F82:格里的标签与数值(有优惠时还有副行)是上下叠着的小字,打格标记:
+    // 复制出来「应还本金 ¥4,030.00」是一格,与桌面期表的一格对齐(FR-6)。
+    return CopyCell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(k, style: TextStyle(fontSize: 11, color: context.yucai.muted)),
+          const SizedBox(height: 2),
+          Text(v,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                  fontSize: 10.5,
-                  color: context.yucai.accentDeep,
+                  fontSize: 13,
+                  fontWeight: total ? FontWeight.w600 : FontWeight.w400,
+                  color: context.yucai.fg,
                   fontFeatures: AppTypography.tabularFigures)),
+          // v15b:银行净额口径副行 —— 利息格主=实息(毛−优),副「优惠 ¥x」;
+          // 合计格主=实付(每期还款),副「毛额 ¥y」(本金+毛息)。
+          if (sub != null) ...[
+            const SizedBox(height: 1),
+            Text(sub,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 10.5,
+                    color: context.yucai.accentDeep,
+                    fontFeatures: AppTypography.tabularFigures)),
+          ],
         ],
-      ],
+      ),
     );
   }
 

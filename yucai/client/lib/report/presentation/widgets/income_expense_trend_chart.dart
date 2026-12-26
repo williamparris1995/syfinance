@@ -257,8 +257,9 @@ class IncomeExpenseTrendChart extends StatelessWidget {
           TextSpan(
             text: spot.barIndex == 0 ? '收入 ' : '支出 ',
             style: TextStyle(
+              // F85:提示框是固定深色面(两主题一致),「收入」的绿恒取暗色主题的令牌。
               color: spot.barIndex == 0
-                  ? context.yucai.positive
+                  ? YucaiTheme.dark().positive
                   : context.yucai.negative,
               fontSize: 11,
               fontWeight: FontWeight.w600,

@@ -13,6 +13,7 @@
 //   - RecordPayment：点待还期「记账」→ 弹 from_account 选择 → RecordPaymentRequested
 //   - 三端：desktop 表 / mobile 卡列表
 import 'dart:async';
+import 'dart:io';
 
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:design_kit/design_kit.dart';
@@ -26,6 +27,7 @@ import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/core/recurrence/recurrence_rule.dart';
 import 'package:yucai_client/core/session_mode/session_mode_tracker.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
+import 'package:yucai_client/core/theme/app_theme.dart';
 import 'package:mocktail/mocktail.dart';
 
 import 'package:yucai_client/account/domain/entities/account_entity.dart';
@@ -33,6 +35,7 @@ import 'package:yucai_client/account/domain/repositories/account_repository.dart
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
+import 'package:yucai_client/debt/data/contract_attachment_store.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
@@ -41,9 +44,12 @@ import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/debt_detail_page.dart';
 import 'package:yucai_client/debt/presentation/widgets/early_settlement_dialog.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockDebtRepo extends Mock implements DebtRepository {}
 class _MockAccountRepo extends Mock implements AccountRepository {}
+
+class _MockAttachmentStore extends Mock implements ContractAttachmentStore {}
 
 class _FakeCurrencyBloc extends Fake implements CurrencyBloc {
   _FakeCurrencyBloc(this._state);
@@ -246,6 +252,7 @@ Widget _harness({
   //(settleDebt 打桩 / verify 归测试所有)。
   DateTime Function()? clock,
   _MockDebtRepo? repo,
+  ThemeData? theme,
 }) {
   final debtRepo = repo ?? _MockDebtRepo();
   final accountRepo = _MockAccountRepo();
@@ -272,6 +279,9 @@ Widget _harness({
   when(() => accountRepo.list())
       .thenAnswer((_) async => dartz.Right(accounts));
   return MaterialApp(
+    // [theme] 不给时是框架的缺省主题,与原来相同;选字复制形状的用例带上应用
+    // 主题(F82),文字才落在应用正文字体上。
+    theme: theme,
     home: MultiBlocProvider(
       providers: [
         BlocProvider<DebtBloc>(create: (_) => DebtBloc(debtRepo)),
@@ -285,6 +295,10 @@ Widget _harness({
 
 void main() {
   GetIt.instance.registerLazySingleton<DataRefreshNotifier>(DataRefreshNotifier.new);
+
+  // F82:加载应用正文字体(微软雅黑)。只有带应用主题的夹具用到它,别的用例用
+  // 缺省主题、不受影响;本机没有字体文件时什么都不做。
+  setUpAll(loadAppFont);
 
   // 详情页 initState 走 getIt<AccountRepository>；每个测试结束重置避免重复注册。
   tearDown(() {
@@ -1124,7 +1138,7 @@ void main() {
       final list = t.widget<ListView>(find
           .descendant(
               of: find.byType(DebtDetailPage),
-              matching: find.byType(ListView))
+              matching: find.bySubtype<ListView>())
           .first);
       expect((list.padding as EdgeInsets?)?.bottom ?? 0,
           greaterThanOrEqualTo(253));
@@ -1424,6 +1438,142 @@ void main() {
     });
   });
 
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail()));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '年利率');
+  });
+
+  // 链接上的文字能选字之后,单击它仍然是打开附件。测试里附件文件不存在,
+  // 页面给出提示——以此断言点击的动作执行了。
+  testWidgets('F82 合同链接:点了打开附件(FR-12)', (t) async {
+    final attachment = ContractAttachment(
+      id: 'att1',
+      debtId: 'd1',
+      originalName: '购房合同.pdf',
+      storedName: 'stored.pdf',
+      sizeBytes: 12,
+      attachedAt: DateTime(2026, 1, 1),
+    );
+    final sep = Platform.pathSeparator;
+    final tmp = Directory.systemTemp.path;
+    final missingPath = '$tmp${sep}__no_such_dir__${sep}stored.pdf';
+    final store = _MockAttachmentStore();
+    when(() => store.forDebt('d1')).thenAnswer((_) async => attachment);
+    when(() => store.absolutePath(attachment))
+        .thenAnswer((_) async => missingPath);
+    GetIt.instance.registerSingleton<ContractAttachmentStore>(store);
+
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail()));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('购房合同.pdf'), 200,
+        scrollable: pageScrollable());
+    // 刚建出来的那一行在视口外面:滚进视口之后再往上挪一段,
+    // 右下角的悬浮操作簇才不压着它。
+    await t.ensureVisible(find.text('购房合同.pdf'));
+    await t.pumpAndSettle();
+    await t.drag(pageScrollable(), const Offset(0, -250));
+    await t.pumpAndSettle();
+    expect(find.text('购房合同.pdf').hitTestable(), findsOneWidget,
+        reason: '夹具前提:链接在视口里,没被悬浮操作簇压着');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    // 页面打开附件前先读文件(真实的异步输入输出):放进 runAsync 里才走得完。
+    await t.runAsync(() async {
+      await t.tap(find.text('购房合同.pdf'));
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await t.pump();
+    await t.pump();
+
+    expect(find.textContaining('合同文件不存在'), findsOneWidget,
+        reason: '点在链接的文字上,打开附件的动作照常执行');
+    expect(pageControllerOf(t).hasSelection, isFalse, reason: '单击不选字');
+    // 提示条 3 秒后自己消失:让它的计时器走完。
+    await t.pump(const Duration(seconds: 4));
+  });
+
+  // 桌面的期表是 Table:表格行不是部件,打不了标记。每一期复制成一行,靠的是各
+  // 格都是单行文字、上下居中对齐(与持仓详情的交易表相同)。要带上应用主题、用
+  // 应用正文字体量:测试字体下每个字一样宽,金额在格子里折成两行,那一期就拆成
+  // 两行。期表右边的「借款信息」面板与它并排,同一视觉行的文字接在后面。
+  testWidgets('F82 全选:期表的每一期各占一行(FR-5、FR-10)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail(), theme: AppTheme.light()));
+    await t.pumpAndSettle();
+    // 夹具前提:金额在格子里是一行(应用正文字体加载成功;一行 13 号字不到 20 高)。
+    expect(t.getSize(find.text('¥4,030.00').first).height, lessThan(24),
+        reason: '夹具前提:金额在格子里没有折行');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, contains('期次 / 还款日\t应还本金\t利息\t合计\t状态\t操作'));
+    const List<(String, String)> periods = <(String, String)>[
+      ('1\t2026-04-01', '¥4,030.00\t¥9,501.00\t¥13,531.00\t已还\t已结清'),
+      ('2\t2026-05-01', '¥4,044.00\t¥9,487.00\t¥13,531.00\t已还\t已结清'),
+      ('3\t2026-06-01', '¥4,058.00\t¥9,473.00\t¥13,531.00\t逾期'),
+      ('4\t2026-07-01', '¥4,071.00\t¥9,460.00\t¥13,531.00\t逾期'),
+      ('5\t2026-08-01', '¥4,085.00\t¥9,446.00\t¥13,531.00\t逾期'),
+    ];
+    for (final (String head, String cells) in periods) {
+      final List<String> hits =
+          lines.where((String line) => line.startsWith('$head\t')).toList();
+      expect(hits, hasLength(1), reason: '「$head」这一期复制成一行');
+      expect(hits.single.startsWith('$head\t$cells'), isTrue,
+          reason: '期次后面依次是三个金额和状态:$head');
+    }
+  });
+
+  // 手机宽度是按需构建的列表:按全选之前,首屏下面的期次卡、借款信息卡还没建出来;
+  // 全选期间全部建出来、都进选区(FR-10)。期次卡包了行标记:一张卡里的期次、状态、
+  // 三个金额、操作按钮连成一行(按钮是看得见的操作件,不排除,ADR-15);金额格里
+  // 的标签与数值上下叠着,是一格(FR-6):「应还本金 ¥4,030.00」。
+  testWidgets(
+      'F82 手机宽度全选:期次卡各占一行,首屏下面的卡片也进选区(FR-5、FR-10)', (t) async {
+    t.view.physicalSize = mobile;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail()));
+    await t.pumpAndSettle();
+    expect(find.text('第 1 期 · 2026-04-01'), findsNothing,
+        reason: '夹具前提:期次卡还没建出来');
+    expect(find.text('合同/借据'), findsNothing,
+        reason: '夹具前提:借款信息卡还没建出来');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '第 1 期 · 2026-04-01\t已还\t应还本金 ¥4,030.00\t利息 ¥9,501.00\t合计 ¥13,531.00\t已结清',
+      '第 2 期 · 2026-05-01\t已还\t应还本金 ¥4,044.00\t利息 ¥9,487.00\t合计 ¥13,531.00\t已结清',
+      '第 3 期 · 2026-06-01\t逾期\t应还本金 ¥4,058.00\t利息 ¥9,473.00\t合计 ¥13,531.00\t立即记账\t标记已还\t不再提醒',
+      '第 4 期 · 2026-07-01\t逾期\t应还本金 ¥4,071.00\t利息 ¥9,460.00\t合计 ¥13,531.00\t立即记账\t标记已还\t不再提醒',
+      '第 5 期 · 2026-08-01\t逾期\t应还本金 ¥4,085.00\t利息 ¥9,446.00\t合计 ¥13,531.00\t立即记账\t标记已还\t不再提醒',
+      '摊还方法\t等额本息',
+      '合同/借据\t—',
+    ]));
+  });
+
   // ───────────────── F77(9/10) 提前结清:详情页入口 ─────────────────
   group('F77 提前结清', () {
     testWidgets(
@@ -1461,7 +1611,7 @@ void main() {
         }
         await t.pumpWidget(_harness(detail: detail));
         await t.pumpAndSettle();
-      }
+}
 
       t.view.physicalSize = desktop;
       t.view.devicePixelRatio = 1.0;

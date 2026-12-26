@@ -58,7 +58,6 @@ void main() {
   setUp(() {
     txnRepo = _FakeTxnRepo();
     registerFallbackValue(const ListTransactionsParams());
-    registerFallbackValue(SummaryScope.month);
     when(() => txnRepo.list(any())).thenAnswer((_) async => dartz.Right(
         ListTransactionsResult(transactions: [
           Transaction(
@@ -74,18 +73,6 @@ void main() {
             ],
           ),
         ], nextPageToken: '')));
-    when(() => txnRepo.summary(any(), any(),
-            accountId: any(named: 'accountId'),
-            scope: any(named: 'scope'),
-            day: any(named: 'day')))
-        .thenAnswer((_) async => const dartz.Right(MonthlySummary(
-              year: 2026,
-              month: 6,
-              incomeCents: 0,
-              expenseCents: 0,
-              netCents: 0,
-              dailyAvgCents: 0,
-            )));
   });
 
   Future<void> pumpPage(WidgetTester tester) async {

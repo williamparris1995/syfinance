@@ -104,7 +104,7 @@ func toDomainTrade(tr *holdingent.HoldingTransaction) *domain.HoldingTransaction
 
 // --- F17-T2 holding_ledger sync writers(ADR-4 台账查证裁决=实施)---
 //
-// 台账查证结论(2026-09-06,task-brief-f17-2 第 5 节):本 repo/ent 即 server
+// 台账查证结论(2026-09-06,task-brief-f17-2 第 5 节;该简报已于 2026-12-16 移出仓库、见 git 历史):本 repo/ent 即 server
 // 侧台账存储(ent HoldingTransaction 表 + Save 写入路径 + FindAll 读回),
 // 台账并非「仅 client 概念」→ 按 ADR-4 落地第 9 个 entityType
 // "holding_ledger" 的三件套(与 HoldingRepository 的 *ForSync 家族同构,

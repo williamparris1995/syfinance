@@ -6,6 +6,7 @@
 //   - 债务卡：counterparty / 类型 badge / 剩余本金 / progress bar / 利率 / 到期
 //   - 三端 viewport：mobile 单列 Column / tablet 2 列 / desktop ≥3 列 GridView
 import 'package:dartz/dartz.dart' as dartz;
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +18,7 @@ import 'package:yucai_client/account/domain/repositories/account_repository.dart
 import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/di/injection.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_bloc.dart';
 import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
@@ -26,6 +28,8 @@ import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/debts_page.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockRepo extends Mock implements DebtRepository {}
 class _MockAccountRepo extends Mock implements AccountRepository {}
@@ -613,5 +617,165 @@ void main() {
     // 载体户名不以独立账户行/分组头露出(它是债背后的账务载体)。
     expect(find.text('平安银行 · 卡贷'), findsNothing,
         reason: '载体以 isSystem=true 隐藏,不以账户形态露出');
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(debts));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '招商银行');
+  });
+
+  testWidgets('F82 滚轮:页面照常滚动,没有产生选区(FR-14)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final List<Debt> many = <Debt>[
+      for (int i = 0; i < 8; i++)
+        _debt(
+          id: 'm$i',
+          counterparty: '债权方$i',
+          interestRate: 0.05,
+          amortization: AmortizationMethod.equalPrincipal,
+          dueDate: DateTime(2050, 1, 1),
+          totalPrincipalCents: 100000000,
+          remainingPrincipalCents: 50000000,
+        ),
+    ];
+    await t.pumpWidget(_harness(many));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+    final ScrollPosition position = pageScrollPosition(t);
+    expect(position.maxScrollExtent, greaterThan(200), reason: '夹具前提:页面够长,滚得动');
+
+    final Offset at = t.getCenter(find.text('债权方0'));
+    final TestPointer wheel = TestPointer(1, PointerDeviceKind.mouse);
+    t.binding.handlePointerEvent(wheel.hover(at));
+    // 滚轮事件:指针悬在页身上,滚轮往下滚 240。
+    t.binding.handlePointerEvent(wheel.scroll(const Offset(0, 240)));
+    await t.pumpAndSettle();
+
+    expect(position.pixels, greaterThan(0), reason: '滚轮照常滚动');
+    expect(c.hasSelection, isFalse, reason: '滚动没有产生选区');
+  });
+
+  testWidgets('F82 触摸拖动:页面照常滚动,没有产生选区(FR-14)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    final List<Debt> many = <Debt>[
+      for (int i = 0; i < 8; i++)
+        _debt(
+          id: 'm$i',
+          counterparty: '债权方$i',
+          interestRate: 0.05,
+          amortization: AmortizationMethod.equalPrincipal,
+          dueDate: DateTime(2050, 1, 1),
+          totalPrincipalCents: 100000000,
+          remainingPrincipalCents: 50000000,
+        ),
+    ];
+    await t.pumpWidget(_harness(many));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+    final ScrollPosition position = pageScrollPosition(t);
+    expect(position.maxScrollExtent, greaterThan(200), reason: '夹具前提:页面够长,滚得动');
+
+    await t.drag(find.byType(PageTextSelection), const Offset(0, -300),
+        warnIfMissed: false);
+    await t.pumpAndSettle();
+
+    expect(position.pixels, greaterThan(0), reason: '触摸拖动照常滚动');
+    expect(c.hasSelection, isFalse, reason: '滚动没有产生选区');
+  });
+
+  testWidgets('F82 长按卡片上的文字:选中手指下的那一个字(FR-16)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(debts));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+
+    await longPressAt(t, charPointAt(t, find.text('招商银行'), 0));
+
+    expect(selectedTexts(c), '招');
+  });
+
+  testWidgets('F82 「更多」按钮:点了出那张卡原有的菜单(FR-12)', (t) async {
+    // 桌面宽度的完整卡没有操作栏;紧凑卡(手机宽度)才有「详情」「更多」。
+    t.view.physicalSize = mobile;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(debts));
+    await t.pumpAndSettle();
+    // 手机宽度下卡片很高,第一张卡的操作栏在首屏下面:先滚进来再点。
+    await t.ensureVisible(find.text('更多').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('更多').first);
+    await t.pumpAndSettle();
+
+    expect(find.textContaining('删除债务'), findsOneWidget,
+        reason: '卡片自己的菜单');
+    expect(find.text('复制'), findsNothing, reason: '不是选区菜单');
+  });
+
+  testWidgets('F82 卡片复制成一行,头像的首字不在里面', (t) async {
+    // 桌面宽度的完整卡没有操作栏;紧凑卡(手机宽度)才有「详情」「更多」。
+    t.view.physicalSize = mobile;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(debts));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await markClipboard();
+    await selectAllFromController(t);
+    await pressCtrlC(t);
+
+    final List<String> cardLines = lastCopied!
+        .split('\n')
+        .where((String l) => l.contains('招商银行'))
+        .toList();
+    expect(cardLines, hasLength(1), reason: '一张卡复制出来占一行');
+    expect(cardLines.single, contains('4.10%'), reason: '卡片自己的内容在同一行');
+    expect(cardLines.single, contains('更多'), reason: '操作栏在同一行');
+    // 头像的首字是单独的一段文字:不在任何一个格里。
+    final Set<String> cells = lastCopied!.split(RegExp(r'[\t\n]')).toSet();
+    expect(cells, isNot(contains('招')));
+    expect(cells, isNot(contains('建')));
+    expect(cardLines.single, isNot(contains('建设银行')),
+        reason: '另一张卡另占一行');
+    // 手机宽度下总览的统计条是横向滚动条:里面各张卡的标签各自是一格。
+    expect(copiedLineStartingWith('债务笔数'), startsWith('债务笔数\t'),
+        reason: '统计条里的文字各是一段');
+  });
+
+  testWidgets('F82 全选复制:总览卡的两个大金额各是一格,货币符不单独占一格(FR-6)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    await t.pumpWidget(_harness(debts));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    // 总借款本金、剩余待还同一行:「¥」紧挨着数字,两格之间是制表符。
+    expect(
+        RegExp(r'^¥[\d,]+\.\d{2}\t¥[\d,]+\.\d{2}$', multiLine: true)
+            .hasMatch(lastCopied ?? ''),
+        isTrue,
+        reason: '两个大金额各是一格:$lastCopied');
   });
 }

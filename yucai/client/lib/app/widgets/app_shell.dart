@@ -65,8 +65,9 @@ import 'package:yucai_client/core/theme/app_design.dart';
       // topbar 暂不显创建按钮,避免 push 不存在路由。
       return (section: '财务', page: '账户管理', rootPath: '/accounts', createLabel: null, createRoute: null);
     case 2:
+      // F81 ADR-18:页面名统一成侧栏的叫法「交易记录」(与页头、手机顶栏一致)。
       return (
-        section: '财务', page: '交易管理', rootPath: '/transactions',
+        section: '财务', page: '交易记录', rootPath: '/transactions',
         createLabel: '新增交易', createRoute: '/transactions/new',
       );
     case 3:

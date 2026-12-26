@@ -578,11 +578,14 @@ void main() {
     // _fullCard 专属：bar-meta「已用 ... / ...」（_compactCard 只有 bar 无 meta）。
     expect(find.textContaining('已用'), findsOneWidget);
     // 卡片操作菜单已移除（迁至详情页 AppBar）。F52(FR-2)后页头「新建账户」
-    // 合法持有一个 PopupMenuButton(六项平权菜单)→ 判据收窄为「全页唯一
-    // popup = 新建入口(按钮文案『新建账户』)」,卡片仍零操作 popup。
+    // 合法持有一个 PopupMenuButton(六项平权菜单)→ 判据收窄为「卡片之外只有
+    // 两个 popup:新建入口(按钮文案『新建账户』)和搜索行的排序控件(F83)」,
+    // 卡片仍零操作 popup。
     // byWidgetPredicate 而非 byType:泛型实例化(记录型选中值)下
     // byType(PopupMenuButton) 匹配不到(byType 是 runtimeType 全等)。
-    final popup = find.byWidgetPredicate((w) => w is PopupMenuButton);
+    // F83:页面现在多了一个 PopupMenuButton(搜索行的排序控件),这里只数剩下的那一个。
+    final popup = find.byWidgetPredicate(
+        (w) => w is PopupMenuButton && w.key != const ValueKey('sortControl'));
     expect(popup, findsOneWidget);
     expect(
       find.descendant(of: popup, matching: find.text('新建账户')),
@@ -908,7 +911,9 @@ void main() {
   group('F52-T3 新建入口六项菜单(FR-2)', () {
     // 泛型菜单件(byType 是 runtimeType 全等,匹配不到带类型实参的实例,
     // 库内先例 credit_card_repay_dialog_test 的 SegmentedButton 判据)。
-    final popupBtn = find.byWidgetPredicate((w) => w is PopupMenuButton);
+    // F83:页面现在多了一个 PopupMenuButton(搜索行的排序控件),这里只数剩下的那一个。
+    final popupBtn = find.byWidgetPredicate(
+        (w) => w is PopupMenuButton && w.key != const ValueKey('sortControl'));
     final popupItem = find.byWidgetPredicate((w) => w is PopupMenuItem);
 
     /// 菜单内文本 finder(限定 PopupMenuItem 子树 —— 页面背后还有
@@ -923,7 +928,7 @@ void main() {
       addTearDown(t.view.resetPhysicalSize);
       await t.pumpWidget(_harness([_savings()]));
       await t.pumpAndSettle();
-      // 唯一 popup = 页头新建入口(卡片/其他位置零 popup)。
+      // 除搜索行的排序控件(F83)外唯一的 popup = 页头新建入口(卡片/其他位置零 popup)。
       expect(popupBtn, findsOneWidget);
 
       await t.tap(find.text('新建账户'));

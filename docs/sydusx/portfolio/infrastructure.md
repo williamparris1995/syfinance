@@ -16,7 +16,7 @@ proto/       # proto3 → 跨产品契约 yucai-api(gen Go + Dart stub)
 
 ## 跨产品共享决策
 
-- **架构风格统一**:server + client 共同采用 Explicit Architecture(DDD + Hexagonal + CQRS),[ADR-002](adr/index.md#adr-002)。
+- **架构风格统一**:server + client 共同采用 Explicit Architecture(DDD + Hexagonal + CQRS),[ADR-002](adr/002-explicit-architecture-ddd-hexagonal-cqrs.md)。
 - **money precision**:`int64 cents` 全栈(proto → Go → PostgreSQL → Dart),零浮点。跨产品契约须保持一致。
 - **proto / gRPC**:type-safe 全栈契约;proto 改后 Go + Dart stub **都要 regen**(Dart protoc_plugin 25.0.0)。
 

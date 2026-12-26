@@ -24,6 +24,10 @@ import 'package:yucai_client/core/data_refresh.dart';
 import 'package:yucai_client/core/di/injection.dart';
 import 'package:yucai_client/core/notifications/due_candidate_provider.dart';
 import 'package:yucai_client/core/notifications/due_target.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/debt/domain/debt_query.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
@@ -36,6 +40,8 @@ import 'package:yucai_client/holding/domain/holding_query.dart'
 import 'package:yucai_client/holding/domain/repositories/holding_repository.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/search_field.dart';
+import 'package:yucai_client/core/text/name_collation.dart';
+import 'package:yucai_client/core/widgets/sort_control.dart';
 import 'package:design_kit/design_kit.dart';
 import 'package:yucai_client/core/widgets/app_toast.dart';
 import 'package:yucai_client/transaction/presentation/pages/transaction_form_page.dart';
@@ -134,6 +140,34 @@ class AccountDebtInfo {
   final int count; // 关联债务笔数
 }
 
+/// 分组小计里逐账户的那一项(分,账户原货币):负债类先看派生估值,再看债务聚合,
+/// 都没有走余额;其余账户走 [_displayValueCents]。和卡面主数字同源,只有两处存量
+/// 边界不一样(F83 评审核过):没挂债的贷款账户,卡面写 loanRemainingCents、这里
+/// 取余额;记在债务聚合表里的资产账户,卡面写聚合的剩余应还、这里不看它。
+///
+/// F83:从分组小计的 fold 里原样抽出来(小计的结果不变)—— 小计和余额排序
+/// ([_AccountsPageState._balanceOf])从此用同一个式子。
+int _cardValueCents(
+  Account a, {
+  required AccountDebtInfo? Function(Account) debtInfoFor,
+  int? Function(Account)? derivedValueFor,
+}) =>
+    a.accountType == AccountType.liability
+        ? (derivedValueFor?.call(a) ??
+            debtInfoFor(a)?.remainingCents ??
+            a.currentBalanceCents)
+        : _displayValueCents(a, derivedValueFor: derivedValueFor);
+
+/// F83:账户页的排序项,声明顺序就是菜单顺序(design ADR-3)。
+enum _AccountSort {
+  balanceDesc('余额降序'),
+  balanceAsc('余额升序'),
+  nameDesc('名称降序'),
+  nameAsc('名称升序');
+  const _AccountSort(this.label);
+  final String label;
+}
+
 class _AccountsPageState extends State<AccountsPage> with RouteAware {
   /// null = 全部。
   AccountCategory? _filter;
@@ -143,6 +177,9 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
   /// 参数**:账户量级小(个位数~几十),本页 _filter/_showArchived 已是前端
   /// 筛选管道,搜索进同管道实现最简 —— DS/repo/bloc 契约零改动(NFR-1)。
   String _search = '';
+  /// F83:选中的排序,null = 默认顺序(按类别分组渲染,走原来的代码)。页面
+  /// 自己的状态,和搜索、筛选一起留着(FR-6);页面重新建立时回到默认。
+  _AccountSort? _sort;
   /// 正在执行写操作的账户 id 集合（删除 / 关闭等），支持多操作并发追踪。
   final _pendingIds = <String>{};
 
@@ -592,37 +629,40 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocConsumer<AccountBloc, AccountState>(
-        listener: (context, state) {
-          if (state is AccountError && _pendingIds.isNotEmpty) {
-            AppToast.show(context, state.message, type: ToastType.error);
-            setState(_pendingIds.clear);
-          } else if (state is AccountsLoaded && _pendingIds.isNotEmpty) {
-            setState(_pendingIds.clear);
-            AppToast.show(context, '操作完成');
-          }
-        },
-        builder: (context, state) {
-          final accounts = _accountsOf(state);
-          final loading = state is AccountLoading && accounts.isEmpty;
-
-          if (loading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (accounts.isEmpty) {
-            // F63 FR-1 错误/空态分治:错误无背景 → 可重试错误态。
-            if (_lastError(state) case final msg?) {
-              return ErrorRetryView(
-                message: msg,
-                onRetry: () => context
-                    .read<AccountBloc>()
-                    .add(LoadAccountsRequested()),
-              );
+      body: PageTextSelection(
+        // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+        child: BlocConsumer<AccountBloc, AccountState>(
+          listener: (context, state) {
+            if (state is AccountError && _pendingIds.isNotEmpty) {
+              AppToast.show(context, state.message, type: ToastType.error);
+              setState(_pendingIds.clear);
+            } else if (state is AccountsLoaded && _pendingIds.isNotEmpty) {
+              setState(_pendingIds.clear);
+              AppToast.show(context, '操作完成');
             }
-            return _emptyState();
-          }
-          return _content(accounts);
-        },
+          },
+          builder: (context, state) {
+            final accounts = _accountsOf(state);
+            final loading = state is AccountLoading && accounts.isEmpty;
+
+            if (loading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (accounts.isEmpty) {
+              // F63 FR-1 错误/空态分治:错误无背景 → 可重试错误态。
+              if (_lastError(state) case final msg?) {
+                return ErrorRetryView(
+                  message: msg,
+                  onRetry: () => context
+                      .read<AccountBloc>()
+                      .add(LoadAccountsRequested()),
+                );
+              }
+              return _emptyState();
+            }
+            return _content(accounts);
+          },
+        ),
       ),
     );
   }
@@ -631,7 +671,8 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
     return RefreshIndicator(
       onRefresh: () async =>
           context.read<AccountBloc>().add(LoadAccountsRequested()),
-      child: ListView(
+      // F82:空状态是滚动区,里面套登记处,上下两行各是一段(design L10「账户」一行)。
+      child: TrackedListView(
         children: [
           const SizedBox(height: 120),
           Center(
@@ -731,6 +772,8 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
     final filtered = _filter == null
         ? searched
         : searched.where((a) => a.category == _filter).toList();
+    // F83 FR-2:排序作用在筛选、搜索之后;没选排序时它就是 filtered 本身。
+    final sorted = _sortedOf(filtered, cstate.rates, cstate.preferred);
     final groups = _groupByCategory(filtered);
 
     // chips 计数：全部 = 搜索后 scoped 总数；分类 = 该分类搜索后数。
@@ -740,103 +783,142 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
         c: searched.where((a) => a.category == c).length,
     };
 
+    // F83 FR-1:分组列表(默认顺序)和平铺列表(选了排序)画的是同一种块,
+    // 回调参数只写这一处。
+    Widget block(
+      AccountCategory type,
+      List<Account> accounts, {
+      bool showHeader = true,
+    }) {
+      return _GroupBlock(
+        type: type,
+        accounts: accounts,
+        showHeader: showHeader,
+        formatCents: _formatCents,
+        debtInfoFor: _debtInfoFor,
+        // F50:卡贷额度占用(仅剩余本金 + 开关过滤,domain 纯函数;
+        // F58 未出账口径:期表级过滤已出账期次)注入信用卡卡片
+        // 「已用/利用率」;display-only —— 不进任何
+        // 余额/负债聚合/净资产口径。
+        occupationFor: (a) =>
+            cardLoanOccupationCents(_debts, a.id, _cardLoanSchedules),
+        // F51 FR-3:挂接 loan/invest 账户的派生估值闭包,小计与
+        // 卡面主数字共用(卡面 == 小计同口径);未挂接 null →
+        // 既有列读路径不变(FR-4)。
+        derivedValueFor: _derivedValueFor,
+        installmentSummaryFor: _installmentSummaryFor,
+        onEdit: _openEditForm,
+        onDuplicate: _openCopyForm,
+        onClose: _confirmClose,
+        onReactivate: _reactivate,
+        onDelete: _confirmDelete,
+      );
+    }
+
     return RefreshIndicator(
       onRefresh: () async =>
           context.read<AccountBloc>().add(LoadAccountsRequested()),
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(
             AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, AppSpacing.xl),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 到期聚合条(FR-1):净资产 hero 上方;空列表时 DueBanner
-                // 自身 shrink 不渲染,此处的间距也随集合条件一起消失(hero
-                // 回到页面顶部原位,不占位)。
-                if (_dueCandidates.isNotEmpty) ...[
-                  DueBanner(
-                    candidates: _dueCandidates,
-                    onOpenCard: _openRepayFromBanner,
-                    onOpenDebt: (target) =>
-                        context.go('/debts/${target.debtId}'),
-                    onViewAll: () => context.go('/inbox'),
+        // F82:滚动区里面的文字要套一层登记处,页面级组件才记得到各段。
+        child: SelectionTrackerScope(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1120),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // 到期聚合条(FR-1):净资产 hero 上方;空列表时 DueBanner
+                  // 自身 shrink 不渲染,此处的间距也随集合条件一起消失(hero
+                  // 回到页面顶部原位,不占位)。
+                  if (_dueCandidates.isNotEmpty) ...[
+                    DueBanner(
+                      candidates: _dueCandidates,
+                      onOpenCard: _openRepayFromBanner,
+                      onOpenDebt: (target) =>
+                          context.go('/debts/${target.debtId}'),
+                      onViewAll: () => context.go('/inbox'),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  _AccountsHeader(
+                    netCents: netCents,
+                    assetCents: assetCents,
+                    liabCents: liabCents,
+                    preferred: cstate.preferred,
+                    onCreateSelected: _onCreateSelected,
                   ),
-                  const SizedBox(height: AppSpacing.sm),
-                ],
-                _AccountsHeader(
-                  netCents: netCents,
-                  assetCents: assetCents,
-                  liabCents: liabCents,
-                  preferred: cstate.preferred,
-                  onCreateSelected: _onCreateSelected,
-                ),
-                // F9 FR-5 头部搜索框（提交制，core 通用 SearchField；无排序
-                // 无分页 —— 矩阵定案，低增长页保持简洁）。
-                SearchField(
-                  value: _search,
-                  onCommit: (v) => setState(() => _search = v),
-                  hintText: '搜索账户名…',
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                // .chips：水平滚动 + gap9 + chip h32 px14，active 黑底白字。
-                // proto tablet padding:18px 0 4px；mobile padding:14px 0 4px。
-                _FilterChips(
-                  active: _filter,
-                  counts: chipCounts,
-                  onChanged: (v) => setState(() => _filter = v),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                  child: Row(
+                  // F9 FR-5 头部搜索框（提交制，core 通用 SearchField；无排序
+                  // 无分页 —— 矩阵定案，低增长页保持简洁）。
+                  // F83(裁定⑨、design ADR-2):搜索框改成搜索行 —— 搜索框占满,
+                  // 右端是排序控件(F9 的「无排序」自此作废)。
+                  Row(
                     children: [
-                      Checkbox(
-                        value: _showArchived,
-                        onChanged: (v) =>
-                            setState(() => _showArchived = v ?? false),
+                      Expanded(
+                        child: SearchField(
+                          value: _search,
+                          onCommit: (v) => setState(() => _search = v),
+                          hintText: '搜索账户名…',
+                        ),
                       ),
-                      Text('含已归档账户',
-                          style: TextStyle(
-                              color: context.yucai.muted, fontSize: 13)),
+                      const SizedBox(width: AppSpacing.sm),
+                      SortControl<_AccountSort>(
+                        options: [
+                          for (final s in _AccountSort.values)
+                            SortOption(value: s, label: s.label),
+                        ],
+                        value: _sort,
+                        onChanged: (v) => setState(() => _sort = v),
+                      ),
                     ],
                   ),
-                ),
-                if (groups.isEmpty)
+                  const SizedBox(height: AppSpacing.sm),
+                  // .chips：水平滚动 + gap9 + chip h32 px14，active 黑底白字。
+                  // proto tablet padding:18px 0 4px；mobile padding:14px 0 4px。
+                  _FilterChips(
+                    active: _filter,
+                    counts: chipCounts,
+                    onChanged: (v) => setState(() => _filter = v),
+                  ),
                   Padding(
-                    padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-                    child: Center(
-                      child: Text('该筛选下暂无账户',
-                          style: TextStyle(color: context.yucai.muted))),
-                  )
-                else
-                  for (final entry in groups.entries) ...[
-                    _GroupBlock(
-                      type: entry.key,
-                      accounts: entry.value,
-                      formatCents: _formatCents,
-                      debtInfoFor: _debtInfoFor,
-                      // F50:卡贷额度占用(仅剩余本金 + 开关过滤,domain 纯函数;
-                      // F58 未出账口径:期表级过滤已出账期次)注入信用卡卡片
-                      // 「已用/利用率」;display-only —— 不进任何
-                      // 余额/负债聚合/净资产口径。
-                      occupationFor: (a) =>
-                          cardLoanOccupationCents(_debts, a.id, _cardLoanSchedules),
-                      // F51 FR-3:挂接 loan/invest 账户的派生估值闭包,小计与
-                      // 卡面主数字共用(卡面 == 小计同口径);未挂接 null →
-                      // 既有列读路径不变(FR-4)。
-                      derivedValueFor: _derivedValueFor,
-                      installmentSummaryFor: _installmentSummaryFor,
-                      onEdit: _openEditForm,
-                      onDuplicate: _openCopyForm,
-                      onClose: _confirmClose,
-                      onReactivate: _reactivate,
-                      onDelete: _confirmDelete,
+                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                    child: Row(
+                      children: [
+                        Checkbox(
+                          value: _showArchived,
+                          onChanged: (v) =>
+                              setState(() => _showArchived = v ?? false),
+                        ),
+                        Text('含已归档账户',
+                            style: TextStyle(
+                                color: context.yucai.muted, fontSize: 13)),
+                      ],
                     ),
-                    // .group margin-top:28px（首个由 _content padding 提供，后续由此 SizedBox 提供）。
+                  ),
+                  // F83 FR-1:没选排序 → 按类别分组(组标题 + 小计),照旧;
+                  // 选了排序 → 筛选、搜索之后的整张表平铺成一个块,不带组
+                  // 标题和小计(平铺时块的类别不参与显示:组标题不画,卡片各按
+                  // 自己的类别配色)。空表先判,平铺分支才不会去取第一行。
+                  if (sorted.isEmpty)
+                    Padding(
+                      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
+                      child: Center(
+                        child: Text('该筛选下暂无账户',
+                            style: TextStyle(color: context.yucai.muted))),
+                    )
+                  else if (_sort != null) ...[
+                    block(sorted.first.category, sorted, showHeader: false),
+                    // 和分组时每个块后面一样留一段,页面底部两种样子一致。
                     const SizedBox(height: AppSpacing.lg),
-                  ],
-              ],
+                  ] else
+                    for (final entry in groups.entries) ...[
+                      block(entry.key, entry.value),
+                      // .group margin-top:28px（首个由 _content padding 提供，后续由此 SizedBox 提供）。
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                ],
+              ),
             ),
           ),
         ),
@@ -859,6 +941,66 @@ class _AccountsPageState extends State<AccountsPage> with RouteAware {
     if (q.isEmpty) return source;
     return source.where((a) => a.name.toLowerCase().contains(q)).toList();
   }
+
+  /// F83 FR-2:排的是筛选、搜索之后的 [accounts]。没选排序原样返回(页面照旧
+  /// 分组渲染);选了就复制一份再排,不动上游的列表。
+  List<Account> _sortedOf(
+    List<Account> accounts,
+    Map<String, double> rates,
+    String preferred,
+  ) {
+    final s = _sort;
+    if (s == null) return accounts;
+    return [...accounts]..sort(
+      (a, b) => thenByName(
+        _primaryOf(a, b, s, rates, preferred),
+        a.name,
+        a.id,
+        b.name,
+        b.id,
+      ),
+    );
+  }
+
+  /// F83 FR-2、FR-3:主比较键。余额比换算到首选货币后的卡面口径([_balanceOf]),
+  /// 名称按拼音比([compareByName]);降序 = 升序的结果取负。值相同的收尾
+  /// (名称升序,再按 id)由 [thenByName] 做。
+  int _primaryOf(
+    Account a,
+    Account b,
+    _AccountSort s,
+    Map<String, double> rates,
+    String preferred,
+  ) {
+    final asc = switch (s) {
+      _AccountSort.balanceDesc || _AccountSort.balanceAsc => _balanceOf(
+        a,
+        rates,
+        preferred,
+      ).compareTo(_balanceOf(b, rates, preferred)),
+      _AccountSort.nameDesc ||
+      _AccountSort.nameAsc => compareByName(a.name, b.name),
+    };
+    final desc = switch (s) {
+      _AccountSort.balanceDesc || _AccountSort.nameDesc => true,
+      _AccountSort.balanceAsc || _AccountSort.nameAsc => false,
+    };
+    return desc ? -asc : asc;
+  }
+
+  /// F83 FR-2:余额比较键 —— 卡面主数字口径([_cardValueCents])换算到首选货币
+  /// 后的分值(design ADR-3),和分组小计逐账户那一项是同一个式子。
+  int _balanceOf(Account a, Map<String, double> rates, String preferred) =>
+      toPreferredCents(
+        _cardValueCents(
+          a,
+          debtInfoFor: _debtInfoFor,
+          derivedValueFor: _derivedValueFor,
+        ),
+        a.currencyCode,
+        rates,
+        preferred,
+      );
 }
 
 // ───────────────────────── 汇总头 ─────────────────────────
@@ -1384,17 +1526,20 @@ class _FilterChips extends StatelessWidget {
         behavior: const ScrollBehavior().copyWith(scrollbars: false),
         child: SingleChildScrollView(
           scrollDirection: Axis.horizontal, // overflow-x:auto
-          child: SeparatedRow(
-            gap: gap,
-            children: [
-              for (final c in defs)
-                _Chip(
-                  label: c?.label ?? '全部',
-                  count: counts[c] ?? 0,
-                  selected: c == active,
-                  onTap: () => onChanged(c),
-                ),
-            ],
+          // F82:横向滚动条是滚动区,里面套一层登记处。
+          child: SelectionTrackerScope(
+            child: SeparatedRow(
+              gap: gap,
+              children: [
+                for (final c in defs)
+                  _Chip(
+                    label: c?.label ?? '全部',
+                    count: counts[c] ?? 0,
+                    selected: c == active,
+                    onTap: () => onChanged(c),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1503,6 +1648,7 @@ class _GroupBlock extends StatelessWidget {
   const _GroupBlock({
     required this.type,
     required this.accounts,
+    this.showHeader = true,
     required this.formatCents,
     required this.debtInfoFor,
     this.occupationFor = _zeroOccupation,
@@ -1517,6 +1663,10 @@ class _GroupBlock extends StatelessWidget {
 
   final AccountCategory type;
   final List<Account> accounts;
+
+  /// F83 FR-1:画不画组标题(类别名、N 个账户、小计)。选了排序的平铺列表传
+  /// false —— 只剩卡片网格,块的类别不参与显示(卡片各按自己的类别配色)。
+  final bool showHeader;
   final String Function(int, String) formatCents;
   final AccountDebtInfo? Function(Account) debtInfoFor;
 
@@ -1545,15 +1695,16 @@ class _GroupBlock extends StatelessWidget {
     final subtotal = accounts.fold<int>(
         0,
         (s, a) {
-          final info = debtInfoFor(a);
           // 负债小计 = 正数欠款口径(不变式:欠款=正)。挂接 loan 账户取
           // F51 派生 Σ债剩余本金(与卡面主数字同源,FR-3);其余债务关联户
           // 取剩余应还(本息),无关联取余额 —— 与卡面主数字同源同号(此前
           // 债务取负、卡取正,组内混号,小计互相抵扣失真)。
-          final cents = (a.accountType == AccountType.liability)
-              ? (derivedValueFor?.call(a) ??
-                  (info != null ? info.remainingCents : a.currentBalanceCents))
-              : _displayValueCents(a, derivedValueFor: derivedValueFor);
+          // F83:逐账户那一项抽成 [_cardValueCents],和余额排序共用一个式子。
+          final cents = _cardValueCents(
+            a,
+            debtInfoFor: debtInfoFor,
+            derivedValueFor: derivedValueFor,
+          );
           return s + toPreferredCents(cents, a.currencyCode, cstate.rates, cstate.preferred);
         });
     final isLiability = accounts.first.accountType == AccountType.liability;
@@ -1577,65 +1728,67 @@ class _GroupBlock extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // group-head（无 Divider —— 原型 .group-head 后直接 .grid，无分隔线）
-        Padding(
-          padding: headPad,
-          child: Row(
-            children: [
-              // .gicon 圆 bg:类型色软底 + 类型图标
-              Container(
-                width: giconSize,
-                height: giconSize,
-                decoration: BoxDecoration(
-                  color: typeColor.withValues(alpha: 0.14),
-                  shape: BoxShape.circle,
+        // F83:选了排序的平铺列表不画组标题(只剩卡片网格)。
+        if (showHeader)
+          Padding(
+            padding: headPad,
+            child: Row(
+              children: [
+                // .gicon 圆 bg:类型色软底 + 类型图标
+                Container(
+                  width: giconSize,
+                  height: giconSize,
+                  decoration: BoxDecoration(
+                    color: typeColor.withValues(alpha: 0.14),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(categoryIcon(type), size: iconIconSize, color: typeColor),
                 ),
-                child: Icon(categoryIcon(type), size: iconIconSize, color: typeColor),
-              ),
-              SizedBox(width: headGap),
-              Text(type.label,
-                  style: TextStyle(
-                      fontSize: gnameSize, fontWeight: FontWeight.w600)),
-              const SizedBox(width: 6),
-              // .gcnt N 个账户
-              Text('${accounts.length} 个账户',
-                  style: TextStyle(color: context.yucai.muted, fontSize: gcntSize)),
-              const Spacer(),
-              // .gsub 小计：换算到 preferred 货币后用 preferred 符号显示。
-              if (!isMobile)
-                Text.rich(
-                  TextSpan(
+                SizedBox(width: headGap),
+                Text(type.label,
+                    style: TextStyle(
+                        fontSize: gnameSize, fontWeight: FontWeight.w600)),
+                const SizedBox(width: 6),
+                // .gcnt N 个账户
+                Text('${accounts.length} 个账户',
+                    style: TextStyle(color: context.yucai.muted, fontSize: gcntSize)),
+                const Spacer(),
+                // .gsub 小计：换算到 preferred 货币后用 preferred 符号显示。
+                if (!isMobile)
+                  Text.rich(
+                    TextSpan(
+                      style: TextStyle(
+                        fontSize: gsubSize,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: AppTypography.tabularFigures,
+                        color: isLiability ? context.yucai.negative : context.yucai.fg,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: '小计 ',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: context.yucai.muted,
+                              fontWeight: FontWeight.w400),
+                        ),
+                        TextSpan(text: subText),
+                      ],
+                    ),
+                  )
+                else
+                  // mobile .gsub 无「小计」前缀，直接金额
+                  Text(
+                    subText,
                     style: TextStyle(
                       fontSize: gsubSize,
                       fontWeight: FontWeight.w600,
                       fontFeatures: AppTypography.tabularFigures,
                       color: isLiability ? context.yucai.negative : context.yucai.fg,
                     ),
-                    children: [
-                      TextSpan(
-                        text: '小计 ',
-                        style: TextStyle(
-                            fontSize: 11,
-                            color: context.yucai.muted,
-                            fontWeight: FontWeight.w400),
-                      ),
-                      TextSpan(text: subText),
-                    ],
                   ),
-                )
-              else
-                // mobile .gsub 无「小计」前缀，直接金额
-                Text(
-                  subText,
-                  style: TextStyle(
-                    fontSize: gsubSize,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures,
-                    color: isLiability ? context.yucai.negative : context.yucai.fg,
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
-        ),
         // account-grid
         LayoutBuilder(
           builder: (context, constraints) {
@@ -1709,18 +1862,21 @@ class _GroupBlock extends StatelessWidget {
                 mainAxisExtent: cardExtent,
               ),
               itemCount: accounts.length,
-              itemBuilder: (_, i) => _AccountCard(
-                account: accounts[i],
-                cardLoanOccupationCents: occupationFor(accounts[i]),
-                derivedValueFor: derivedValueFor,
-                formatCents: formatCents,
-                debtInfoFor: debtInfoFor,
-                installmentSummaryFor: installmentSummaryFor,
-                onEdit: () => onEdit(accounts[i]),
-                onDuplicate: () => onDuplicate(accounts[i]),
-                onClose: () => onClose(accounts[i]),
-                onReactivate: () => onReactivate(accounts[i]),
-                onDelete: () => onDelete(accounts[i]),
+              // F82:网格是滚动区,每一格套一层登记处。
+              itemBuilder: (_, i) => SelectionTrackerScope(
+                  child: _AccountCard(
+                  account: accounts[i],
+                  cardLoanOccupationCents: occupationFor(accounts[i]),
+                  derivedValueFor: derivedValueFor,
+                  formatCents: formatCents,
+                  debtInfoFor: debtInfoFor,
+                  installmentSummaryFor: installmentSummaryFor,
+                  onEdit: () => onEdit(accounts[i]),
+                  onDuplicate: () => onDuplicate(accounts[i]),
+                  onClose: () => onClose(accounts[i]),
+                  onReactivate: () => onReactivate(accounts[i]),
+                  onDelete: () => onDelete(accounts[i]),
+                ),
               ),
             );
           },
@@ -1958,20 +2114,23 @@ class _AccountCardState extends State<_AccountCard> {
     // 反馈1b:账户卡右键场景菜单(「账户详情」「记一笔」—— 动作复用
     // 本卡既有 onTap 详情路由与 _recordTxn 快捷记账;共享组件
     // ContextMenuRegion,取舍见其头注。两类先例面之一,不铺开。
-    return ContextMenuRegion(
-      items: [
-        MenuItemData(
-          label: '账户详情',
-          icon: LucideIcons.info,
-          onTap: () => context.go('/accounts/${a.id}'),
-        ),
-        MenuItemData(
-          label: '记一笔',
-          icon: LucideIcons.plus,
-          onTap: () => _recordTxn(context),
-        ),
-      ],
-      child: card,
+    // F82:一张卡是列表里的一项:复制出来占一行。
+    return CopyRow(
+      child: ContextMenuRegion(
+        items: [
+          MenuItemData(
+            label: '账户详情',
+            icon: LucideIcons.info,
+            onTap: () => context.go('/accounts/${a.id}'),
+          ),
+          MenuItemData(
+            label: '记一笔',
+            icon: LucideIcons.plus,
+            onTap: () => _recordTxn(context),
+          ),
+        ],
+        child: card,
+      ),
     );
   }
 
@@ -2004,43 +2163,46 @@ class _AccountCardState extends State<_AccountCard> {
               ),
               const SizedBox(width: 13), // .r1 gap:13
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(a.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w600)),
-                        ),
-                        if (archived) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: context.yucai.muted.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text('已归档',
-                                style: TextStyle(
-                                    color: context.yucai.muted, fontSize: 10)),
+                // F82:名字与副行上下叠着,是一个格。
+                child: CopyCell(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(a.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.w600)),
                           ),
+                          if (archived) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: context.yucai.muted.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text('已归档',
+                                  style: TextStyle(
+                                      color: context.yucai.muted, fontSize: 10)),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 3), // .corg margin-top:3
-                    Text(
-                      _subline(a),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          color: context.yucai.muted, fontSize: 12.5),
-                    ),
-                  ],
+                      ),
+                      const SizedBox(height: 3), // .corg margin-top:3
+                      Text(
+                        _subline(a),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: context.yucai.muted, fontSize: 12.5),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 8), // .cv padding-left:8
@@ -2048,29 +2210,32 @@ class _AccountCardState extends State<_AccountCard> {
               // 避免裸 Column 溢出；由左侧 Expanded 推到行末，crossAxisAlignment.end
               // 让 cvlabel/cval 在 val 列内靠右（行末）。
               Flexible(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    // .cvlabel 11.5 muted
-                    Text(label,
+                // F82:右下的标签与数值上下叠着,是一个格。
+                child: CopyCell(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      // .cvlabel 11.5 muted
+                      Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: context.yucai.muted, fontSize: 11.5)),
+                      const SizedBox(height: 2), // .cval margin-top:2
+                      // .cval 21 mono w600 tabular
+                      Text(
+                        val,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            color: context.yucai.muted, fontSize: 11.5)),
-                    const SizedBox(height: 2), // .cval margin-top:2
-                    // .cval 21 mono w600 tabular
-                    Text(
-                      val,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w600,
-                        color: negative ? context.yucai.negative : context.yucai.fg,
-                        fontFeatures: AppTypography.tabularFigures,
+                          fontSize: 21,
+                          fontWeight: FontWeight.w600,
+                          color: negative ? context.yucai.negative : context.yucai.fg,
+                          fontFeatures: AppTypography.tabularFigures,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -2309,64 +2474,70 @@ class _AccountCardState extends State<_AccountCard> {
               ),
               const SizedBox(width: 11), // .r1 gap:11
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Flexible(
-                          child: Text(a.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  fontSize: 14.5, fontWeight: FontWeight.w600)),
-                        ),
-                        if (archived) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 5, vertical: 1),
-                            decoration: BoxDecoration(
-                              color: context.yucai.muted.withValues(alpha: 0.15),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text('已归档',
-                                style: TextStyle(
-                                    color: context.yucai.muted, fontSize: 10)),
+                // F82:紧凑卡的名字与副行上下叠着,是一个格。
+                child: CopyCell(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(a.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 14.5, fontWeight: FontWeight.w600)),
                           ),
+                          if (archived) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 5, vertical: 1),
+                              decoration: BoxDecoration(
+                                color: context.yucai.muted.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: Text('已归档',
+                                  style: TextStyle(
+                                      color: context.yucai.muted, fontSize: 10)),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                    const SizedBox(height: 2), // .aorg margin-top:2
-                    Text(
-                      _subline(a),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: context.yucai.muted, fontSize: 11.5),
-                    ),
-                  ],
+                      ),
+                      const SizedBox(height: 2), // .aorg margin-top:2
+                      Text(
+                        _subline(a),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: context.yucai.muted, fontSize: 11.5),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(width: 8), // .av padding-left:8
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  // .avlabel 10.5 muted margin-bottom:2
-                  Text(label,
+              // F82:右下的标签与数值上下叠着,是一个格。
+              CopyCell(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    // .avlabel 10.5 muted margin-bottom:2
+                    Text(label,
+                        style: TextStyle(
+                            color: context.yucai.muted, fontSize: 10.5)),
+                    const SizedBox(height: 2),
+                    // .aval 15 mono w600 tabular
+                    Text(
+                      val,
                       style: TextStyle(
-                          color: context.yucai.muted, fontSize: 10.5)),
-                  const SizedBox(height: 2),
-                  // .aval 15 mono w600 tabular
-                  Text(
-                    val,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: negative ? context.yucai.negative : context.yucai.fg,
-                      fontFeatures: AppTypography.tabularFigures,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: negative ? context.yucai.negative : context.yucai.fg,
+                        fontFeatures: AppTypography.tabularFigures,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

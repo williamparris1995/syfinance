@@ -10,6 +10,8 @@ import 'package:yucai_client/template/domain/repositories/template_repository.da
 import 'package:yucai_client/template/presentation/bloc/template_bloc.dart';
 import 'package:yucai_client/template/presentation/pages/template_page.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements TemplateRepository {}
 
 final _sample = Template(
@@ -80,5 +82,20 @@ void main() {
         reason: 'F59 ADR-2:工具页返回箭头退役');
     expect(find.text('周期模板'), findsOneWidget);
     expect(find.text('新建模板'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    final repo = _MockRepo();
+    when(() => repo.list()).thenAnswer((_) async => Right([_sample]));
+    await t.pumpWidget(_harness(repo));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '房租');
+    await selectAllAndCopy(t);
+    expect(
+      copiedLineStartingWith('房租'),
+      '房租\t支出\t¥3,000.00\t每月 5 日\t下次 2026-08-05\t自动',
+    );
   });
 }

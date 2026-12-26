@@ -17,6 +17,8 @@ import 'package:yucai_client/report/domain/report_assembly_service.dart';
 import 'package:yucai_client/report/domain/report_document.dart';
 import 'package:yucai_client/report/presentation/financial_report_bloc.dart';
 import 'package:yucai_client/report/presentation/pages/financial_report_page.dart';
+import 'package:yucai_client/core/theme/app_theme.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockAssembly extends Mock implements ReportAssemblyService {}
 
@@ -189,17 +191,23 @@ void _stubGenerate(_MockAssembly assembly, ReportDocument doc, {int failAt = 0})
 void main() {
   late _MockAssembly assembly;
 
-  setUpAll(() {
+  setUpAll(() async {
     registerFallbackValue(ReportPeriod.monthly(2026, 8));
+    // F82:真字体,拖选的几何与真应用相同。
+    await loadAppFont();
   });
 
   setUp(() {
     assembly = _MockAssembly();
   });
 
-  Widget harness({ReportPeriod initialPeriod = const ReportMonthly(2026, 8)}) {
+  Widget harness({
+    ReportPeriod initialPeriod = const ReportMonthly(2026, 8),
+    ThemeData? theme,
+  }) {
     final bloc = FinancialReportBloc(assembly);
     return MaterialApp(
+      theme: theme,
       key: ValueKey('fr-harness-${initialPeriod.label}'),
       home: BlocProvider<FinancialReportBloc>.value(
         value: bloc,
@@ -633,4 +641,96 @@ void main() {
     // 报告体健在(新文档七章渲染)。
     expect(find.text('总览'), findsNWidgets(2));
   });
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  /// F82 用:生成过报告的财务报告页,窗口 1440×1200、应用主题,等它建完。
+  /// 剪贴板替身、前台生命周期也由这里装:复制走剪贴板替身,不装的话平台
+  /// 通道没有应答,用例会一直等下去。
+  Future<void> pumpGeneratedReport(WidgetTester t) async {
+    t.view.physicalSize = const Size(1440, 1200);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    _stubGenerate(assembly, _fullDoc());
+    await t.pumpWidget(harness(theme: AppTheme.light()));
+    await t.tap(find.byKey(const ValueKey('generateReportButton')));
+    await t.pumpAndSettle();
+  }
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await pumpGeneratedReport(t);
+    await expectPageBodySelectable(t, '期初净资产');
+  });
+
+  // 「口径说明」里上下相接的两段话,第一段右边同一行是「未包含项」的那一句:
+  // 从第一段的开头拖到第二段的结尾,起点那一行从起点往右都进选区(spec FR-5
+  // 「详情页上下两项」同一个算法)。复制出来第一行是第一段和右边那一句(制表
+  // 符隔开),两段之间是一个换行。
+  testWidgets('F82 口径说明里上下相接的两段话:两段之间是一个换行(FR-5)', (t) async {
+    await pumpGeneratedReport(t);
+    const first = '· 期初/期末余额由全量分录回放重建。';
+    const second = '· 现金及等价物仅含 savings(活期)类账户。';
+    final Rect a = t.getRect(find.text(first));
+    final Rect b = t.getRect(find.text(second));
+    await markClipboard();
+    await dragSelectPoints(
+        t, Offset(a.left + 1, a.center.dy), Offset(b.right - 1, b.center.dy));
+    await pressCtrlC(t);
+    expect(lastCopied, '$first\t· 未包含:目标回顾(本期暂不提供)\n$second');
+  });
+
+  // 「期初 → 期末 变动」的表头一行:四个标题左右并排,复制出来同一行、格与格
+  // 之间是制表符(FR-5)。
+  testWidgets('F82 变动表的表头一行:格与格之间是制表符(FR-5)', (t) async {
+    await pumpGeneratedReport(t);
+    final Rect a = t.getRect(find.text('项目'));
+    final Rect b = t.getRect(find.text('变动'));
+    expect(a.center.dy, b.center.dy, reason: '夹具前提:表头的四个标题在同一行');
+    await markClipboard();
+    await dragSelectPoints(
+        t, Offset(a.left + 1, a.center.dy), Offset(b.right - 1, b.center.dy));
+    await pressCtrlC(t);
+    expect(lastCopied, '项目\t期初\t期末\t变动');
+  });
+
+  // 全选(FR-10):从页头到最后一个章节,按行、按格拼好。右缘章节导航的标签不在
+  // 里面(FR-18):那是浮在滚动区上面的导航件,标签平时透明,只在悬停和当前章
+  // 时才看得见。
+  testWidgets('F82 全选:整份报告按行按格进选区,章节导航的标签不在其中(FR-10、FR-18)',
+      (t) async {
+    await pumpGeneratedReport(t);
+    await selectAllAndCopy(t);
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines.first, '财务报告\t月\t年\t2026 年 8 月\t导出');
+    expect(
+        lines.last,
+        '报告期起点持仓价值\t报告期终点持仓价值\t买入 − 卖出\t'
+        '= 期末 − 期初 − 净买入\t剔除现金流影响的收益率');
+    expect(lines, containsAll(<String>[
+      '01\t总览',
+      '项目\t期初\t期末\t变动',
+      '净资产\t¥286,450.00\t¥301,280.00\t+¥14,830.00',
+      '经营活动\t¥32,500.00\t¥16,970.00\t+¥15,530.00\t工资等日常收入 · 日常消费支出',
+      '期初市值\t期末市值\t当期净买入\t估算收益\t区间 TWR',
+    ]));
+    for (final String label in <String>[
+      '总览',
+      '资产负债',
+      '收支',
+      '现金流',
+      '预算执行',
+      '投资绩效',
+    ]) {
+      // 内容里的章节标题只以「两位章号(制表符)标题」的样子出现。
+      expect(
+          lines.where((String line) =>
+              line.split('\t').any((String cell) => cell == label) &&
+              !RegExp(r'^\d\d$').hasMatch(line.split('\t').first)),
+          isEmpty,
+          reason: '导航标签「$label」不该混进内容里(自己占一行,或者接在某一行的后面)');
+    }
+  });
+
 }

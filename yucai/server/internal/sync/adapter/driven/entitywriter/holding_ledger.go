@@ -21,7 +21,7 @@ type TradeRepository = interface {
 // HoldingLedgerWriter persists pushed trade-ledger changes (entity_type
 // "holding_ledger") — the 9th writer, F17-T2.
 //
-// 台账查证裁决(task-brief-f17-2 第 5 节,2026-09-06):server 侧台账存储
+// 台账查证裁决(task-brief-f17-2 第 5 节,2026-09-06;该简报已于 2026-12-16 移出仓库、见 git 历史):server 侧台账存储
 // 现成(ent HoldingTransaction 表 + holding Service 直接 RPC 的
 // BuyHolding/SellHolding/RecordDividend/RecordSplit 写入路径 +
 // ListHoldingTransactions 读回)——「孤儿台账」缺的只是同步链路(writer

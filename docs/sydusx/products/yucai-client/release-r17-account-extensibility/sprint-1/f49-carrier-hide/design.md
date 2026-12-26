@@ -1,6 +1,6 @@
 # F49 design — 载体户隐藏(isSystem 激活)
 
-> /sydusx-design 2026-10-10。消费 [spec.md](spec.md);架构在 [architecture.md](../../../../architecture.md)/[tech-stack.md](../../../../tech-stack.md) 内设计(DDD 四层 + flutter_bloc,零新基建)。
+> /sydusx-design 2026-10-10。消费 [spec.md](spec.md);架构在 [architecture.md](../../../architecture.md)/[tech-stack.md](../../../tech-stack.md) 内设计(DDD 四层 + flutter_bloc,零新基建)。
 > **prototype: v12**(卡面分期徽标 + 卡详情分期区块为 execute 实现基准;[v12/ui/f49-carrier-compare.html](../../../prototype/v12/ui/f49-carrier-compare.html) 为 Before/After 对比页)。
 
 ## Context

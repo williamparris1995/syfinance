@@ -34,6 +34,8 @@ import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:yucai_client/core/widgets/conic_progress_ring.dart';
 
+import '../../../core/selection/selection_test_support.dart';
+
 class _MockRepo extends Mock implements BudgetRepository {}
 
 BudgetItemView _item({
@@ -463,5 +465,70 @@ void main() {
       expect(find.textContaining('读取失败'), findsOneWidget);
       expect(getIt<ShellDetailTitle>().value, isNull);
     });
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    setDesktop(t);
+    final repo = _MockRepo();
+    registerFallbackValue(const LoadListRequested());
+    _stubDetail(repo, budget);
+
+    await t.pumpWidget(_harness(repo: repo, budget: budget));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '日常开销');
+  });
+
+  testWidgets('F82 全选之后向下滚动:后面的行也是选中的(FR-10)', (t) async {
+    t.view.physicalSize = const Size(1200, 600);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+
+    final repo = _MockRepo();
+    registerFallbackValue(const LoadListRequested());
+    final manyItems = List.generate(
+      20,
+      (i) => _item(
+        id: 'i$i',
+        accountId: 'a$i',
+        accountName: '预算项${i + 1}',
+        planned: 200000,
+        actual: 200000 - i * 1000,
+      ),
+    );
+    final big = _budget(
+      id: 'b-many',
+      name: '年度预算',
+      month: '2026-07',
+      totalAmount: 4000000,
+      totalActual: 3810000,
+      usagePct: 95.3,
+      items: manyItems,
+    );
+    _stubDetail(repo, big);
+
+    await t.pumpWidget(_harness(repo: repo, budget: big));
+    await t.pumpAndSettle();
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllFromController(t);
+
+    final ScrollPosition pos = pageScrollPosition(t);
+    pos.jumpTo(pos.maxScrollExtent);
+    await t.pump();
+
+    expect(find.text('预算项20'), findsOneWidget);
+    expect(selectedTexts(pageControllerOf(t)), contains('预算项20'));
+
+    await markClipboard();
+    await pressCtrlC(t);
+    final String lastLine = copiedLineStartingWith('预算项20');
+    expect(lastLine, contains('\t计划 ¥2,000.00\t'));
+    // 概览卡的「实际 / 总额」是三段文字:复制出来连同斜杠接成一格(FR-6)。
+    expect(RegExp(r'¥38,100\.00/¥40,000\.00').hasMatch(lastCopied ?? ''), isTrue,
+        reason: '实际与总额连同斜杠是一格:$lastCopied');
   });
 }

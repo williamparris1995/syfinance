@@ -13,6 +13,8 @@ import 'package:yucai_client/transaction/data/balance_updater.dart';
 import 'package:yucai_client/transaction/domain/entities/transaction_entity.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_removal_listener.dart';
 import 'package:yucai_client/transaction/domain/repositories/transaction_repository.dart';
+import 'package:yucai_client/transaction/domain/txn_calendar.dart';
+import 'package:yucai_client/transaction/domain/txn_flavour.dart';
 import 'package:yucai_client/transaction/domain/value_objects.dart';
 
 /// Guest-mode data source for the transaction module (R6, C-paradigm).
@@ -206,6 +208,13 @@ class TransactionLocalDataSource {
     if (p.tagId != null) {
       txnIdsForTag = await _tags.transactionIdsForTag(p.tagId!);
     }
+    // F81(ADR-5、ADR-7):账户 id → 类型。类型分段与合计都要看账户类型;
+    // 只在带了类型筛选或要算合计时读(默认路径零额外查询,与分类映射
+    // 同一取舍)。
+    Map<String, AccountType>? typeByAccount;
+    if (p.typeFilter != null || p.withTotals) {
+      typeByAccount = await _typeByAccount();
+    }
 
     final all = await _assembleAll();
     var filtered = all.where((t) {
@@ -213,13 +222,22 @@ class TransactionLocalDataSource {
           !t.entries.any((e) => e.accountId == p.accountId)) {
         return false;
       }
-      if (p.dateFrom != null && t.transactionDate.isBefore(p.dateFrom!)) {
+      // F81(ADR-6):区间两端按页面上显示的日历日比较,整天都算在内。此前
+      // 按时刻比较,结束日当天带时间、或存成 UTC 的行会被排除。直接拿
+      // 存储的日期比(calendarDayBefore 只读年月日):这里是一万笔的循环,
+      // 不调 txnCalendarDay(构造日历日一次约 40 微秒)。
+      if (p.dateFrom != null &&
+          calendarDayBefore(t.transactionDate, p.dateFrom!)) {
         return false;
       }
-      if (p.dateTo != null && t.transactionDate.isAfter(p.dateTo!)) {
+      if (p.dateTo != null &&
+          calendarDayBefore(p.dateTo!, t.transactionDate)) {
         return false;
       }
-      if (p.typeFilter != null && inferFlavour(t) != p.typeFilter) {
+      // F81(ADR-5):与行显示用同一个判断——此前用不看账户类型的
+      // inferFlavour,「支出」「收入」两段留下的是同一批多腿流水。
+      if (p.typeFilter != null &&
+          txnFlavourOfTypes(t, (id) => typeByAccount![id]) != p.typeFilter) {
         return false;
       }
       // 分类过滤(ADR-2:类型过滤之后):任一 entry 的账户 category == 参数,
@@ -245,9 +263,16 @@ class TransactionLocalDataSource {
       return true;
     }).toList();
 
+    // F81(FR-7):合计在排序、切页之前算——覆盖全部符合条件的交易,而不是
+    // 当前页。不要合计时不算,结果里 totals 是 null。
+    final totals =
+        p.withTotals ? _totalsOf(filtered, typeByAccount!) : null;
+
     // 排序(F7 FR-3):键=日期/金额 × 方向=升/降 四态。
-    // tie-break 恒定 transactionDate DESC + id DESC(ADR-2 稳定序),不随
-    // sortDir 翻转;默认(date,desc)与既有比较器逐位一致(NFR-1)。
+    // 按日期排序时,同一天里再比时间(2026-12-24 收尾裁定③):降序时晚的在上,
+    // 升序时早的在上;没有记时间的交易排在有时间之后。
+    // 其余 tie-break 恒定:transactionDate DESC → transactionTime DESC → id
+    // DESC(ADR-2 稳定序),不随 sortDir 翻转。
     Map<String, int>? totalDebitById;
     if (p.sortKey == TxnSortKey.amount) {
       // 金额口径(ADR-3)= Σdebit(复式 invariant 下 Σdebit==Σcredit,
@@ -256,6 +281,11 @@ class TransactionLocalDataSource {
         for (final t in filtered) t.id: t.totalDebitCents,
       };
     }
+    // 时间键预先算一次:比较器里不做 DateTime 运算(一万笔的排序要在 1 秒内,
+    // F7 NFR-3)。没有时间的取最小值。
+    final timeKeyById = {
+      for (final t in filtered) t.id: _timeKey(t.transactionTime),
+    };
     filtered.sort((a, b) {
       int primary;
       if (p.sortKey == TxnSortKey.amount) {
@@ -263,12 +293,19 @@ class TransactionLocalDataSource {
         primary = p.sortDir == TxnSortDir.asc ? -byAmount : byAmount;
       } else {
         final byDate = b.transactionDate.compareTo(a.transactionDate);
-        primary = p.sortDir == TxnSortDir.asc ? -byDate : byDate;
+        if (byDate != 0) {
+          primary = p.sortDir == TxnSortDir.asc ? -byDate : byDate;
+        } else {
+          final byTime = timeKeyById[b.id]!.compareTo(timeKeyById[a.id]!);
+          primary = p.sortDir == TxnSortDir.asc ? -byTime : byTime;
+        }
       }
       if (primary != 0) return primary;
-      // 恒定 tie-break:transactionDate DESC → id DESC。
+      // 恒定 tie-break:transactionDate DESC → transactionTime DESC → id DESC。
       final tieByDate = b.transactionDate.compareTo(a.transactionDate);
-      return tieByDate != 0 ? tieByDate : b.id.compareTo(a.id);
+      if (tieByDate != 0) return tieByDate;
+      final tieByTime = timeKeyById[b.id]!.compareTo(timeKeyById[a.id]!);
+      return tieByTime != 0 ? tieByTime : b.id.compareTo(a.id);
     });
 
     final offset = int.tryParse(p.pageToken ?? '') ?? 0;
@@ -279,8 +316,14 @@ class TransactionLocalDataSource {
       transactions: page,
       nextPageToken: end < filtered.length ? '$end' : '',
       totalCount: filtered.length,
+      totals: totals,
     );
   }
+
+  /// 这一行在本机是不是待上传(F81 FR-1:写路由据此决定待上传的改删留在
+  /// 本机)。本机没有这一行时是 false。
+  Future<bool> isPending(String id) async =>
+      (await _dao.getTransactionById(id))?.syncState == SyncState.pending;
 
   Future<Transaction> getById(String id) async {
     final head = await _dao.getTransactionById(id);
@@ -546,6 +589,68 @@ class TransactionLocalDataSource {
         .toList();
   }
 
+  /// 账户 id → 账户类型。库里的 accountType 是协议约定整数(1 asset …
+  /// 4 income 5 expense),越界的行跳过、当作类型未知(与
+  /// AccountLocalDataSource 同一取法)。
+  Future<Map<String, AccountType>> _typeByAccount() async => {
+        for (final a in await _accounts.getAllAccounts())
+          if (a.accountType >= 1 && a.accountType <= AccountType.values.length)
+            a.id: AccountType.values[a.accountType - 1],
+      };
+
+  /// 一批交易上的合计(F81 FR-5、FR-8、FR-10),口径与 [summary] 相同:
+  /// 收入账户分录的贷方计入收入、支出账户分录的借方计入支出,转账与还款
+  /// 不计入。天数只数有收入或支出分录的日历日;月小计与按日笔数把转账
+  /// 与还款也计一笔。日期一律按日历日(存储值的年月日),与列表分段归到
+  /// 同一天;键直接拿存储的日期拼(txnDayKey / txnMonthKey 只读年月日),
+  /// 不在循环里构造日历日。
+  TxnTotals _totalsOf(
+      List<Transaction> txns, Map<String, AccountType> typeByAccount) {
+    var income = 0, expense = 0;
+    final activeDays = <String>{};
+    final byMonth = <String, TxnMonthTotals>{};
+    final countByDay = <String, int>{};
+
+    for (final t in txns) {
+      var txnIncome = 0, txnExpense = 0;
+      var countsTowardDays = false;
+      for (final e in t.entries) {
+        final type = typeByAccount[e.accountId];
+        if (type == AccountType.income) {
+          txnIncome += e.creditCents;
+          countsTowardDays = true;
+        } else if (type == AccountType.expense) {
+          txnExpense += e.debitCents;
+          countsTowardDays = true;
+        }
+      }
+      income += txnIncome;
+      expense += txnExpense;
+
+      final dayKey = txnDayKey(t.transactionDate);
+      if (countsTowardDays) activeDays.add(dayKey);
+      final monthKey = txnMonthKey(t.transactionDate);
+      byMonth[monthKey] = TxnMonthTotals(
+        count: (byMonth[monthKey]?.count ?? 0) + 1,
+        incomeCents: (byMonth[monthKey]?.incomeCents ?? 0) + txnIncome,
+        expenseCents: (byMonth[monthKey]?.expenseCents ?? 0) + txnExpense,
+      );
+      countByDay[dayKey] = (countByDay[dayKey] ?? 0) + 1;
+    }
+
+    return TxnTotals(
+      incomeCents: income,
+      expenseCents: expense,
+      activeDays: activeDays.length,
+      // 整除(负数向零取整),与 summary() 的 dailyAvg 相同。
+      dailyAvgCents: activeDays.isEmpty
+          ? 0
+          : (income - expense) ~/ activeDays.length,
+      byMonth: byMonth,
+      countByDay: countByDay,
+    );
+  }
+
   Transaction _toEntity(db.Transaction head, List<TransactionEntry> entries) =>
       Transaction(
         id: head.id,
@@ -561,6 +666,13 @@ class TransactionLocalDataSource {
         createdAt: head.createdAt,
         updatedAt: head.updatedAt,
       );
+
+  /// 排序用的时间键:有时间的取微秒数;没有时间的取比任何时间都小的数,
+  /// 同一天里排在有时间的交易之后(见 list 的排序注释)。
+  static const int _noTimeKey = -1 << 62;
+
+  int _timeKey(DateTime? time) =>
+      time == null ? _noTimeKey : time.microsecondsSinceEpoch;
 
   DateTime? _parseTime(String rfc3339) => rfc3339.isEmpty
       ? null

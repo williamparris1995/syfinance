@@ -37,6 +37,7 @@ import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_event.dart';
 import 'package:yucai_client/debt/presentation/pages/receivable_detail_page.dart';
 import 'package:yucai_client/debt/presentation/widgets/early_settlement_dialog.dart';
+import '../../../core/selection/selection_test_support.dart';
 
 class _MockDebtRepo extends Mock implements DebtRepository {}
 class _MockAccountRepo extends Mock implements AccountRepository {}
@@ -869,7 +870,7 @@ void main() {
       final list = t.widget<ListView>(find
           .descendant(
               of: find.byType(ReceivableDetailPage),
-              matching: find.byType(ListView))
+              matching: find.bySubtype<ListView>())
           .first);
       expect((list.padding as EdgeInsets?)?.bottom ?? 0,
           greaterThanOrEqualTo(253));
@@ -1068,6 +1069,117 @@ void main() {
           lessThan(t.getTopLeft(inLoanCard('计息规则')).dy),
           reason: '计息规则排在摊还方法下面');
     });
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail()));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, '年利率');
+  });
+  // 全选:概要、信息格、统计格、收款计划、借款信息都进选区(FR-10)。头像上的
+  // 首字是装饰,不在复制出来的文字里(FR-6 的第二个场景);标题旁的徽章是这笔债务
+  // 的类型,进复制结果(用户 2026-12-16 裁定:与列表页一致)。
+  testWidgets('F82 全选:整页都进选区,头像字不在其中、徽章在(FR-10)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail()));
+    await t.pumpAndSettle();
+    expect(find.text('商业借款'), findsOneWidget,
+        reason: '夹具前提:标题旁的徽章写着「商业借款」,别处没有单独的这段文字');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '年利率\t月供',
+      '8.00%\t¥8,333.33',
+      '借出本金\t已收合计\t待收合计\t累计利息收入\t逾期应收',
+      '¥100,000.00\t¥17,396.00\t¥26,095.00\t¥1,279.00\t¥8,699.00',
+      '期次 / 收款日\t收回本金\t利息收入\t合计\t状态\t操作\t应收账户\t—',
+      '合同/借据\tBO-2026-0215.pdf',
+    ]));
+    // 期次的行:期次、日期、三个金额、状态。行尾还接了什么不写死:悬浮的操作簇压在
+    // 哪一行上随平台变(按 Windows 平台跑时,「登记一笔收款」接在第一期那一行后面)。
+    expect(copiedLineStartingWith('1\t2026-03-15'),
+        startsWith('1\t2026-03-15\t¥8,032.00\t¥666.00\t¥8,698.00\t已收\t已确认'));
+    expect(copiedLineStartingWith('5\t${_ymd(_e5Date)}'),
+        startsWith('5\t${_ymd(_e5Date)}\t¥8,303.00\t¥395.00\t¥8,698.00\t待收\t确认收款'));
+    expect(lines, isNot(contains('李')), reason: '头像上的首字不进复制');
+    // 标题那一行以「李四 · 商业借款」开头(徽章接在它后面);徽章上的字自己是一格。
+    expect(copiedLineStartingWith('李四 · 商业借款'), startsWith('李四 · 商业借款'));
+    expect((lastCopied ?? '').split(RegExp(r'[\t\n]')), contains('商业借款'),
+        reason: '徽章上的字自己是一格,进复制');
+  });
+
+  // 手机宽度是按需构建的列表:按全选之前,首屏下面的期次卡、借款信息卡还没建
+  // 出来;全选期间全部建出来、都进选区(FR-10)。期次卡各占一行(FR-5);金额格里的
+  // 标签与数值上下叠着,是一格(FR-6):「收回本金 ¥8,032.00」。
+  testWidgets(
+      'F82 手机宽度全选:期次卡各占一行,首屏下面的卡片也进选区(FR-5、FR-10)', (t) async {
+    t.view.physicalSize = mobile;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail()));
+    await t.pumpAndSettle();
+    expect(find.text('第 1 期 · 2026-03-15'), findsNothing,
+        reason: '夹具前提:期次卡还没建出来');
+    expect(find.text('合同/借据'), findsNothing,
+        reason: '夹具前提:借款信息卡还没建出来');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    final List<String> lines = (lastCopied ?? '').split('\n');
+    expect(lines, containsAll(<String>[
+      '第 1 期 · 2026-03-15\t已收\t收回本金 ¥8,032.00\t利息收入 ¥666.00\t合计 ¥8,698.00\t已确认',
+      '第 3 期 · 2026-06-15\t逾期\t收回本金 ¥8,194.00\t利息收入 ¥505.00\t合计 ¥8,699.00\t确认收款',
+      '第 5 期 · ${_ymd(_e5Date)}\t待收\t收回本金 ¥8,303.00\t利息收入 ¥395.00\t合计 ¥8,698.00\t确认收款',
+      '摊还方法\t等额本息',
+      '合同/借据\tBO-2026-0215.pdf',
+    ]));
+  });
+
+  // 头像上的首字是装饰:拖过它,不出选区(FR-6 的第二个场景)。标题旁的徽章是
+  // 这笔债务的类型:拖得出、复制得到(用户 2026-12-16 裁定,与列表页一致)。
+  testWidgets('F82 头像上的首字拖不出选区,徽章拖得出(FR-6)', (t) async {
+    t.view.physicalSize = desktop;
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    await t.pumpWidget(_harness(detail: _detail()));
+    await t.pumpAndSettle();
+    final Finder badge = find.text('商业借款');
+    expect(badge, findsOneWidget, reason: '夹具前提:徽章上的字是「商业借款」');
+    final Finder letter = find.descendant(
+        of: find.byKey(const ValueKey('heroAvatar')), matching: find.byType(Text));
+    expect(letter, findsOneWidget, reason: '夹具前提:头像上有一个首字');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    Future<void> dragAcross(Finder f) async {
+      final Rect box = t.getRect(f);
+      await dragSelectPoints(t, Offset(box.left + 1, box.center.dy),
+          Offset(box.right - 1, box.center.dy));
+    }
+
+    await dragAcross(letter);
+    expect(pageControllerOf(t).hasSelection, isFalse, reason: '头像上的首字不参与选字');
+    await markClipboard();
+    await dragAcross(badge);
+    await pressCtrlC(t);
+    expect(lastCopied, '商业借款', reason: '徽章上的字是债务的类型,拖选得到、复制得到');
   });
 
   // ───────────────── F77(9/10) 提前结清:详情页入口(镜像 debt) ─────────────────

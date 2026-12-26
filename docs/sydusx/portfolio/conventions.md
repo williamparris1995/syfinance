@@ -14,7 +14,7 @@
 | 5 | proto regen | 改 proto 后 Go+Dart stub 都 regen(Dart **protoc_plugin 25.0.0**) |
 | 6 | interface 加方法 | grep 全 implementer(含 test fake)→ 跑**全量 suite**(非 scoped) |
 | 7 | 路由优先级 | 静态子路由(`/new` `/edit`)必须在 `/:id` 前 |
-| 8 | 组件命名三层 | 共享原语**产品中立**归 `design_kit` 包,**选取次序:design_kit 优先 → 通用进包 → 产品特定留 app**;App/=应用级,领域前缀=模块部件([ADR-007](../products/yucai-client/adr/index.md#adr-007)) |
+| 8 | 组件命名三层 | 共享原语**产品中立**归 `design_kit` 包,**选取次序:design_kit 优先 → 通用进包 → 产品特定留 app**;App/=应用级,领域前缀=模块部件([ADR-007](adr/007-product-neutral-component-naming.md)) |
 
 > 详见 [`CLAUDE.md` 关键约束](../../../CLAUDE.md)。**这些约束 OVERRIDE 默认行为,必须严格遵守。**
 
@@ -40,7 +40,7 @@
 |---|---|
 | [issue-tracker.md](../../../docs/agents/issue-tracker.md) | issue 以 markdown 存 `.scratch/<feature-slug>/` |
 | [triage-labels.md](../../../docs/agents/triage-labels.md) | 五标签:needs-triage / needs-info / ready-for-agent / ready-for-human / wontfix |
-| [domain.md](../../../docs/agents/domain.md) | 单上下文 CONTEXT.md + docs/adr/(_待建_) |
+| [domain.md](../../../docs/agents/domain.md) | 领域词汇表 `docs/sydusx/portfolio/CONTEXT.md`(首个术语定下时才建)+ ADR `docs/sydusx/portfolio/adr/`(一个决策一个文件) |
 
 ## sydusx 工作流规则(本工作流特有)
 
@@ -48,3 +48,4 @@
 - **grade(S/M/L)**:analysis 入口按 complexity × risk × uncertainty 的 max 评级,决定 analysis/design/review 深度;**code+test 永不跳过**。
 - **Definition of Done**:满足 conventions + 持 ai-harness invariants + 过 review gate + 过 test gate(acceptance + coverage)。
 - **快车道**:shared docs(conventions/architecture/ADR)走小 PR 直达 main,不捆长生命 feature 分支;worktree 定期 `rebase main`。
+- **过程文件的位置**:任务简报(`task-brief-<N>.md`)、实现者报告、评审包放 `<代码根>/.sydusx/<功能目录>/`(目录自带忽略规则),不进 `docs/`,不提交,整功能评审通过后删除。`docs/` 里每个功能目录只放 feature / spec / design / code-plan / code-ledger 和长期有效的补充文档。

@@ -43,6 +43,8 @@ import 'package:yucai_client/currency/presentation/bloc/currency_state.dart';
 import 'package:yucai_client/settings/presentation/settings_page.dart';
 import 'package:yucai_client/core/theme/theme_settings.dart';
 
+import '../../core/selection/selection_test_support.dart';
+
 class _MockAuthRemote extends Mock implements AuthRemoteDataSource {}
 
 /// Fake BoundMarker — 未绑定(F21 清空入口按未绑定渲染;既有断言不涉及该行,
@@ -906,6 +908,107 @@ group('F41 意见反馈行', () {
     });
   });
 });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    const state = CurrencyState(
+      currencies: _currencies,
+      preferred: 'CNY',
+      intervalHours: 24,
+      status: CurrencyStatus.loaded,
+    );
+
+    await t.pumpWidget(_harness(state, authRemote, currencySettings,
+        authState: Guest()));
+    await t.pump();
+    await expectPageBodySelectable(t, '登录账号');
+  });
+
+  testWidgets('F82 全选复制:设置项各占一行(FR-5)', (t) async {
+    const state = CurrencyState(
+      currencies: _currencies,
+      preferred: 'CNY',
+      intervalHours: 24,
+      status: CurrencyStatus.loaded,
+    );
+
+    await t.pumpWidget(_harness(state, authRemote, currencySettings,
+        authState: Guest()));
+    await t.pump();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(copiedLineStartingWith('登录账号'), '登录账号 绑定后可同步数据到服务器');
+    final String theme = copiedLineStartingWith('主题模式');
+    expect(theme, startsWith('主题模式 '));
+    expect(theme, isNot(contains('导出存档')), reason: '下一项另起一行');
+    // 「本地备份」这一行是名字与说明上下叠着的导航行:叠着的两行算一行。
+    expect(copiedLineStartingWith('本地备份'),
+        '本地备份 导出 / 恢复数据备份文件');
+  });
+
+  testWidgets('F82 全选不选到下拉里没打开的选项(FR-18)', (t) async {
+    const state = CurrencyState(
+      currencies: _currencies,
+      preferred: 'CNY',
+      intervalHours: 24,
+      status: CurrencyStatus.loaded,
+    );
+
+    await t.pumpWidget(_harness(state, authRemote, currencySettings,
+        authState: Guest()));
+    await t.pump();
+    // 没打开的选项:每个下拉里不是当前值的那几项的文字。
+    final Set<String> hidden = <String>{};
+    final Finder dropdowns = find.byType(DropdownButton<String>);
+    for (final DropdownButton<String> b
+        in t.widgetList<DropdownButton<String>>(dropdowns)) {
+      for (final DropdownMenuItem<String> item
+          in b.items ?? const <DropdownMenuItem<String>>[]) {
+        if (item.value != b.value) hidden.add((item.child as Text).data!);
+      }
+    }
+    expect(hidden, isNotEmpty, reason: '夹具前提:有没打开的选项');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllFromController(t);
+    await pressCtrlC(t);
+
+    final Set<String> cells = lastCopied!.split(RegExp(r'[\t\n]')).toSet();
+    expect(cells.where((String c) => c.startsWith('登录账号 ')), isNotEmpty,
+        reason: '夹具前提:页身上的文字复制得出来');
+    for (final String option in hidden) {
+      expect(cells, isNot(contains(option)), reason: '「$option」是没打开的选项');
+    }
+  });
+
+  // AI 分析师卡的三个输入框不参与页身选字(FR-18):输入框为空时占位提示(「glm-4.6」)
+  // 是普通文字,不排除的话全选会把它复制走。
+  testWidgets('F82 全选不选到 AI 分析师卡输入框的占位提示(FR-18)', (t) async {
+    const state = CurrencyState(
+      currencies: _currencies,
+      preferred: 'CNY',
+      intervalHours: 24,
+      status: CurrencyStatus.loaded,
+    );
+
+    await t.pumpWidget(_harness(state, authRemote, currencySettings,
+        authState: Guest(),
+        llmSettings: _FakeLlmSettingsForPage(const LlmConfig())));
+    await t.pump();
+    expect(find.text('glm-4.6'), findsOneWidget,
+        reason: '夹具前提:模型名框是空的,占位提示在页面上');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(lastCopied, contains('AI 分析师'), reason: '夹具前提:卡上的文字复制得出来');
+    expect(lastCopied, isNot(contains('glm-4.6')), reason: '占位提示不是页身上的文字');
+  });
 } // main
 
 /// Fake LlmSettings(F46 设置页挂载测试):只读 listenable,零写入需求。

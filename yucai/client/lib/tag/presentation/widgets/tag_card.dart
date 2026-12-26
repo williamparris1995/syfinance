@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import 'package:yucai_client/core/selection/copy_markers.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
@@ -32,18 +33,21 @@ class TagCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DataCard(
-      onTap: onOpen,
-      child: Row(
-        children: [
-          Container(width: 14, height: 14, decoration: BoxDecoration(color: _color(context), shape: BoxShape.circle)),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(tag.name, style: TextStyle(color: context.yucai.fg, fontSize: 15, fontWeight: FontWeight.w600)),
-          ),
-          IconButton(tooltip: '编辑', icon: Icon(LucideIcons.pencil, size: 18, color: context.yucai.muted), onPressed: onEdit),
-          IconButton(tooltip: '删除', icon: Icon(LucideIcons.trash2, size: 18, color: context.yucai.muted), onPressed: onDelete),
-        ],
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: DataCard(
+        onTap: onOpen,
+        child: Row(
+          children: [
+            Container(width: 14, height: 14, decoration: BoxDecoration(color: _color(context), shape: BoxShape.circle)),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(tag.name, style: TextStyle(color: context.yucai.fg, fontSize: 15, fontWeight: FontWeight.w600)),
+            ),
+            IconButton(tooltip: '编辑', icon: Icon(LucideIcons.pencil, size: 18, color: context.yucai.muted), onPressed: onEdit),
+            IconButton(tooltip: '删除', icon: Icon(LucideIcons.trash2, size: 18, color: context.yucai.muted), onPressed: onDelete),
+          ],
+        ),
       ),
     );
   }

@@ -1,6 +1,6 @@
 # Spec — F43 报告汇编层+财务报告页(R16 sprint-1)
 
-> analysis 2026-09-25。grill 六决策逐条挑战-辩护-用户确认(见 Grill record);release 级四拍板见 [release.md](../../../release.md) Decisions,为上游事实不重复辩护。
+> analysis 2026-09-25。grill 六决策逐条挑战-辩护-用户确认(见 Grill record);release 级四拍板见 [release.md](../../release.md) Decisions,为上游事实不重复辩护。
 > 现状调查结论:本地 drift 库绑定后=全量镜像(bound_mirror.dart rebuild)、guest 恒本地;全量 Transactions+TransactionEntries 可回放任意时点余额(余额规则=balance_updater,与 server 同款);networth 历史快照全库缺失(回放为替代路径);goal 进度历史本地恒空(ADR-4)。
 
 ## 需求(FR)

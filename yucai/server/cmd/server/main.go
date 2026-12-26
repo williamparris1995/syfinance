@@ -61,7 +61,7 @@ func main() {
 	// row without an OIDC identity can never log in. Re-enable via a real
 	// OIDC test identity when needed.
 	// TODO(auth-oidc): re-introduce demo holdings seed once an OIDC test
-	// identity flow exists (see docs/superpowers/specs/auth-oidc-migration).
+	// identity flow exists (OIDC migration design is in git history under docs/superpowers/specs).
 	seedSecuritiesCatalog(context.Background(), app.HoldingService)
 
 	// Start currency rate-sync scheduler. Performs an immediate SyncRates,

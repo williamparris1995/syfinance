@@ -7,6 +7,8 @@ import 'package:yucai_client/backup/presentation/bloc/backup_bloc.dart';
 import 'package:yucai_client/backup/presentation/bloc/backup_event.dart';
 import 'package:yucai_client/backup/presentation/bloc/backup_state.dart';
 import 'package:yucai_client/backup/presentation/widgets/backup_card.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 
 /// 本地备份页：内容头(标题 + 立即备份;F59 FR-7/ADR-2:返回箭头退役,
@@ -215,30 +217,33 @@ class _BackupPageState extends State<BackupPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: BlocListener<BackupBloc, BackupState>(
-        listenWhen: (prev, curr) =>
-            curr is BackupActionSuccess ||
-            (curr is BackupError && curr.last.isNotEmpty),
-        listener: (ctx, state) {
-          String? msg;
-          if (state is BackupActionSuccess) {
-            msg = state.message;
-          } else if (state is BackupError) {
-            msg = state.message;
-          }
-          if (msg != null) {
-            ScaffoldMessenger.of(ctx).showSnackBar(
-              SnackBar(content: Text(msg)),
-            );
-          }
-        },
-        child: SafeArea(
-          child: Column(
-            children: [
-              _pageHead(),
-              Divider(height: 1, color: context.yucai.border),
-              Expanded(child: _body()),
-            ],
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: BlocListener<BackupBloc, BackupState>(
+          listenWhen: (prev, curr) =>
+              curr is BackupActionSuccess ||
+              (curr is BackupError && curr.last.isNotEmpty),
+          listener: (ctx, state) {
+            String? msg;
+            if (state is BackupActionSuccess) {
+              msg = state.message;
+            } else if (state is BackupError) {
+              msg = state.message;
+            }
+            if (msg != null) {
+              ScaffoldMessenger.of(ctx).showSnackBar(
+                SnackBar(content: Text(msg)),
+              );
+            }
+          },
+          child: SafeArea(
+            child: Column(
+              children: [
+                _pageHead(),
+                Divider(height: 1, color: context.yucai.border),
+                Expanded(child: _body()),
+              ],
+            ),
           ),
         ),
       ),
@@ -300,7 +305,7 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Widget _listView(List<Backup> backups) {
-    return ListView.separated(
+    return TrackedListView.separated(
       padding: const EdgeInsets.all(AppSpacing.md),
       itemCount: backups.length,
       separatorBuilder: (_, __) => const SizedBox(height: AppSpacing.sm),

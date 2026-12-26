@@ -1,7 +1,7 @@
 # Design — F3 xirr-twr-correctness(R5 sprint-2 feature G)
 
 > 消费 [spec.md](./spec.md)(d985b21a,grill 5 决策已收敛 + TWR 终止语义裁决 2026-08-29)。
-> 架构继承 [architecture](../../../../architecture.md)/[tech-stack](../../../../tech-stack.md) 不变——纯域内改动,无新 infra(不触发 architect)。
+> 架构继承 [architecture](../../../architecture.md)/[tech-stack](../../../tech-stack.md) 不变——纯域内改动,无新 infra(不触发 architect)。
 > branch `feature/f3-xirr-twr-correctness`,worktree `.claude/worktrees/f3-xirr-twr-correctness`。
 
 ## Context

@@ -33,6 +33,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import 'package:yucai_client/core/di/injection.dart';
+import 'package:yucai_client/core/selection/copy_markers.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/tracked_list_view.dart';
 import 'package:yucai_client/core/theme/app_design.dart';
 import 'package:yucai_client/core/widgets/data_card.dart';
 import 'package:yucai_client/currency/data/currency_settings.dart';
@@ -125,39 +128,42 @@ class _PerformancePageState extends State<PerformancePage> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: context.yucai.bg,
-      body: Column(
-        children: [
-          // 模块内 tab(Task 2 HoldingModuleTabs,收益统计 active 金下划线)。
-          // 固定于内容区顶部常驻,不随滚动消失(对齐 Task 3-4 holdings/security 模式)。
-          const HoldingModuleTabs(),
-          Expanded(
-            child: BlocBuilder<HoldingBloc, HoldingState>(
-              builder: (context, state) {
-                if (state is HoldingLoading) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (state is HoldingLoaded) {
-            // 4 个 ⏳C 点(曲线/realized/年化/基准)来自 PerformanceBloc;
-            // 概览头/贡献/未实现仍从 HoldingBloc 前端聚合。
-            return BlocBuilder<PerformanceBloc, PerformanceState>(
-              builder: (context, perf) => _body(state, perf),
-            );
-          }
-          if (state is HoldingError) {
-            // F63 FR-1:错误态可重试。
-            return ErrorRetryView(
-              message: state.message,
-              onRetry: () => context
-                  .read<HoldingBloc>()
-                  .add(const LoadHoldingsRequested()),
-            );
-          }
-          // HoldingInitial / HoldingSubmitting(无 last)→ 空占位。
-          return const SizedBox.shrink();
-              },
+      // F82:全页面文字选中与复制(design L10):页身接在页面级组件上。
+      body: PageTextSelection(
+        child: Column(
+          children: [
+            // 模块内 tab(Task 2 HoldingModuleTabs,收益统计 active 金下划线)。
+            // 固定于内容区顶部常驻,不随滚动消失(对齐 Task 3-4 holdings/security 模式)。
+            const HoldingModuleTabs(),
+            Expanded(
+              child: BlocBuilder<HoldingBloc, HoldingState>(
+                builder: (context, state) {
+                  if (state is HoldingLoading) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            if (state is HoldingLoaded) {
+              // 4 个 ⏳C 点(曲线/realized/年化/基准)来自 PerformanceBloc;
+              // 概览头/贡献/未实现仍从 HoldingBloc 前端聚合。
+              return BlocBuilder<PerformanceBloc, PerformanceState>(
+                builder: (context, perf) => _body(state, perf),
+              );
+            }
+            if (state is HoldingError) {
+              // F63 FR-1:错误态可重试。
+              return ErrorRetryView(
+                message: state.message,
+                onRetry: () => context
+                    .read<HoldingBloc>()
+                    .add(const LoadHoldingsRequested()),
+              );
+            }
+            // HoldingInitial / HoldingSubmitting(无 last)→ 空占位。
+            return const SizedBox.shrink();
+                },
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -170,7 +176,7 @@ class _PerformancePageState extends State<PerformancePage> {
     // 此处展示为 holding 自身币种的 unrealized 合计(不做汇率折算,与
     // A-od toCNY 折算不同,但 brief 指明 unrealized 从 holdings 算 ✅)。
     final currency = _groupCurrency(state.holdings);
-    return ListView(
+    return TrackedListView(
       padding: isMobile
           ? const EdgeInsets.fromLTRB(16, 14, 16, 24)
           : const EdgeInsets.fromLTRB(36, 24, 36, 24),
@@ -230,39 +236,42 @@ class _PerformancePageState extends State<PerformancePage> {
         DefaultTextStyle(
           style: TextStyle(
               fontSize: 13, color: context.yucai.muted, height: 1.6),
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            runSpacing: 4,
-            children: [
-              const Text('总市值 '),
-              Text(
-                _fmtRaw(totalMkt, currency),
-                key: const ValueKey('perfHeaderMv'),
-                style: TextStyle(
-                    color: context.yucai.fg,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-              const Text('   ·   总盈亏 '),
-              Text(
-                _fmtSigned(unrealized, currency),
-                key: const ValueKey('perfTotalPnl'),
-                style: TextStyle(
-                    color: pnlColor,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-              const Text(' ('),
-              Text(
-                '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
-                key: const ValueKey('perfPnlPct'),
-                style: TextStyle(
-                    color: pnlColor,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-              const Text(')   ·   基准 沪深300'),
-            ],
+          // F82:这一行是一句话,复制时各段接成一格(CopyRun)。
+          child: CopyRun(
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: 4,
+              children: [
+                const Text('总市值 '),
+                Text(
+                  _fmtRaw(totalMkt, currency),
+                  key: const ValueKey('perfHeaderMv'),
+                  style: TextStyle(
+                      color: context.yucai.fg,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+                const Text('   ·   总盈亏 '),
+                Text(
+                  _fmtSigned(unrealized, currency),
+                  key: const ValueKey('perfTotalPnl'),
+                  style: TextStyle(
+                      color: pnlColor,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+                const Text(' ('),
+                Text(
+                  '${pnlPct >= 0 ? '+' : ''}${pnlPct.toStringAsFixed(2)}%',
+                  key: const ValueKey('perfPnlPct'),
+                  style: TextStyle(
+                      color: pnlColor,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+                const Text(')   ·   基准 沪深300'),
+              ],
+            ),
           ),
         ),
       ],
@@ -803,41 +812,47 @@ class _PerformancePageState extends State<PerformancePage> {
     Key? subKey,
     Key? key,
   }) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      decoration: BoxDecoration(
-          border: Border(
-              bottom: BorderSide(
-                  color: context.yucai.surfaceAlt, style: BorderStyle.solid))),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Icon(icon, size: 14, color: context.yucai.muted),
-          const SizedBox(width: 7),
-          Text(label,
-              style: TextStyle(fontSize: 13, color: context.yucai.fg)),
-          const Spacer(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(value,
-                  key: key,
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: valueColor,
-                      fontFeatures: AppTypography.tabularFigures)),
-              if (sub != null)
-                Text(sub,
-                    key: subKey ?? const ValueKey('annualRangeSub'),
-                    style: TextStyle(
-                        fontSize: 11,
-                        color: context.yucai.muted,
-                        fontFeatures: AppTypography.tabularFigures)),
-            ],
-          ),
-        ],
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+            border: Border(
+                bottom: BorderSide(
+                    color: context.yucai.surfaceAlt, style: BorderStyle.solid))),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Icon(icon, size: 14, color: context.yucai.muted),
+            const SizedBox(width: 7),
+            Text(label,
+                style: TextStyle(fontSize: 13, color: context.yucai.fg)),
+            const Spacer(),
+            // F82:上下叠着几行字的一个格(design L10 第 3 件事):复制出来这几行之间是空格。
+            CopyCell(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(value,
+                      key: key,
+                      style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w600,
+                          color: valueColor,
+                          fontFeatures: AppTypography.tabularFigures)),
+                  if (sub != null)
+                    Text(sub,
+                        key: subKey ?? const ValueKey('annualRangeSub'),
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: context.yucai.muted,
+                            fontFeatures: AppTypography.tabularFigures)),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -989,94 +1004,97 @@ class _PerformancePageState extends State<PerformancePage> {
     // 类型序列色走主题感知 accessor(暗板自动提亮,见 holding_pie_chart)。
     final typeColor = holdingTypeColorOf(context, type);
     final pct = scale > 0 ? (value.abs() / scale) * 50 : 0.0;
-    return Padding(
-      key: key,
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        children: [
-          SizedBox(
-            width: isType ? 84 : 96,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                      color: typeColor, borderRadius: BorderRadius.circular(2)),
-                ),
-                const SizedBox(width: 7),
-                Flexible(
-                  child: Text(symbol,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: AppTypography.tabularFigures)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Container(
-              height: 10,
-              decoration: BoxDecoration(
-                color: context.yucai.bg,
-                borderRadius: BorderRadius.circular(9999),
-                border: Border.all(color: context.yucai.border),
+    // F82:列表里的一项,复制出来占一行。
+    return CopyRow(
+      child: Padding(
+        key: key,
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: [
+            SizedBox(
+              width: isType ? 84 : 96,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                        color: typeColor, borderRadius: BorderRadius.circular(2)),
+                  ),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: Text(symbol,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: AppTypography.tabularFigures)),
+                  ),
+                ],
               ),
-              child: LayoutBuilder(
-                builder: (context, c) {
-                  // 中线对称:正→从中线向右,负→从中线向左。
-                  final half = c.maxWidth / 2;
-                  final fillWidth = (half * (pct / 50)).clamp(0.0, half);
-                  return Stack(
-                    children: [
-                      // 中线。
-                      Positioned(
-                        left: half - 0.5,
-                        top: -2,
-                        bottom: -2,
-                        // 中线:原 v1 米灰 #D8D3C7 → border 令牌。
-                        child: Container(
-                            width: 1, color: context.yucai.border),
-                      ),
-                      // 填充。
-                      Positioned(
-                        top: 0,
-                        bottom: 0,
-                        left: up ? half : half - fillWidth,
-                        width: fillWidth,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: up
-                                ? context.yucai.positive
-                                : context.yucai.negative,
-                            borderRadius: BorderRadius.circular(9999),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Container(
+                height: 10,
+                decoration: BoxDecoration(
+                  color: context.yucai.bg,
+                  borderRadius: BorderRadius.circular(9999),
+                  border: Border.all(color: context.yucai.border),
+                ),
+                child: LayoutBuilder(
+                  builder: (context, c) {
+                    // 中线对称:正→从中线向右,负→从中线向左。
+                    final half = c.maxWidth / 2;
+                    final fillWidth = (half * (pct / 50)).clamp(0.0, half);
+                    return Stack(
+                      children: [
+                        // 中线。
+                        Positioned(
+                          left: half - 0.5,
+                          top: -2,
+                          bottom: -2,
+                          // 中线:原 v1 米灰 #D8D3C7 → border 令牌。
+                          child: Container(
+                              width: 1, color: context.yucai.border),
+                        ),
+                        // 填充。
+                        Positioned(
+                          top: 0,
+                          bottom: 0,
+                          left: up ? half : half - fillWidth,
+                          width: fillWidth,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: up
+                                  ? context.yucai.positive
+                                  : context.yucai.negative,
+                              borderRadius: BorderRadius.circular(9999),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 92,
-            child: Text(
-              _fmtSigned(value, currency),
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: up ? context.yucai.positive : context.yucai.negative,
-                  fontFeatures: AppTypography.tabularFigures),
+            const SizedBox(width: 10),
+            SizedBox(
+              width: 92,
+              child: Text(
+                _fmtSigned(value, currency),
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: up ? context.yucai.positive : context.yucai.negative,
+                    fontFeatures: AppTypography.tabularFigures),
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

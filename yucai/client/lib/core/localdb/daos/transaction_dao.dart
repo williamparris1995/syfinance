@@ -25,6 +25,11 @@ class TransactionDao extends DatabaseAccessor<AppDatabase>
       (update(transactions)..where((t) => t.id.equals(entry.id.value)))
           .write(entry);
 
+  /// F81(ADR-14):按主键插入,已在则只更新传了值的列——头行不删除,它的
+  /// 标签关联因此保住(镜像回填一次远端写的结果用)。
+  Future<void> upsertTransaction(TransactionsCompanion entry) =>
+      into(transactions).insertOnConflictUpdate(entry);
+
 
   Future<int> deleteAllTransactions() => delete(transactions).go();
 
@@ -42,6 +47,11 @@ class TransactionDao extends DatabaseAccessor<AppDatabase>
 
   /// One-shot reads for the seam's list/assembly paths.
   Future<List<Transaction>> getAllTransactions() => select(transactions).get();
+
+  /// F81(ADR-15):本机全部交易的 id,一次查询取成集合(镜像重建后写回
+  /// 标签关联时筛选用)。
+  Future<Set<String>> getAllTransactionIds() async =>
+      (await select(transactions).get()).map((t) => t.id).toSet();
 
   Future<List<TransactionEntry>> getAllEntries() =>
       select(transactionEntries).get();

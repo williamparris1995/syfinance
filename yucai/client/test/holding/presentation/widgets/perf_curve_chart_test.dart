@@ -13,6 +13,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/holding/presentation/widgets/perf_curve_chart.dart';
+import 'package:yucai_client/core/selection/page_text_selection.dart';
+import 'package:yucai_client/core/selection/selection_tracker_scope.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 PerfPoint _p(DateTime t, double v) => PerfPoint(time: t, value: v);
 
@@ -169,12 +173,55 @@ void main() {
 
     final chart = t.widget<LineChart>(find.byType(LineChart));
     final benchBar = chart.data.lineBarsData[1];
-    // F4-P2:基准灰 #8A8A8A → muted 令牌(裸 MaterialApp 回落亮板 #64748B)。
-    expect(benchBar.color, const Color(0xFF64748B));
+    // F4-P2:基准灰 #8A8A8A → muted 令牌(裸 MaterialApp 回落亮板 #5D6B80)。
+    expect(benchBar.color, const Color(0xFF5D6B80));
     expect(benchBar.barWidth, 1.4);
     expect(benchBar.dashArray, [4, 3]);
     // portfolio barWidth 1.8(主位更粗)。
     expect(chart.data.lineBarsData[0].barWidth, 1.8);
     expect(chart.data.lineBarsData[0].dashArray, isNull); // 实线
+  });
+  // 用户 2026-12-16 裁定:只排除图本身(spec 的 FR-18「图表内部的文字」)。上面那行
+  // (标题、日 / 月 / 年)、图例、图下那排金额是普通的文字,照常可选——「总收益」
+  // 在全应用里只在这里出现。
+  testWidgets('F82 曲线图只排除图本身:图里的文字不参与选字,图外的那几行参与(FR-18)',
+      (t) async {
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: PageTextSelection(
+                child: PerfCurveChart(
+      points: [
+        _p(DateTime(2026, 6, 1), 100),
+        _p(DateTime(2026, 6, 15), 110),
+        _p(DateTime(2026, 6, 30), 120),
+      ],
+      benchmarkPoints: [
+        _p(DateTime(2026, 6, 1), 1000),
+        _p(DateTime(2026, 6, 30), 1050),
+      ],
+      benchmarkName: '沪深300',
+      foot: const PerfCurveFoot(
+          unrealizedCents: 120000, realizedCents: 30000, totalCents: 150000),
+    )))));
+    await t.pumpAndSettle();
+
+    final PageSelectionController controller =
+        PageSelectionScope.of(t.element(find.byType(PerfCurveChart)));
+    final Rect plot = t.getRect(find.byType(LineChart));
+    expect(find.descendant(of: find.byType(PerfCurveChart), matching: find.byType(Text)),
+        findsWidgets, reason: '夹具前提:图里有文字');
+    expect(
+        controller.registry.pieces.where((SelectionPiece piece) =>
+            piece.selectable.boundingBoxes.any((Rect r) {
+              final Rect g =
+                  MatrixUtils.transformRect(piece.selectable.getTransformTo(null), r);
+              return plot.contains(g.topLeft) && plot.contains(g.bottomRight);
+            })),
+        isEmpty,
+        reason: '图里的文字不参与选字');
+
+    // 图外的那几行是普通的文字:拖选得到、复制得到。
+    await expectPageBodySelectable(t, '收益曲线');
+    await expectPageBodySelectable(t, '总收益');
   });
 }

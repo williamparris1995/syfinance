@@ -17,6 +17,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import 'package:yucai_client/core/selection/page_text_selection.dart';
 import 'package:yucai_client/holding/domain/entities/holding_entity.dart';
 import 'package:yucai_client/holding/domain/repositories/holding_repository.dart';
 import 'package:yucai_client/holding/domain/value_objects.dart';
@@ -24,6 +25,8 @@ import 'package:yucai_client/holding/presentation/bloc/holding_bloc.dart';
 import 'package:yucai_client/holding/presentation/widgets/holding_module_tabs.dart';
 import 'package:go_router/go_router.dart';
 import 'package:yucai_client/holding/presentation/pages/security_page.dart';
+
+import '../../../core/selection/selection_test_support.dart';
 
 /// 包一层 GoRouter(security_page 其他部分仍可能用 GoRouterState.of,保留祖先)。
 Widget _routed(Widget child) => MaterialApp.router(
@@ -406,5 +409,85 @@ void main() {
     expect(find.text('AAPL'), findsOneWidget);
     expect(find.text('510300'), findsOneWidget);
     expect(find.text('GFUND'), findsOneWidget);
+  });
+
+  // ───────────────────── F82: 全页面文字选中与复制 ─────────────────────
+
+  testWidgets('F82 页身能拖选并复制(FR-1)', (t) async {
+    await setViewport(t);
+    _stubRepo(repo, securities: sample);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    await expectPageBodySelectable(t, 'Apple Inc.');
+  });
+
+  testWidgets('F82 全选复制:每张证券卡占一行;搜索框的占位提示不在里面(FR-18)', (t) async {
+    await setViewport(t);
+    _stubRepo(repo, securities: sample);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(
+        copiedLineStartingWith('AAPL'),
+        'AAPL\t股票\tApple Inc.\tNASDAQ\tUSD\t现价 \$185.00\t改价');
+    expect(lastCopied!.split('\n').where((String l) => l.startsWith('510300')),
+        hasLength(1), reason: '三张卡各占一行');
+    expect(lastCopied, isNot(contains('搜索 symbol / 名称')),
+        reason: '输入框的占位提示不参与选字');
+    expect(copiedLineStartingWith('全部 3'),
+        '全部 3\t股票 1\t基金 1\tETF 1',
+        reason: '类型筛选条上的文字各是一格');
+    expect(copiedLineStartingWith('共 3 个证券'),
+        '共 3 个证券 · 行情源 新浪财经', reason: '页头的文字在复制结果里');
+    expect(copiedLineStartingWith('证券列表'), '证券列表\t共 3 个');
+  });
+
+  // 类型筛选条是横向的按需构建列表:窄窗口下滚出屏幕(连预建区)的片,全选时也要
+  // 建出来选上——FR-10 写的是「全部已加载的文字」(用户 2026-12-16 裁定)。
+  testWidgets('F82 窄窗口:类型筛选条滚出屏幕的片,全选也选得到(FR-10)', (t) async {
+    // 240 宽(预建区在屏外还有 250):八片排不下,最后几片滚出预建区。
+    t.view.physicalSize = const Size(240, 1600);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final List<Security> everyType = <Security>[
+      for (final SecurityType type in SecurityType.values)
+        _sec(
+            id: 's-${type.name}',
+            symbol: 'S-${type.name}',
+            name: 'N-${type.name}',
+            type: type),
+    ];
+    _stubRepo(repo, securities: everyType);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    expect(find.text('其他 1', skipOffstage: false), findsNothing,
+        reason: '夹具前提:筛选条的最后一片在屏外,平时没有建出来');
+
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    await selectAllAndCopy(t);
+
+    expect(
+        copiedLineStartingWith('全部 7'),
+        '全部 7\t股票 1\t基金 1\tETF 1\t债券 1\t黄金 1\t期权 1\t其他 1',
+        reason: '全选把滚出屏幕的片也建出来选上');
+  });
+
+  testWidgets('F82 双击「AAPL」:四个字母成为选区(FR-2)', (t) async {
+    await setViewport(t);
+    _stubRepo(repo, securities: sample);
+    await t.pumpWidget(_harness(repo: repo));
+    await t.pumpAndSettle();
+    installClipboardMock(t);
+    resumeLifecycle(t);
+    final PageSelectionController c = pageControllerOf(t);
+
+    await clickAt(t, charPointAt(t, find.text('AAPL'), 1), times: 2);
+
+    expect(selectedTexts(c), 'AAPL');
   });
 }

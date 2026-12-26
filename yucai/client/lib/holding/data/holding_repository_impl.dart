@@ -317,6 +317,9 @@ class HoldingRepositoryImpl implements HoldingRepository {
     final r = await body();
     if (r.isRight() && !_useLocalDs && _mirror != null) {
       unawaited(_mirror.refreshModule(m));
+      // F81(ADR-16):买卖、分红这类写会在服务端顺带产生交易,而列表读的
+      // 是本机镜像——等交易模块刷新完,列表里才看得到那几笔。
+      await _mirror.refreshTransactionsAfterIndirectWrite();
     }
     return r;
   }
