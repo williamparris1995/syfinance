@@ -174,3 +174,32 @@
 - **裁定（评审顺带发现的两处既有问题；用户裁定）**：① 本机备份的期次数据包不带优惠金额——控制器在并入 main 之后的分支上核实：`envelope_codec.dart` 导出期次行、`envelope_row_codec.dart` 的 `scheduleRowFromEnvelope` 导入期次行，都没有优惠这一列，带优惠的已还期次经本机备份还原后优惠归零，「比原计划少付利息」会变；评审者原话里「也不带期次与交易的关联」那半句不成立（`TransactionID` 与 `PaidCents` 两头都带）。② 借出款详情页「收款成功」那一支（`receivable_detail_page.dart` 监听里不带 `_settlePending` 的 `DebtDetailLoaded` 分支）不 `bump`，其它页面的账户余额停在旧数；F77 只给结清补了。两处都不是 F77 引入的，在合并后的分支上原样都在。用户 2026-12-26 选「两张都登记」（推荐项），没有选「只登记 ②」和「都不登记」。做法：写进 R24 release 页的 backlog，待立票。代价若错：backlog 多两张票。
 - **终评（并入 main 这一步；sydusx-reviewer，只读；2026-12-26）**：结论是通过，没有严重或重要问题；两条轻微项控制器逐条到代码里核实，都属实、都处理了。① 接缝修复留下的缩进——评审者点了十二处，控制器逐处核对了当前列数、旧 F77（9cfcded0）的列数和两侧兄弟行的列数：并入 main 时 F77 自己的行还停在原深度（债务详情页与借出款详情页的结清监听支，还款计划卡片里的结清期次利息与合计），或被取回了 main 的旧缩进（交易详情页两处、债务详情页一处），另有一处测试里的收尾括号掉到了第 0 列。对齐共 60 行，只动空白——暂存区里 `git diff -w` 只剩注释文件那 4 行（提交 58580d7b）。② `settlement_delete_confirm.dart` 的头注写「三处同源」，并入 main 之后账户详情页的「近期交易」也走这个确认框；只改注释（同一提交）。终评「未核实」一栏里的两条：账户详情页的结清行为没有专门的测试——补上了，在 `test/account/presentation/pages/account_detail_txn_suite_test.dart` 加两条（登录在线：「删除」置灰、后面一行写明原因，点了不出确认框、不删；本机模式：初始化不查结清关联，点「删除」现查一次，弹结清专用确认框，确认后走仓库删除；提交 7d577475）。变异核对——删除项不置灰、去掉说明行，各只有在线那条变红；删除时不再查结清关联，只有本机那条变红（三个变异都是 +1 −1，`txn_list_rows.dart` 逐字节还原）。`write_executor_impl_test.dart` 是 F77 独有的文件、与并入前的 9cfcded0 逐字节相同；终评的范围是并入这一步，没有重看它（任务记录里有它的验收核对）。顺带更正延后清单里三条点名的位置——交易列表行右键删除的早退、查询吞异常、置灰冻结在建行那一刻：写的 `transactions_page.dart` · `_TxTableRowState`，并入 main 之后在 `transaction/presentation/widgets/txn_list_rows.dart` 的 `_TxnWideRowState` 里（见上面「并入 main」那一条），问题本身原样在。门（分支尖 7d577475）：`dart analyze` 466 条 = 20 error + 39 warning + 407 info，三级逐消息与基线相同；全量 4444 过 / 1 跳过 / 3 条失败，三条就是 main 上原有的存量红（AI 助手工具：`accounts_list_tool_test.dart` 两条、`tools_caliber_test.dart` 一条），比上一轮多出的 2 过是新加的两条。
 - **裁定（集成方式；用户裁定）**：收尾菜单（sydusx-finish）——实现做完了，怎么处理。出菜单前照技能的格式原样列了全量门的三条失败（`accounts_list_tool_test.dart` 两条、`tools_caliber_test.dart` 一条），写明是 main 上的存量红、与本票无关（基线日志 main 2e7c91c7 与分支尖 1d6ed9af 上是同样三条，名字与期望/实际数字逐个相同）；分支尖上全量 4444 过 / 1 跳过 / 3 条失败，analyze 466 条三级逐消息与基线相同。用户 2026-12-26 选「合回本地 main」（推荐项），没有选「推送并建 PR」和「保留分支，以后再处理」；选它即接受这三条存量红。做法：本地合并进 main，保留合并提交，不 pull、不推送；合并后在主检出重跑门，过了再清工作树与分支。代价若错：三条存量红随合并留在 main 上（它们本来就在）。
+## 收口(2026-12-26 夜至 2026-12-27 凌晨,sydusx-finish)
+
+### 合并
+
+用户裁定集成方式(2026-12-26):本地合并进 main,不推送。合并提交 `11fe7681`(merge(client): 合入 F77 提前结清(feature/r24-f77 → main)),父提交 2e7c91c7(分支已并入的那个 main)与分支尾 925eb22a,没有冲突;合并结果的树与分支尾的树相同(0004c048),所以合并后的门量的是分支上过了门的同一棵树;主检出里另一个会话改着的 AGENTS.md、CLAUDE.md 没有碰。 合并结果里代码与分支末尾 `925eb22a` 相同。
+
+### 合并后在 main 上重跑的门(HEAD 11fe7681)
+
+- 全量 `flutter test`:`+4445 ~0 −3`:比分支上的 4444 过 / 1 跳过多 1 过、少 1 跳——`engine_smoke_test` 在工作树里没有引擎资产被跳过,主检出里真跑并通过;3 条失败就是三条存量红(`accounts_list_tool_test.dart` 两条、`tools_caliber_test.dart` 一条),名字与分支上、与 main 基线日志相同。design_kit 48 条全过(主检出)。
+- `dart analyze`:主检出 467 条 = 20 error + 40 warning + 407 info;多的一条警告来自主检出 `integration_test/zz_probe_test.dart:42:16`(未入库的本地探针文件,不是本票的);去掉它之后 466 条三级逐消息与基线相同。
+- `git diff 2e7c91c7 11fe7681 -- yucai/server` 与 `-- yucai/proto`:都是空(服务端零改动)。
+- `scripts/check-services.mjs`(sydusx-architecture):OK,2 个产品、2 个服务、14 个接口,与基线相同。
+- 真壳端到端:在并入 main 之后的分支上(c60276ad)跑的,连测试库(`--dart-define=YUCAI_DB_FILE=yucai_test.db`),9 个文件 31 条全过——ui_txn_row_menu 2、ui_list_unify 7、link_receivable_collect 3、link_debt_subtype 2、link_backup_roundtrip 2、link_bind_merge_e2e 4、link_offline_sync_e2e 6、f82_page_text_selection_e2e 3、text_selection_drag_e2e 2。之后到合并提交之间只有空白、注释、测试与文档的改动(忽略空白时 lib、design_kit、服务端与 proto 只变 `settlement_delete_confirm.dart` 的 4 行注释),没有重跑。
+
+### 终评(并入 main 这一步)
+
+sydusx-reviewer 只读评审「并入 main」这一步:通过,没有严重或重要问题。两条轻微项(接缝修复留下的十二处缩进、`settlement_delete_confirm.dart` 的过时头注)逐条核实后已处理(58580d7b);「未核实」一栏指出的测试缺口(账户详情页「近期交易」的结清行为)补了两条并做了变异核对(7d577475)。详见上面「整体评审」一节末尾的「终评」一条。
+
+### 真库升级核验(首次启动合并后的开发版 app)
+
+停开发版之前先用 SQLite 在线备份留了 `yucai.db.bak_f77_11fe7681_20261226`(数据目录里;950,272 字节,完整性 ok,结构版本 17)。只停了本会话上午从主检出启动的开发版(PID 39976),`flutter run` 自己正常退出;安装版没在跑,没有碰。合并后的开发版 2026-12-27 00:02:23 起来(构建 19.6 秒,启动日志没有异常)。前后各取一份副本(仓库外,查完已删)按列比对:结构版本 17 → 18,前后完整性 ok、都是 33 张表;33 张表按原有各列逐表相同(行数与哈希一致:`debts` 31 行、期表 444 行、交易 584 行、分录 1231 行、账户 54 行、`app_meta` 22 行);`debts` 新增的 `settlement_txn_id` 列 31 行全为空。游客模式没法从库里断言(登录态在系统安全存储里);这是用户自己的开发版照常重启。证据在仓库外 `.tmp_forensics/f77_closeout/`(`db_col_diff.txt`、`devapp_run.log`)。
+
+### 清理
+
+`r24-f77`(工作树里没有任何本地改动)与合并探针 `r77-merge`(游离 HEAD;只有 7 个生成文件的换行符差异,内容与提交相同,按路径还原)两个工作树已移除,没有用 `--force`;分支 `feature/r24-f77` 已删(`git branch -d`,提交都在 main 上)。`r22-f68`、`r23-f73` 两个工作树和 stash 没有动。
+
+### 待用户
+
+在应用里打开一笔有未还期次的贷款的「提前结清」对话框,把默认利息与银行 App 当天显示的结清金额核对一次(不作硬门,有差就手改);是否真的结清由用户决定。借出款的利息记成收入另立票(用户 2026-12-26 裁定);延后的轻微问题与两张 backlog 票见上。R24 sprint-1 的五票至此都已合入本地 main,名册里 sprint 写成收官;release 自己的状态(Done criteria 逐条取证)留到用户决定收官 R24 时再改,这里没有动。
