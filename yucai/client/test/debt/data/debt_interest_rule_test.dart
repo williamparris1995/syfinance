@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:yucai_client/core/localdb/app_database.dart' as db;
 import 'package:yucai_client/debt/data/debt_local_ds.dart';
+import 'package:yucai_client/debt/domain/bank_plan_parser.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/interest_rule.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
@@ -191,6 +192,42 @@ void main() {
       expect(amounts(detail.schedule[23]), (47813, 574, 48387));
       expect(detail.schedule.fold(0, (a, e) => a + e.principalCents), 1000000);
       expect(detail.schedule.fold(0, (a, e) => a + e.interestCents), 161035);
+    });
+
+    // R24 Done criteria 第 5 条:「导入银行计划」对指定了还款日的贷款可按日期
+    // 匹配(2026-12-27 收官时补的回归钉;行为改之前就有,这条改前就是绿的)。
+    test('指定还款日的贷款导入银行计划:按日期匹配上落在还款日的期次', () async {
+      final d = await makeLoan(
+          interestRule: InterestRule.daily,
+          billingDay: 10,
+          due: DateTime.utc(2028, 12, 10));
+      final before = await debts.get(d.id);
+      final r = await debts.importBankSchedule(
+          debtId: d.id,
+          rows: [
+            BankPlanRow(
+                date: DateTime.utc(2027, 1, 10),
+                principalCents: 34000,
+                interestCents: 14376),
+            BankPlanRow(
+                date: DateTime.utc(2027, 2, 10),
+                principalCents: 36000,
+                interestCents: 12376),
+            BankPlanRow( // 借款日的日号:没有这一天的期次
+                date: DateTime.utc(2027, 1, 5),
+                principalCents: 1,
+                interestCents: 1),
+          ]);
+      expect((r.applied, r.skippedPaid), (2, 0));
+      expect(r.noMatch, [DateTime.utc(2027, 1, 5)]);
+      final after = await debts.get(d.id);
+      expect((iso(after.schedule[0]), amounts(after.schedule[0])),
+          ('2027-01-10', (34000, 14376, 48376)));
+      expect((iso(after.schedule[1]), amounts(after.schedule[1])),
+          ('2027-02-10', (36000, 12376, 48376)));
+      expect(
+          snapshot(after).sublist(2), snapshot(before).sublist(2),
+          reason: '银行计划没有提到的期次原样不动');
     });
 
     test('关闭后重新打开:计息规则仍是按日计息', () async {
