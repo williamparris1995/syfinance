@@ -3768,8 +3768,8 @@ void main() {
 
   // F76 按日计息规则:借款表单里的计息规则选择 —— 何时出现、何时灰显、与年利率
   // 提示和预览怎么联动、新建与编辑各传什么(design.md 的 L5 与 ADR-5、ADR-6、
-  // ADR-10)。夹具照 F75 那一组;预览金额读预览卡的数据(单位是元),不读界面上
-  // 取整后的文字。
+  // ADR-10)。夹具照 F75 那一组;预览金额读预览卡的数据(单位是元);卡上写出来的
+  // 文字(到分)由 F87 的用例单独钉。
   group('F76 计息规则', () {
     final rateField = find.byKey(const ValueKey('rateField'));
     final ruleLabel = find.text('计息规则 *');
@@ -4021,7 +4021,7 @@ void main() {
       expect(find.text(dailyHint), findsNothing);
     });
 
-    testWidgets('预览联动:按期月供 482;选按日计息并填还款日 10 → 月供 484、首期利息 140',
+    testWidgets('预览联动:按期月供 482.02;选按日计息并填还款日 10 → 月供 483.76、首期利息 140.00',
         (t) async {
       final debtRepo = _MockDebtRepo();
       final accountRepo = _MockAccountRepo();
@@ -4042,6 +4042,64 @@ void main() {
       expect(preview(t).rows.first.principal, moreOrLessEquals(343.76));
       expect(preview(t).n, 24);
     });
+
+    // F87:卡上写出来的金额到分(此前四舍五入到元:482 / 120 / 484 / 140)。
+    testWidgets('F87 预览卡上的金额到分:按期 482.02 / 120.00;按日计息、还款日 10 → 483.76 / 140.00',
+        (t) async {
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      stubCommon(debtRepo, accountRepo);
+      await pumpForm(t, debtRepo, accountRepo);
+      await fillBasics(t);
+
+      expect(find.text('¥482.02'), findsNWidgets(6), reason: '头条 + 前 5 行的合计');
+      expect(find.text('利息 ¥120.00'), findsOneWidget);
+
+      await pick(t, dailyCard);
+      await typeDay(t, '10');
+      expect(find.text('¥483.76'), findsNWidgets(6), reason: '头条 + 前 5 行的合计');
+      expect(find.text('¥343.76'), findsOneWidget, reason: '第 01 行本金');
+      expect(find.text('利息 ¥140.00'), findsOneWidget);
+      expect(find.text('利息 ¥119.74'), findsOneWidget, reason: '第 02 行利息');
+      expect(find.text('总利息 ¥1,610.35'), findsOneWidget);
+      expect(find.text('总还款 ¥11,610.35'), findsOneWidget);
+    });
+
+    // F87:UI 规范的验证宽度里,预览卡只在 600 宽以上出现(600 及以下是三步
+    // 向导、没有卡);平板档的卡最窄只有约 217 像素,金额变长后要在真布局里
+    // 确认写得全、没有溢出。
+    const sizes = [
+      ('桌面 1280', Size(1280, 900)),
+      ('平板 900', Size(900, 1100)),
+      ('平板 640', Size(640, 1100)),
+    ];
+    for (final (name, size) in sizes) {
+      testWidgets('F87 $name 宽:预览卡上的金额到分,没有布局溢出', (t) async {
+        t.view.physicalSize = size;
+        t.view.devicePixelRatio = 1.0;
+        addTearDown(t.view.resetPhysicalSize);
+        final debtRepo = _MockDebtRepo();
+        final accountRepo = _MockAccountRepo();
+        stubCommon(debtRepo, accountRepo);
+        await t.pumpWidget(_harness(
+            debtRepo: debtRepo,
+            accountRepo: accountRepo,
+            startDate: DateTime(2026, 12, 5),
+            dueDate: DateTime(2028, 12, 5),
+            accountId: 'loan-1',
+            disbursementAccountId: 'cash-1'));
+        await t.pumpAndSettle();
+        await fillBasics(t);
+        await pick(t, dailyCard);
+        await typeDay(t, '10');
+
+        expect(t.takeException(), isNull, reason: '不该有布局溢出');
+        expect(find.text('¥483.76'), findsNWidgets(6), reason: '头条 + 前 5 行的合计');
+        expect(find.text('利息 ¥140.00'), findsOneWidget);
+        expect(find.text('总利息 ¥1,610.35'), findsOneWidget);
+        expect(find.text('总还款 ¥11,610.35'), findsOneWidget);
+      });
+    }
 
     testWidgets('保存:interestRule 传按日计息', (t) async {
       final debtRepo = _MockDebtRepo();

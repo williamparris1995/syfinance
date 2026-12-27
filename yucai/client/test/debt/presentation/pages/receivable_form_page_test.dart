@@ -869,8 +869,13 @@ void main() {
       expect(find.text('每期收款'), findsOneWidget);
       // 精确匹配 tag「期数 12 期」(date hint 也含此串 → find.text 精确)。
       expect(find.text('期数 12 期'), findsOneWidget);
-      expect(find.textContaining('总利息'), findsOneWidget);
-      expect(find.textContaining('总还款'), findsOneWidget);
+      // F87:标签上的金额写到分(此前取整到元)。
+      expect(
+          find.textContaining(RegExp(r'^总利息 ¥[\d,]+\.\d{2}$')),
+          findsOneWidget);
+      expect(
+          find.textContaining(RegExp(r'^总还款 ¥[\d,]+\.\d{2}$')),
+          findsOneWidget);
       // table 三列 header 收款语义(date + 收回本金 + 合计)。
       expect(find.text('期次 / 收款日'), findsOneWidget);
       expect(find.text('收回本金 / 利息'), findsOneWidget);
