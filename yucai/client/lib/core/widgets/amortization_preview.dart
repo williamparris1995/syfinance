@@ -165,24 +165,31 @@ class AmortizationPreview extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                   fontFamily: AppTypography.displayFamily)),
           const SizedBox(height: AppSpacing.sm),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(p == null ? '' : p.label,
-                  style: TextStyle(
-                      color: YucaiTheme.dark().muted, fontSize: 11.5)),
-              const SizedBox(width: 8),
-              Text(
-                p == null ? '—' : _fmtSymbol(p.headlineAmount, currencyCode),
-                style: const TextStyle(
-                    color: Colors.white, // 深色预览卡固定深底白系(F4-P2/F15 豁免,见文件头)
-                    fontSize: 26,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: -0.01,
-                    fontFeatures: AppTypography.tabularFigures),
-              ),
-            ],
+          // F87:金额写到分后更长;栏宽不够时「标签 + 头条金额」整行等比缩小到
+          // 放得下为止(放得下时不缩,样子与原来相同),不横向溢出。
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(p == null ? '' : p.label,
+                    style: TextStyle(
+                        color: YucaiTheme.dark().muted, fontSize: 11.5)),
+                const SizedBox(width: 8),
+                Text(
+                  p == null ? '—' : _fmtSymbol(p.headlineAmount, currencyCode),
+                  style: const TextStyle(
+                      color: Colors.white, // 深色预览卡固定深底白系(F4-P2/F15 豁免,见文件头)
+                      fontSize: 26,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.01,
+                      fontFeatures: AppTypography.tabularFigures),
+                ),
+              ],
+            ),
           ),
           if (p != null) ...[
             const SizedBox(height: AppSpacing.sm),
@@ -292,27 +299,39 @@ class AmortizationPreview extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(_fmtSymbol(r.principal, currencyCode),
-                    style: const TextStyle(
-                        color: Colors.white, // 深色预览卡固定深底白系(F4-P2/F15 豁免,见文件头)
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w500,
-                        fontFeatures: AppTypography.tabularFigures)),
+                // F87:本金写到分后更长;最窄的平板栏里放不下时等比缩小,不折行
+                // (放得下时不缩,样子与原来相同)。
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(_fmtSymbol(r.principal, currencyCode),
+                      style: const TextStyle(
+                          color: Colors.white, // 深色预览卡固定深底白系(F4-P2/F15 豁免,见文件头)
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          fontFeatures: AppTypography.tabularFigures)),
+                ),
                 Text('$interestRowLabel ${_fmtSymbol(r.interest, currencyCode)}',
                     style: TextStyle(
                         color: YucaiTheme.dark().muted, fontSize: 10.5)),
               ],
             ),
           ),
+          // F87:合计写到分后更长;最窄的平板栏里放不下时等比缩小,不折成两行
+          // (放得下时不缩,样子与原来相同)。
           Expanded(
             flex: 4,
-            child: Text(_fmtSymbol(total, currencyCode),
-                textAlign: TextAlign.right,
-                style: const TextStyle(
-                    color: Color(0xFFE8C894),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: AppTypography.tabularFigures)),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerRight,
+              child: Text(_fmtSymbol(total, currencyCode),
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                      color: Color(0xFFE8C894),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: AppTypography.tabularFigures)),
+            ),
           ),
         ],
       ),
@@ -360,19 +379,22 @@ class AmortizationPreview extends StatelessWidget {
   }
 }
 
-/// 元(double)→ currencySymbol(code) + 千分位 + 0 小数(对齐 OD fmt:
-/// Math.round + toLocaleString)。多币种:符号来自 [currencySymbol],
-/// 禁硬编码 ¥。code 默认 CNY(debt/receivable 创建假设原币 CNY,preview 显
-/// 原币非折算 preferred —— 与 receivables_page._fmtSymbol 同源)。
+/// 元(double)→ currencySymbol(code) + 千分位 + 两位小数(F87:此前照 OD fmt
+/// 四舍五入到元,微粒贷的月供 483.76 显示成 484;F76 的 ADR-11 已勘误)。先
+/// 回到分再写:传进来的元多是分 ÷ 100 得来的,「总还款」是输入框的本金加
+/// 利息——本金的小数位不超过两位时,浮点误差都到不了分。负号在符号前。
+/// 多币种:符号来自 [currencySymbol],禁硬编码 ¥。code 默认 CNY(debt/receivable
+/// 创建假设原币 CNY,preview 显原币非折算 preferred)。
 String _fmtSymbol(double v, String currencyCode) {
-  final n = v.round();
-  final sign = n < 0 ? '-' : '';
-  final abs = n.abs();
-  final s = abs.toString();
+  final cents = (v * 100).round();
+  final sign = cents < 0 ? '-' : '';
+  final abs = cents.abs();
+  final s = (abs ~/ 100).toString();
   final buf = StringBuffer();
   for (var i = 0; i < s.length; i++) {
     if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
     buf.write(s[i]);
   }
-  return '$sign${currencySymbol(currencyCode)}$buf';
+  final fen = (abs % 100).toString().padLeft(2, '0');
+  return '$sign${currencySymbol(currencyCode)}$buf.$fen';
 }

@@ -57,7 +57,8 @@ void main() {
       await pump(t, theme);
       final onDark = YucaiTheme.dark();
 
-      for (final label in [sectionLabel, '月供', '2026-01-15', '利息 ¥50', footNote]) {
+      // F87:利息子行写到分(此前取整到元,写的是「利息 ¥50」)。
+      for (final label in [sectionLabel, '月供', '2026-01-15', '利息 ¥50.00', footNote]) {
         expect(t.widget<Text>(find.text(label)).style?.color, onDark.muted,
             reason: '「$label」');
       }
