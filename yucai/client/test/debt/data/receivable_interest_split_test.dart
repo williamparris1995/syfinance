@@ -392,6 +392,90 @@ void main() {
     });
   });
 
+  group('FR-5 提前结清与撤销', () {
+    // 2027-09-15 结清(第 1 期已收、第 2 期未到期);利息缺省手改成 200.00。
+    Future<String> settle(Debt d, {int interestCents = 20000}) =>
+        debts.settleDebt(
+          debtId: d.id,
+          settlementDate: DateTime.utc(2027, 9, 15),
+          counterAccountId: 'acc-recv',
+          interestCents: interestCents,
+          now: DateTime(2027, 9, 15),
+        );
+
+    test('带利息的提前结清:借 收款卡 6,200.00 / 贷 借出款户 6,000.00 / 贷 利息收入 200.00',
+        () async {
+      final d = await makeReceivable(twoPeriods);
+      await pay(d.id, 0);
+      final txnId = await settle(d);
+      final income = await interestAccount();
+      final txn = await txns.getById(txnId);
+      expect((txn.description, txn.totalDebitCents), ('提前结清 朋友', 620000));
+      expect(
+          [
+            for (final e in txn.entries)
+              (e.accountId, e.debitCents, e.creditCents, e.note)
+          ],
+          [
+            ('acc-recv', 620000, 0, ''),
+            ('acc-lent', 0, 600000, ''),
+            (income.id, 0, 20000, '利息')
+          ]);
+      final detail = await debts.get(d.id);
+      final second = detail.schedule[1];
+      expect((second.paid, second.paidCents, second.transactionId),
+          (true, 620000, txnId));
+      expect(detail.debt.settlementTransactionId, txnId);
+      expect(
+          (await balance('acc-lent'), await balance('acc-recv'),
+              await balance(income.id)),
+          (0, 1145000, 45000));
+    });
+
+    test('撤销:删除结清交易后,三个账户与期次回到结清之前', () async {
+      final d = await makeReceivable(twoPeriods);
+      await pay(d.id, 0);
+      final txnId = await settle(d);
+      final revoker = TransactionLocalDataSource(database,
+          BalanceLocalUpdater(database),
+          removalListener: SettlementRemovalListener(database));
+      await revoker.delete(txnId);
+      final income = await interestAccount();
+      expect(
+          (await balance('acc-lent'), await balance('acc-recv'),
+              await balance(income.id)),
+          (600000, 525000, 25000));
+      final detail = await debts.get(d.id);
+      final second = detail.schedule[1];
+      expect((second.paid, second.paidCents, second.transactionId),
+          (false, 0, ''));
+      expect(detail.debt.settlementTransactionId, isNull);
+    });
+
+    test('结清利息为 0:两腿,借 收款卡 6,000.00 / 贷 借出款户 6,000.00', () async {
+      final d = await makeReceivable(twoPeriods);
+      await pay(d.id, 0);
+      final txnId = await settle(d, interestCents: 0);
+      final income = await interestAccount();
+      expect(
+          [
+            for (final e in (await txns.getById(txnId)).entries)
+              (e.accountId, e.debitCents, e.creditCents, e.note)
+          ],
+          [('acc-recv', 600000, 0, ''), ('acc-lent', 0, 600000, '')]);
+      expect((await balance('acc-recv'), await balance(income.id)),
+          (1125000, 25000));
+    });
+
+    test('Review focus:两笔借出款共用账户,结清其中一笔,另一笔的余额不动', () async {
+      await makeReceivable(twoPeriods);
+      final b = await makeSecondReceivable(twoPeriods);
+      await settle(b, interestCents: 0);
+      expect((await balance('acc-lent'), await balance('acc-recv')),
+          (1000000, 1100000));
+    });
+  });
+
   group('Review focus', () {
     test('期表的应还与本金、利息之和不等的期次:收款照常成功,差额进利息收入',
         () async {

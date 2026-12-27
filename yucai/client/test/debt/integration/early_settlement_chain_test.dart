@@ -537,10 +537,10 @@ void main() {
     expect(find.byTooltip('提前结清'), findsNothing);
 
     // 关库重开再读:两期全已还、第 1 期实还 = 本金 + 摊到的尾段利息、
-    // 收款卡 10695833、借出款户本息合记 −195833、结清交易两条分录合计
-    // 10195833。期表金额由等额本息引擎算(手推:每期还款 5188272,第 1 期
-    // 利息 250000 → 本金 4938272;末期本金 5061728):结清利息 195833 按
-    // ADR-4 全摊给第一个未到期的期次。
+    // 收款卡 10695833、借出款户只减本金 0、利息 195833 进「利息收入」
+    // (F86)、结清交易三条分录合计 10195833。期表金额由等额本息引擎算
+    // (手推:每期还款 5188272,第 1 期利息 250000 → 本金 4938272;末期本金
+    // 5061728):结清利息 195833 按 ADR-4 全摊给第一个未到期的期次。
     final settled = await io(t, () async {
       await bloc.close();
       blocs.remove(bloc);
@@ -560,7 +560,14 @@ void main() {
       10195833,
     );
     expect(await io(t, () => rig.balance(ac.recvCard.id)), 10695833);
-    expect(await io(t, () => rig.balance(ac.lent.id)), -195833);
+    expect(await io(t, () => rig.balance(ac.lent.id)), 0);
+    final interestId = (await io(
+      t,
+      () => rig.database.accountDao.getAllAccounts(),
+    ))
+        .firstWhere((a) => a.name == '利息收入')
+        .id;
+    expect(await io(t, () => rig.balance(interestId)), 195833);
     final settleTxn = await io(
       t,
       () => TransactionLocalDataSource(
@@ -574,7 +581,7 @@ void main() {
         settleTxn.entries.length,
         settleTxn.totalDebitCents,
       ),
-      ('提前结清 王五', 2, 10195833),
+      ('提前结清 王五', 3, 10195833),
     );
 
     verifyZeroInteractions(rig.remote);

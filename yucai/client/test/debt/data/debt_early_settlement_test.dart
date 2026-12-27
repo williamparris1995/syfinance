@@ -434,7 +434,7 @@ void main() {
       expect(await balanceByName('贷款利息'), 500);
     });
 
-    test('借出款结清:收款账户增加结清金额,借出款账户减少同额(本息合记,FR-6)',
+    test('借出款结清:收款账户增加结清金额,借出款账户只减本金,利息进「利息收入」(F86 改写 FR-6)',
         () async {
       // 借出 100000(10000000 分)给对手方,从收款卡转出:收款卡 10500000
       // − 10000000 = 500000,借出款户 10000000。
@@ -458,14 +458,14 @@ void main() {
         interestCents: 195833,
         now: DateTime(2027, 1, 10),
       );
-      // 收款卡 500000 + 结清 10195833 = 10695833;借出款户本息合记、贷结清
-      // 金额全额(与借出还款同口径,利息部分沉淀为负):10000000 −
-      // 10195833 = −195833。
+      // 收款卡 500000 + 结清 10195833 = 10695833;借出款户只减剩余本金
+      // 10000000 → 0;利息 195833 进「利息收入」(F86)。
       expect(await balance('acc-recv'), 10695833);
-      expect(await balance('acc-lent'), -195833);
-      // 交易两条分录,合计 10195833。
+      expect(await balance('acc-lent'), 0);
+      expect(await balanceByName('利息收入'), 195833);
+      // 交易三条分录,合计 10195833。
       final txn = await txns.getById(txnId);
-      expect(txn.entries, hasLength(2));
+      expect(txn.entries, hasLength(3));
       expect(txn.totalDebitCents, 10195833);
     });
   });

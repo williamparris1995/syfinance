@@ -1204,13 +1204,18 @@ class DebtLocalDataSource {
       // 拒 0 元分录,0 元腿不写):借入 = 借 贷款户(剩余本金)+ 借 贷款利息
       // (毛息 = 结清利息 + 已到期期次的优惠合计,>0 才有)+ 贷 还款账户
       // (结清金额全额)+ 贷 贷款利息优惠(优惠合计 >0 才有);借出 = 借
-      // 收款账户 / 贷 借出款户,本息合记(与借出还款同口径)。
+      // 收款账户(结清金额)/ 贷 借出款户(剩余本金)/ 贷 利息收入(结清利息,
+      // F86)。
       final dueDiscountCents =
           estimate.duePeriods.fold(0, (sum, e) => sum + e.discountCents);
       final grossInterestCents = interestCents + dueDiscountCents;
-      final interestAcct = isBorrowedIn && grossInterestCents > 0
-          ? await _ensureLoanInterestAccount(markPending: markPending)
-          : null;
+      final interestAcct = isBorrowedIn
+          ? (grossInterestCents > 0
+              ? await _ensureLoanInterestAccount(markPending: markPending)
+              : null)
+          : (interestCents > 0
+              ? await _ensureInterestIncomeAccount(markPending: markPending)
+              : null);
       final discountAcct = isBorrowedIn && dueDiscountCents > 0
           ? await _ensureLoanDiscountAccount(markPending: markPending)
           : null;
@@ -1237,14 +1242,23 @@ class DebtLocalDataSource {
                 creditCents: dueDiscountCents,
                 note: '贷款利息优惠'),
         ] else ...[
+          // F86:借出方向三腿——借 收款账户(结清金额)/ 贷 借出款户(剩余
+          // 本金)/ 贷 利息收入(结清利息),0 元的腿不写。
           TransactionEntry(
               accountId: counterAccountId,
               debitCents: settleAmountCents,
               creditCents: 0),
-          TransactionEntry(
-              accountId: row.accountId,
-              debitCents: 0,
-              creditCents: settleAmountCents),
+          if (estimate.remainingPrincipalCents > 0)
+            TransactionEntry(
+                accountId: row.accountId,
+                debitCents: 0,
+                creditCents: estimate.remainingPrincipalCents),
+          if (interestCents > 0)
+            TransactionEntry(
+                accountId: interestAcct!,
+                debitCents: 0,
+                creditCents: interestCents,
+                note: '利息'),
         ],
       ];
       final txn = await _txns.recordTransaction(
