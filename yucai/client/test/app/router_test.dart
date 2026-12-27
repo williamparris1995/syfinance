@@ -9,6 +9,8 @@
 // No gRPC: a fake TransactionRepository is registered in getIt so the page's
 // getIt<TransactionRepository>() resolves. AccountRepository is registered too
 // because TransactionFormPage / TransactionDetailPage read it.
+import 'dart:async';
+
 import 'package:dartz/dartz.dart' as dartz;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +55,8 @@ import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/debt/presentation/bloc/debt_bloc.dart';
 import 'package:yucai_client/debt/domain/repositories/receivables_summary_repository.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
+import 'package:yucai_client/debt/presentation/pages/debt_detail_page.dart';
+import 'package:yucai_client/debt/presentation/pages/debt_form_page.dart';
 import 'package:yucai_client/debt/presentation/pages/debts_page.dart';
 import 'package:yucai_client/goal/domain/entities/goal_entity.dart';
 import 'package:yucai_client/goal/domain/repositories/goal_repository.dart';
@@ -70,6 +74,8 @@ import 'package:yucai_client/holding/domain/entities/net_worth_entity.dart';
 import 'package:yucai_client/core/theme/theme_settings.dart';
 import 'package:yucai_client/core/notifications/tray_settings.dart';
 import 'package:yucai_client/currency/data/currency_settings.dart';
+import 'package:yucai_client/debt/presentation/pages/receivable_detail_page.dart';
+import 'package:yucai_client/debt/presentation/pages/receivable_form_page.dart';
 import 'package:yucai_client/debt/presentation/pages/receivables_page.dart';
 import 'package:yucai_client/tag/domain/entities/tag_entity.dart';
 import 'package:yucai_client/tag/domain/repositories/tag_repository.dart';
@@ -970,6 +976,215 @@ void main() {
 
     expect(router.routerDelegate.currentConfiguration.uri.toString(),
         '/receivables/r-42');
+  });
+
+  // ---- F88:编辑路由在保存期间保持表单 ----
+  //
+  // /debts/:id/edit 与 /receivables/:id/edit 的 builder 原来只在
+  // DebtDetailLoaded 时画表单。点保存后 bloc 先发 DebtSubmitting,表单被换成
+  // 加载占位,它自己「成功后关页面」的监听器随表单一起被卸载,路由永远停在
+  // 占位上(写入其实已经落库)。下面六条经过真实路由各走一遍。
+
+  // 进编辑路由(照上面 /debts/:id 的夹具:桌面宽视口、固定泵几帧)。
+  Future<GoRouter> openEdit(WidgetTester t, String location) async {
+    t.view.physicalSize = const Size(1400, 900);
+    t.view.devicePixelRatio = 1.0;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    final authBloc = _seededAuthBloc();
+    final router = buildRouter(authBloc);
+    router.go(location);
+    await t.pumpWidget(app(router, authBloc));
+    await settleShell(t);
+    return router;
+  }
+
+  // 固定泵几帧直到 finder 命中(这个挂法里不 pumpAndSettle:表单的实时预览
+  // 会一直排帧)。
+  Future<void> pumpUntil(WidgetTester t, Finder finder,
+      {int frames = 20}) async {
+    for (var i = 0; i < frames && finder.evaluate().isEmpty; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+  }
+
+  void stubDetail() {
+    when(() => getIt<DebtRepository>().get(any()))
+        .thenAnswer((_) async => dartz.Right(_debtDetail()));
+  }
+
+  // 把 update 拦在一个 Completer 上:拦着的时候就是「提交中」(桩要是直接给
+  // 结果,整条链在微任务里就走完,泵一帧回来页面已经在退场了)。
+  Completer<dartz.Either<Failure, Debt>> gateUpdate() {
+    final gate = Completer<dartz.Either<Failure, Debt>>();
+    final debtRepo = getIt<DebtRepository>();
+    when(() => debtRepo.update(
+          id: any(named: 'id'),
+          counterparty: any(named: 'counterparty'),
+          interestRate: any(named: 'interestRate'),
+          version: any(named: 'version'),
+          subtype: any(named: 'subtype'),
+          contact: any(named: 'contact'),
+          contractRef: any(named: 'contractRef'),
+          guarantorName: any(named: 'guarantorName'),
+          guarantorContact: any(named: 'guarantorContact'),
+          collectionAccountId: any(named: 'collectionAccountId'),
+          amortizationIndex: any(named: 'amortizationIndex'),
+          dueDate: any(named: 'dueDate'),
+          termPeriods: any(named: 'termPeriods'),
+          cycle: any(named: 'cycle'),
+          interval: any(named: 'interval'),
+          weekdayMask: any(named: 'weekdayMask'),
+          monthlyMode: any(named: 'monthlyMode'),
+          nth: any(named: 'nth'),
+          interestWaivedCents: any(named: 'interestWaivedCents'),
+          billingDay: any(named: 'billingDay'),
+          interestRule: any(named: 'interestRule'),
+        )).thenAnswer((_) => gate.future);
+    return gate;
+  }
+
+  // 表单自己的 AbsorbPointer:提交中吸收点击,提交完放开(宽布局下按钮的
+  // 外观不随提交中变,「可点」从这里断言)。
+  bool formAbsorbs(WidgetTester t, Type form) => t
+      .widget<AbsorbPointer>(find
+          .descendant(
+              of: find.byType(form), matching: find.byType(AbsorbPointer))
+          .first)
+      .absorbing;
+
+  // 表单里的「保存」(编辑态的文字);页面别处没有同名字样,仍限定在表单内。
+  Finder saveButton(Type form) => find.descendant(
+      of: find.byType(form), matching: find.text('保存'));
+
+  // 点保存:先把按钮滚进视口,点一下,再泵一帧让提交中落到界面上。
+  Future<void> tapSave(WidgetTester t, Type form) async {
+    await t.ensureVisible(saveButton(form));
+    await t.pump();
+    await t.tap(saveButton(form));
+    await t.pump();
+  }
+
+  testWidgets('/debts/:id/edit:详情加载完成前是加载占位,完成后是编辑表单(F88 FR-3)',
+      (tester) async {
+    final gate = Completer<dartz.Either<Failure, DebtDetail>>();
+    when(() => getIt<DebtRepository>().get(any())).thenAnswer((_) => gate.future);
+    await openEdit(tester, '/debts/d-42/edit');
+
+    expect(find.byType(DebtFormPage), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    gate.complete(dartz.Right(_debtDetail()));
+    await pumpUntil(tester, find.byType(DebtFormPage));
+
+    expect(find.byType(DebtFormPage), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+  });
+
+  testWidgets('/debts/:id/edit:点保存、写入成功 → 回到详情页,不停在加载占位上(F88 FR-1)',
+      (tester) async {
+    stubDetail();
+    final gate = gateUpdate();
+    final router = await openEdit(tester, '/debts/d-42/edit');
+    await pumpUntil(tester, find.byType(DebtFormPage));
+    expect(find.byType(DebtFormPage), findsOneWidget);
+    expect(formAbsorbs(tester, DebtFormPage), isFalse);
+
+    await tapSave(tester, DebtFormPage);
+    // 提交中:表单还在(没有被路由换成加载占位),整页吸收点击。
+    expect(find.byType(DebtFormPage), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(formAbsorbs(tester, DebtFormPage), isTrue);
+
+    // 写入成功 → 表单自己关页面,回到详情页;等路由的退场动画走完。
+    gate.complete(dartz.Right(_debtDetail().debt));
+    await pumpUntil(tester, find.byType(DebtDetailPage));
+    await tester.pump(const Duration(milliseconds: 800));
+
+    expect(find.byType(DebtDetailPage), findsOneWidget);
+    expect(find.byType(DebtFormPage), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(router.routerDelegate.currentConfiguration.uri.toString(),
+        '/debts/d-42');
+  });
+
+  testWidgets('/debts/:id/edit:点保存、写入失败 → 留在表单并提示,保存恢复可点(F88 FR-2)',
+      (tester) async {
+    stubDetail();
+    final gate = gateUpdate();
+    await openEdit(tester, '/debts/d-42/edit');
+    await pumpUntil(tester, find.byType(DebtFormPage));
+
+    await tapSave(tester, DebtFormPage);
+    expect(formAbsorbs(tester, DebtFormPage), isTrue);
+
+    gate.complete(const dartz.Left(ServerFailure('版本冲突,请刷新后重试')));
+    await pumpUntil(tester, find.text('版本冲突,请刷新后重试'));
+
+    expect(find.byType(DebtFormPage), findsOneWidget);
+    expect(find.text('版本冲突,请刷新后重试'), findsOneWidget);
+    expect(find.byType(DebtDetailPage), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(formAbsorbs(tester, DebtFormPage), isFalse,
+        reason: '提示之后保存恢复可点');
+    // 错误提示 3 秒自动消失的计时器排空。
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('/debts/:id/edit:点保存、写入成功但随后的列表刷新失败 → 表单还在,只出一条提示(F88 FR-1)',
+      (tester) async {
+    stubDetail();
+    gateUpdate().complete(dartz.Right(_debtDetail().debt));
+    // setUp 把 list 全局桩成成功;这里让写入之后的那次列表刷新失败——它与
+    // 初次加载失败的状态序列相同(DebtLoading → DebtError)。
+    when(() => getIt<DebtRepository>().list(typeFilter: any(named: 'typeFilter')))
+        .thenAnswer((_) async => const dartz.Left(ServerFailure('刷新失败')));
+    await openEdit(tester, '/debts/d-42/edit');
+    await pumpUntil(tester, find.byType(DebtFormPage));
+
+    await tapSave(tester, DebtFormPage);
+    await pumpUntil(tester, find.text('刷新失败'));
+
+    // 写入是成功的;刷新失败只出一条提示,表单原样留着。
+    expect(find.byType(DebtFormPage), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(formAbsorbs(tester, DebtFormPage), isFalse);
+    // 提示的计时器排空。
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('/receivables/:id/edit:点保存、写入成功 → 回到详情页,不停在加载占位上(F88 FR-1)',
+      (tester) async {
+    stubDetail();
+    final gate = gateUpdate();
+    final router = await openEdit(tester, '/receivables/r-42/edit');
+    await pumpUntil(tester, find.byType(ReceivableFormPage));
+    expect(find.byType(ReceivableFormPage), findsOneWidget);
+
+    await tapSave(tester, ReceivableFormPage);
+    // 提交中:表单还在(没有被路由换成加载占位)。
+    expect(find.byType(ReceivableFormPage), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    gate.complete(dartz.Right(_debtDetail().debt));
+    await pumpUntil(tester, find.byType(ReceivableDetailPage));
+    await tester.pump(const Duration(milliseconds: 800));
+
+    expect(find.byType(ReceivableDetailPage), findsOneWidget);
+    expect(find.byType(ReceivableFormPage), findsNothing);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(router.routerDelegate.currentConfiguration.uri.toString(),
+        '/receivables/r-42');
+  });
+
+  testWidgets('/receivables/:id/edit:详情加载失败 → 显示「加载失败」页,不进表单(F88 FR-3)',
+      (tester) async {
+    when(() => getIt<DebtRepository>().get(any()))
+        .thenAnswer((_) async => const dartz.Left(ServerFailure('网络不可用')));
+    await openEdit(tester, '/receivables/r-42/edit');
+
+    expect(find.text('加载失败：网络不可用'), findsOneWidget);
+    expect(find.byType(ReceivableFormPage), findsNothing);
   });
 
   testWidgets('broken session (Unauthenticated) bounces off business routes '

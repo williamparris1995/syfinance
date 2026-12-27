@@ -114,6 +114,45 @@ const List<String> kDefaultBindOnlyPrefixes = [
 /// contextResolver 在关闭时刻读取当前值,始终指向在挂 router。
 GlobalKey<NavigatorState> rootNavigatorKey = GlobalKey<NavigatorState>();
 
+/// 编辑路由(/debts/:id/edit、/receivables/:id/edit)的那道门(F88)。
+///
+/// 详情加载完成之前跟着 bloc 重建(加载占位、加载失败页);表单显示过一次
+/// 之后一律不跟——提交中、写后刷新(DebtLoading、DebtsLoaded)、保存失败、
+/// 写入成功但随后的列表刷新失败,全都交给表单自己处理。原来这些状态会把
+/// 表单换成加载占位,表单上「成功后关页面、失败时提示」的监听器随表单
+/// 一起被卸载,路由从此停在占位上(写入其实已经落库)。
+///
+/// 为什么是有状态的:写后刷新失败与初次加载失败的状态序列相同
+/// (`DebtLoading → DebtError`),单看前后两个状态分不开,只能记住「表单
+/// 已经出来过」。标志放在这里而不是路由 builder 的闭包里:go_router 重建
+/// 时会重新调 builder,子树却留着。交易编辑路由那行 `buildWhen` 放行自己的
+/// Error 状态,在这里不能照搬——保存失败也是 `DebtError`。
+class _DebtEditGate extends StatefulWidget {
+  const _DebtEditGate({required this.builder});
+
+  /// 与 [BlocBuilder] 的 builder 同形;状态是 `DebtDetailLoaded` 时画表单。
+  final Widget Function(BuildContext context, DebtState state) builder;
+
+  @override
+  State<_DebtEditGate> createState() => _DebtEditGateState();
+}
+
+class _DebtEditGateState extends State<_DebtEditGate> {
+  bool _formShown = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<DebtBloc, DebtState>(
+      buildWhen: (prev, curr) {
+        if (_formShown) return false;
+        if (curr is DebtDetailLoaded) _formShown = true;
+        return true;
+      },
+      builder: widget.builder,
+    );
+  }
+}
+
 /// Builds the app router. Reads auth state to guard routes.
 ///
 /// 受保护区域用 [StatefulShellRoute.indexedStack] 承载，侧边栏/顶栏
@@ -539,7 +578,7 @@ GoRouter buildRouter(
                               },
                             ),
                           ],
-                          child: BlocBuilder<DebtBloc, DebtState>(
+                          child: _DebtEditGate(
                             builder: (ctx, st) {
                               if (st is DebtDetailLoaded) {
                                 return DebtFormPage(existing: st.detail.debt);
@@ -649,7 +688,7 @@ GoRouter buildRouter(
                               },
                             ),
                           ],
-                          child: BlocBuilder<DebtBloc, DebtState>(
+                          child: _DebtEditGate(
                             builder: (ctx, st) {
                               if (st is DebtDetailLoaded) {
                                 return ReceivableFormPage(
