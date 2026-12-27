@@ -7,7 +7,7 @@ keywords: 编辑路由, 保存, 加载占位, 转圈, DebtFormPage, ReceivableFo
 
 > /sydusx-portfolio 2026-12-27 立项落档(R24 sprint-2 第三票,F87 收口之后追加的缺陷票;用户同日在选项卡里选「立票现在就修」和「挂在 R24 下」);背景与裁定见 [release.md](../../release.md)。
 >
-> 状态:2026-12-27 立项,同日实现并过质量门,全新上下文的评审「修完之后可以合并」、三条 Important 已在修复轮处理;集成方式用户选「合回本地 main」,同日合并;合并提交与合并后的门见 [code-ledger.md](code-ledger.md) 的收口记录。
+> 状态:2026-12-27 立项,同日实现并过质量门,全新上下文的评审「修完之后可以合并」、三条 Important 已在修复轮处理;集成方式用户选「合回本地 main」,同日合并,本地合并提交 31aec184、未推送,合并后的门全过。经过见 [code-ledger.md](code-ledger.md)。
 
 ## 概述
 

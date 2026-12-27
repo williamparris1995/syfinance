@@ -9,7 +9,7 @@ status: confirmed
 >
 > 状态:2026-12-27 用户看过根因说明后经选项卡选定范围。
 >
-> 完成记录(2026-12-27):FR-1、FR-2、FR-3 与 Q-1 逐条实现并有测试钉住——`test/app/router_test.dart` 里经过真实路由的六条用例(借款:保存成功、保存失败、写入成功但随后的列表刷新失败、加载占位;借出款:保存成功、加载失败),提交中的那一帧用 `Completer` 拦住 `update` 来断言;真壳端到端 `integration_test/ui_debt_edit_save_test.dart` 一条。门是有状态的小部件 `_DebtEditGate`,经过记在 [code-ledger.md](code-ledger.md)。全量 4495 过 / 1 跳过 / 3 条存量红,`dart analyze` 463 与基线逐消息相同,`ui_check` 零新增,服务端零改动;评审的三条 Important 已在修复轮处理。
+> 完成记录(2026-12-27):FR-1、FR-2、FR-3 与 Q-1 逐条实现并有测试钉住——`test/app/router_test.dart` 里经过真实路由的六条用例(借款:保存成功、保存失败、写入成功但随后的列表刷新失败、加载占位;借出款:保存成功、加载失败),提交中的那一帧用 `Completer` 拦住 `update` 来断言;真壳端到端 `integration_test/ui_debt_edit_save_test.dart` 一条。门是有状态的小部件 `_DebtEditGate`,经过记在 [code-ledger.md](code-ledger.md)。全量 4495 过 / 1 跳过 / 3 条存量红,`dart analyze` 463 与基线逐消息相同,`ui_check` 零新增,服务端零改动;评审的三条 Important 已在修复轮处理。同日以合并提交 31aec184 并进本地 main、未推送,合并后主检出里的全量、静态检查、`ui_check` 与真壳端到端都过,结果记在 [code-ledger.md](code-ledger.md) 的收口记录里。
 
 几个词在本文件里的意思:
 

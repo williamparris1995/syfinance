@@ -14,6 +14,6 @@
 
 - [x] **F86 借出款利息记成收入** — 借出款每期收款与提前结清(F77)收到的钱拆成两段:本金冲减借出款账户,利息记进收入账户;无息期次不产生利息腿。(依赖 F76 的期表利息与 F77 的提前结清;2026-12-27 立项,同日规格与设计经用户批准,见 [feature.md](f86-receivable-interest-income/feature.md);2026-12-27 完成,本地合并提交 c0d1618e,记录见 [code-ledger.md](f86-receivable-interest-income/code-ledger.md))
 - [x] **F87 表单预览金额到分** — 借款与借出款表单右侧的还款计划预览卡,所有金额改成两位小数与千分位;只改显示,计算不动。(2026-12-27 立项并开工,见 [feature.md](f87-preview-amount-decimals/feature.md);规格见 [spec.md](f87-preview-amount-decimals/spec.md);2026-12-27 完成,本地合并提交 f0d9175c,记录见 [code-ledger.md](f87-preview-amount-decimals/code-ledger.md))
-- [ ] **F88 编辑借款与借出款时保存后一直转圈** — 编辑路由在保存期间保持表单:成功后回到详情页,失败时留在表单并提示;不再停在加载占位上。(2026-12-27 立项并开工,见 [feature.md](f88-edit-save-spinner/feature.md);规格见 [spec.md](f88-edit-save-spinner/spec.md))
+- [x] **F88 编辑借款与借出款时保存后一直转圈** — 编辑路由在保存期间保持表单:成功后回到详情页,失败时留在表单并提示;不再停在加载占位上。(2026-12-27 立项并开工,见 [feature.md](f88-edit-save-spinner/feature.md);规格见 [spec.md](f88-edit-save-spinner/spec.md);2026-12-27 完成,本地合并提交 31aec184,记录见 [code-ledger.md](f88-edit-save-spinner/code-ledger.md))
 
-## status: in-progress(F86 ✅、F87 ✅ 2026-12-27;F88 进行中——同日 F87 收口后追加)
+## status: done(F86 ✅、F87 ✅、F88 ✅,2026-12-27——R24 sprint-2 三票都完成并本地合并)
