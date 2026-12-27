@@ -317,7 +317,7 @@ void main() {
       final old = await txns.recordTransaction(RecordTransactionParams(
         transactionDate: DateTime.utc(2027, 6, 30),
         description: '还款 朋友',
-        entries: [
+        entries: const [
           TransactionEntry(accountId: 'acc-recv', debitCents: 425000, creditCents: 0),
           TransactionEntry(accountId: 'acc-lent', debitCents: 0, creditCents: 425000),
         ],

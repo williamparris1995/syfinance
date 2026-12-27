@@ -109,7 +109,7 @@ void main() {
 
   test('F86 借出款收款:贷方说明「利息」的腿算利息,本金 = 借方合计 − 利息', () {
     final s = txnSplitOf(
-      _txn([
+      _txn(const [
         TransactionEntry(accountId: 'sav', debitCents: 425000, creditCents: 0),
         TransactionEntry(accountId: 'recv', debitCents: 0, creditCents: 400000),
         TransactionEntry(
@@ -124,7 +124,7 @@ void main() {
 
   test('F86 只付息的一期:本金 ¥0.00 · 利息 ¥250.00', () {
     final s = txnSplitOf(
-      _txn([
+      _txn(const [
         TransactionEntry(accountId: 'sav', debitCents: 25000, creditCents: 0),
         TransactionEntry(
             accountId: 'inc', debitCents: 0, creditCents: 25000, note: '利息'),
@@ -136,7 +136,7 @@ void main() {
 
   test('F86 无息的收款(两腿都是资产类账户)→ null', () {
     final s = txnSplitOf(
-      _txn([
+      _txn(const [
         TransactionEntry(accountId: 'sav', debitCents: 1000000, creditCents: 0),
         TransactionEntry(accountId: 'recv', debitCents: 0, creditCents: 1000000),
       ]),
@@ -147,7 +147,7 @@ void main() {
 
   test('F86 带利息的提前结清:本金 ¥6000.00 · 利息 ¥200.00', () {
     final s = txnSplitOf(
-      _txn([
+      _txn(const [
         TransactionEntry(accountId: 'sav', debitCents: 620000, creditCents: 0),
         TransactionEntry(accountId: 'recv', debitCents: 0, creditCents: 600000),
         TransactionEntry(
@@ -160,7 +160,7 @@ void main() {
 
   test('F86 贷方只认说明「利息」,不按账户认:记到「利息收入」的存款利息不带摘要', () {
     final s = txnSplitOf(
-      _txn([
+      _txn(const [
         TransactionEntry(accountId: 'sav', debitCents: 500, creditCents: 0),
         TransactionEntry(accountId: 'inc', debitCents: 0, creditCents: 500),
       ]),

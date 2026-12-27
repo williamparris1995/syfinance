@@ -38,18 +38,18 @@ Transaction _t(
 
 // 日期降序:贷款还款(今天的样子)、借出款只付息的一期、借出款本金利息都有的一期。
 final _rows = [
-  _t('l1', '还款 银行消费贷', DateTime(2027, 12, 31), [
+  _t('l1', '还款 银行消费贷', DateTime(2027, 12, 31), const [
     TransactionEntry(accountId: 'loan', debitCents: 600000, creditCents: 0),
     TransactionEntry(
         accountId: 'loan-int', debitCents: 30000, creditCents: 0, note: '利息'),
     TransactionEntry(accountId: 'cash', debitCents: 0, creditCents: 630000),
   ]),
-  _t('r2', '还款 朋友', DateTime(2027, 9, 30), [
+  _t('r2', '还款 朋友', DateTime(2027, 9, 30), const [
     TransactionEntry(accountId: 'cash', debitCents: 25000, creditCents: 0),
     TransactionEntry(
         accountId: 'income', debitCents: 0, creditCents: 25000, note: '利息'),
   ]),
-  _t('r1', '还款 朋友', DateTime(2027, 6, 30), [
+  _t('r1', '还款 朋友', DateTime(2027, 6, 30), const [
     TransactionEntry(accountId: 'cash', debitCents: 425000, creditCents: 0),
     TransactionEntry(accountId: 'recv', debitCents: 0, creditCents: 400000),
     TransactionEntry(
