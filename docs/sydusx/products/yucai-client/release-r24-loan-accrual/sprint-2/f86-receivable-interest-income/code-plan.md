@@ -43,15 +43,15 @@ spec 没有明写、但用户会先撞到的情形,每条在归属任务里都�
 
 ## Task 1 — 交易行上的拆分摘要(FR-8)
 
-- [ ] 提交:`feat(transaction): F86(1/5) 交易行摘要 — 贷方的利息腿也算利息`
+- [x] 提交:`feat(transaction): F86(1/5) 交易行摘要 — 贷方的利息腿也算利息`
 
 **Files**:Modify `lib/transaction/presentation/widgets/txn_split_summary.dart`。Modify `test/transaction/presentation/widgets/txn_split_summary_test.dart`。Create `test/transaction/presentation/widgets/txn_list_receivable_summary_test.dart`。
 
 **Interfaces** — Produces(签名不变,行为变了):`({int principal, int interest, int discount, int subsidy})? txnSplitOf(Transaction txn, Account? Function(String accountId) accountOf)`——贷方、说明是「利息」的腿也算利息,金额取贷方数;本金 = 借方合计 − 利息。
 
-- [ ] **Step 0:记基线。** 在工作树里跑一遍全量 `flutter test --no-pub`,把尾行的过 / 跳过 / 失败数记进台账;失败应只有 `test/assistant/data/tools/` 下的三条。
+- [x] **Step 0:记基线。** 在工作树里跑一遍全量 `flutter test --no-pub`,把尾行的过 / 跳过 / 失败数记进台账;失败应只有 `test/assistant/data/tools/` 下的三条。
 
-- [ ] **Step 1:在 `txn_split_summary_test.dart` 的 `accounts` 表里加两个账户,再加五条用例**
+- [x] **Step 1:在 `txn_split_summary_test.dart` 的 `accounts` 表里加两个账户,再加五条用例**
 
 `accounts` 里加 `'inc': _acct('inc', '利息收入', AccountType.income),` 和 `'recv': _acct('recv', '借出款', AccountType.asset),`,然后:
 
@@ -119,7 +119,7 @@ spec 没有明写、但用户会先撞到的情形,每条在归属任务里都�
   });
 ```
 
-- [ ] **Step 2:新建 `txn_list_receivable_summary_test.dart`(两种行各一条)**
+- [x] **Step 2:新建 `txn_list_receivable_summary_test.dart`(两种行各一条)**
 
 夹具照 `txn_list_test.dart`(不加载字体,文字用默认测试字体):
 
@@ -222,24 +222,24 @@ void main() {
 }
 ```
 
-- [ ] **Step 3:跑两个文件,确认是红的**
+- [x] **Step 3:跑两个文件,确认是红的**
 
 Run:`flutter test --no-pub test/transaction/presentation/widgets/txn_split_summary_test.dart test/transaction/presentation/widgets/txn_list_receivable_summary_test.dart`
 Expected:五条纯函数用例里「无息」「贷方只认说明」两条是绿的,其余三条和两条部件用例失败(借出款行上找不到摘要)。
 
-- [ ] **Step 4:改 `txnSplitOf` 的识别规则**
+- [x] **Step 4:改 `txnSplitOf` 的识别规则**
 
 在 `txn_split_summary.dart` 的循环里:`isInterest` 改成「(借方或贷方有金额)且说明是「利息」」或「借方有金额且账户是支出类的「贷款利息」」;累加时借方腿取 `debitCents`、贷方腿取 `creditCents`。其余识别(贴息、优惠)与 `txnSplitLabel` 不动。头注的「识别 = …」一句同步:利息腿在借入方向的借方、借出方向(F86)的贷方;贷方只认说明,不按账户认。
 
-- [ ] **Step 5:跑两个文件,确认全绿**
+- [x] **Step 5:跑两个文件,确认全绿**
 
 Run:同 Step 3。Expected:全绿。
 
-- [ ] **Step 6:提交**(只暂存这三个文件)
+- [x] **Step 6:提交**(只暂存这三个文件)
 
 ## Task 2 — 每期收款三腿与「利息收入」账户(FR-1 到 FR-4、FR-7、NFR-2)
 
-- [ ] 提交:`feat(debt): F86(2/5) 每期收款三腿 + 「利息收入」账户(FR-1 到 FR-4、FR-7)`
+- [x] 提交:`feat(debt): F86(2/5) 每期收款三腿 + 「利息收入」账户(FR-1 到 FR-4、FR-7)`
 
 **Files**:Modify `lib/debt/data/debt_local_ds.dart`(`recordPayment` 与找账户的四个函数)。Create `test/debt/data/receivable_interest_split_test.dart`。Modify `test/debt/data/offline_routing_test.dart`。
 
@@ -250,7 +250,7 @@ Future<String> _ensureNamedAccount(acct_vo.AccountType type, String name, {bool 
 Future<String> _ensureInterestIncomeAccount({bool markPending = false});
 ```
 
-- [ ] **Step 1:新建 `receivable_interest_split_test.dart`**
+- [x] **Step 1:新建 `receivable_interest_split_test.dart`**
 
 夹具与用例(断言值照规格手写):
 
@@ -608,7 +608,7 @@ void main() {
 }
 ```
 
-- [ ] **Step 2:在 `offline_routing_test.dart` 末尾加一条钉住路由的用例(改前就是绿的)**
+- [x] **Step 2:在 `offline_routing_test.dart` 末尾加一条钉住路由的用例(改前就是绿的)**
 
 ```dart
   test('F86:登录在线收借出款的一期 → 仍走远端,本机不记', () async {
@@ -636,35 +636,35 @@ void main() {
   });
 ```
 
-- [ ] **Step 3:跑新文件,确认是红的**
+- [x] **Step 3:跑新文件,确认是红的**
 
 Run:`flutter test --no-pub test/debt/data/receivable_interest_split_test.dart`
 Expected:16 条里三条改前就是绿的(「无息的期次」「期次上的已还金额」「无息的收款不计收入」——两腿的记法本来就对),其余 13 条红(借出款户的余额里混着利息、找不到「利息收入」账户)。
 
-- [ ] **Step 4:加找账户的助手与「利息收入」账户**
+- [x] **Step 4:加找账户的助手与「利息收入」账户**
 
 在 `debt_local_ds.dart` 里加私有方法 `_ensureNamedAccount(acct_vo.AccountType type, String name, {bool markPending = false})`:在 `_database.accounts` 里按「名字 = `name` 且 `accountType == type.index + 1`」找,找不到就用 `_accounts.create(CreateAccountParams(name:, accountType: type, category: otherAsset, currencyCode: 'CNY', initialBalanceCents: 0, ownership: personal), markPending:)` 新建,返回账户 id。再加 `_ensureInterestIncomeAccount({bool markPending = false})`,它只是 `_ensureNamedAccount(acct_vo.AccountType.income, '利息收入', markPending: markPending)` 的一行委托,头注写明是 F86 借出款的利息腿。`_ensureSettlementAccount`、`_ensureLoanInterestAccount`、`_ensureLoanDiscountAccount` 三个函数的名字、头注、调用处都不动,函数体各改成一行委托(equity / '历史还款结转'、expense / '贷款利息'、income / '贷款利息优惠')。
 
-- [ ] **Step 5:改 `recordPayment` 的借出分支**
+- [x] **Step 5:改 `recordPayment` 的借出分支**
 
 `interestAcct` 的解析扩成两个方向:借入且 `entry.interestCents > 0` → `_ensureLoanInterestAccount`;借出且 `entry.interestCents > 0` → `_ensureInterestIncomeAccount`;否则空。分录列表的借出分支(`else` 那一支)改成三条,顺序固定:借 `fromAccountId` `entry.totalCents`;贷 `row.accountId` `entry.principalCents`(本金大于 0 才写);贷 `interestAcct` `entry.totalCents - entry.principalCents`、说明「利息」(利息大于 0 才写)。借入分支与优惠腿、贴息腿一个字符不动。L925–927 的注释里「借出方向暂保持本息合记」那一句改成新的记法(带 `F86`)。
 
-- [ ] **Step 6:跑新文件和债务数据层的全部测试,确认全绿**
+- [x] **Step 6:跑新文件和债务数据层的全部测试,确认全绿**
 
 Run:`flutter test --no-pub test/debt/data/receivable_interest_split_test.dart test/debt/data/offline_routing_test.dart test/debt/data/debt_local_ds_test.dart`
 Expected:全绿(三个旧账户的创建与幂等由 `debt_local_ds_test.dart` 原样通过守着)。
 
-- [ ] **Step 7:提交**(只暂存这三个文件)
+- [x] **Step 7:提交**(只暂存这三个文件)
 
 ## Task 3 — 提前结清三腿与撤销(FR-5;改写 F77 的 FR-6)
 
-- [ ] 提交:`feat(debt): F86(3/5) 提前结清三腿(FR-5;改写 F77 的 FR-6)`
+- [x] 提交:`feat(debt): F86(3/5) 提前结清三腿(FR-5;改写 F77 的 FR-6)`
 
 **Files**:Modify `lib/debt/data/debt_local_ds.dart`(`settleDebt`)。Modify `test/debt/data/receivable_interest_split_test.dart`。Modify `test/debt/data/debt_early_settlement_test.dart`。Modify `test/debt/integration/early_settlement_chain_test.dart`。
 
 **Interfaces** — Consumes:任务 2 的 `_ensureInterestIncomeAccount({bool markPending = false})`。
 
-- [ ] **Step 1:在 `receivable_interest_split_test.dart` 加一组用例**
+- [x] **Step 1:在 `receivable_interest_split_test.dart` 加一组用例**
 
 ```dart
   group('FR-5 提前结清与撤销', () {
@@ -731,7 +731,7 @@ Expected:全绿(三个旧账户的创建与幂等由 `debt_local_ds_test.dart` �
   });
 ```
 
-- [ ] **Step 2:改两个既有用例里钉着旧记法的期望值**
+- [x] **Step 2:改两个既有用例里钉着旧记法的期望值**
 
 `debt_early_settlement_test.dart` L437–470 的用例改名为「借出款结清:收款账户增加结清金额,借出款账户只减本金,利息进「利息收入」(F86 改写 FR-6)」, arrange 不动,断言与注释改成:
 
@@ -758,28 +758,28 @@ Expected:全绿(三个旧账户的创建与幂等由 `debt_local_ds_test.dart` �
 
 L577 的 `('提前结清 王五', 2, 10195833)` 改成 `('提前结清 王五', 3, 10195833)`。
 
-- [ ] **Step 3:跑这三个文件,确认是红的**
+- [x] **Step 3:跑这三个文件,确认是红的**
 
 Run:`flutter test --no-pub test/debt/data/receivable_interest_split_test.dart test/debt/data/debt_early_settlement_test.dart test/debt/integration/early_settlement_chain_test.dart`
 Expected:新加的四条里只有「带利息的提前结清」红(结清仍是两腿、没有利息腿);其余三条改前就是绿的(钉住结清利息为 0、撤销、共用账户的记法不变);两个既有用例红在借出款户的余额、分录条数与「利息收入」上;别的绿。
 
-- [ ] **Step 4:改 `settleDebt` 的借出分支**
+- [x] **Step 4:改 `settleDebt` 的借出分支**
 
 `interestAcct` 的解析扩成两个方向:借入且 `grossInterestCents > 0` → `_ensureLoanInterestAccount`;借出且 `interestCents > 0` → `_ensureInterestIncomeAccount`;否则空。分录列表的借出分支(`else ...[` 那一支)改成三条,顺序固定:借 `counterAccountId` `settleAmountCents`;贷 `row.accountId` `estimate.remainingPrincipalCents`(大于 0 才写);贷 `interestAcct` `interestCents`、说明「利息」(大于 0 才写)。借入分支一个字符不动。L1204–1205 的注释里「借出 = 借 收款账户 / 贷 借出款户,本息合记」改成新的记法(带 `F86`)。
 
-- [ ] **Step 5:跑这三个文件,确认全绿**
+- [x] **Step 5:跑这三个文件,确认全绿**
 
 Run:同 Step 3。Expected:全绿。
 
-- [ ] **Step 6:提交**(只暂存这四个文件)
+- [x] **Step 6:提交**(只暂存这四个文件)
 
 ## Task 4 — 真壳端到端的期望值与文档
 
-- [ ] 提交:`test(e2e) + docs: F86(4/5) 真壳端到端的期望值 + F77 规格勘误`
+- [x] 提交:`test(e2e) + docs: F86(4/5) 真壳端到端的期望值 + F77 规格勘误`
 
 **Files**:Modify `integration_test/link_receivable_collect_test.dart`。Modify `integration_test/ui_collect_form_test.dart`。Modify(仓库根目录下)`docs/sydusx/products/yucai-client/release-r24-loan-accrual/sprint-1/f77-early-payoff/spec.md`、`…/sprint-2/f86-receivable-interest-income/design.md`。
 
-- [ ] **Step 1:改两个端到端文件里的余额断言**
+- [x] **Step 1:改两个端到端文件里的余额断言**
 
 `link_receivable_collect_test.dart` L116–118 与 `ui_collect_form_test.dart` L139–141 的「应收核销」断言,把 `- first.totalCents` / `- firstTotal` 改成 `- first.principalCents`,理由句改成「应收核销:应收 −本金(F86)」,并在它后面加:
 
@@ -793,14 +793,14 @@ Run:同 Step 3。Expected:全绿。
 
 (`ui_collect_form_test.dart` 里那一期也叫 `first`。)`link_receivable_collect_test.dart` L113 的注释「debit 资金(+) + credit 应收(−)」改成「debit 资金(+) / credit 应收本金(−) / credit 利息收入(利息)」。
 
-- [ ] **Step 2:跑这两个端到端文件(先后跑)**
+- [x] **Step 2:跑这两个端到端文件(先后跑)**
 
 先在工作树里跑一次 `flutter pub get`(不带 `--no-pub`;跑完看 `git status`,`pubspec.lock` 若被改了不提交)。然后:
 
 Run:`MSYS_NO_PATHCONV=1 flutter test --no-pub integration_test/link_receivable_collect_test.dart -d windows --dart-define=YUCAI_DB_FILE=yucai_test.db`
 Expected:全绿。跑完再跑 `ui_collect_form_test.dart`(同一条命令换文件)。Expected:全绿。
 
-- [ ] **Step 3:F77 的规格加勘误(原文不改)**
+- [x] **Step 3:F77 的规格加勘误(原文不改)**
 
 在 `sprint-1/f77-early-payoff/spec.md` 的 FR-6 下、2026-12-26 那段勘误(L139)之后另起一段:
 
@@ -808,21 +808,21 @@ Expected:全绿。跑完再跑 `ui_collect_form_test.dart`(同一条命令换文
 
 F77 的需求条文与场景原文都不动。这个文件在库里是 LF:用编辑工具加,或用落盘的补丁脚本,别改变已有行的行尾。
 
-- [ ] **Step 4:设计文档更正两句**
+- [x] **Step 4:设计文档更正两句**
 
 `design.md` 的「现状」最后一条里「`debt_local_ds_test.dart`、`portfolio_local_ds_test.dart`、`debt_repository_impl_test.dart` 里有借出方向的收款用例;真壳端到端里有五个文件带借出款(不在全量门里)。」改成「`debt_local_ds_test.dart`、`portfolio_local_ds_test.dart`、`debt_repository_impl_test.dart` 里只有借出方向的建贷、列表用例,没有收款,不用改;真壳端到端里钉着借出款收款余额的是 `link_receivable_collect_test.dart` 和 `ui_collect_form_test.dart`(不在全量门里)。」。「改动点」的测试一句里的文件名单同步(新文件 `test/debt/data/receivable_interest_split_test.dart`、`test/transaction/presentation/widgets/txn_list_receivable_summary_test.dart`,去掉 `debt_repository_impl_test.dart`,改成 `offline_routing_test.dart`)。D1 末尾加一句:「利息腿的金额取「应还 − 本金」——期表自洽时等于这一期的利息;期表被改得不自洽时收款照常成功、分录仍然相平(实现计划 Review focus 第 1 条)。」
 
-- [ ] **Step 5:提交**(只暂存这四个文件)
+- [x] **Step 5:提交**(只暂存这四个文件)
 
 ## Task 5 — 全门与渲染核对
 
-- [ ] 无提交。
+- [x] 无提交。
 
-- [ ] **Step 1:全量测试。** Run:`flutter test --no-pub`。Expected:通过数 = 任务 1 记下的基线通过数 + 28,跳过与失败数不变(失败仍只有 `test/assistant/data/tools/` 的三条)。
-- [ ] **Step 2:静态检查。** Run:`dart analyze` 的输出存文件,用 `an_compare_all.py` 对基线 `an_head.txt` 三级逐消息对比。Expected:466 SAME(20 error + 39 warning + 407 info)。
-- [ ] **Step 3:范围。** Run:`git diff --stat main -- yucai/server yucai/proto`。Expected:空。
-- [ ] **Step 4:渲染核对(不进仓库)。** 用 `.tmp_forensics/f86_look/zz_f86_rows_probe_test.dart` 的做法,在真实字体下渲染交易记录页(亮、暗 × 1440 宽、390 宽),数据用规格的数(本金 4,000.00 / 利息 250.00 的一期、只付息的一期),截图存到 `.tmp_forensics/f86_look/`。逐张看:小字与 FR-8 逐字相同、窄窗口没有溢出。三张图(亮、暗、窄)在收尾时给用户看。
-- [ ] **Step 5:`ui_check`。** 合并到 main 之后,在主检出跑 `dart run tool/ui_check.dart`。Expected:基线 2205 不升(本票没有新增字面视觉值)。
+- [x] **Step 1:全量测试。** Run:`flutter test --no-pub`。Expected:通过数 = 任务 1 记下的基线通过数 + 28,跳过与失败数不变(失败仍只有 `test/assistant/data/tools/` 的三条)。
+- [x] **Step 2:静态检查。** Run:`dart analyze` 的输出存文件,用 `an_compare_all.py` 对基线 `an_head.txt` 三级逐消息对比。Expected:466 SAME(20 error + 39 warning + 407 info)。
+- [x] **Step 3:范围。** Run:`git diff --stat main -- yucai/server yucai/proto`。Expected:空。
+- [x] **Step 4:渲染核对(不进仓库)。** 用 `.tmp_forensics/f86_look/zz_f86_rows_probe_test.dart` 的做法,在真实字体下渲染交易记录页(亮、暗 × 1440 宽、390 宽),数据用规格的数(本金 4,000.00 / 利息 250.00 的一期、只付息的一期),截图存到 `.tmp_forensics/f86_look/`。逐张看:小字与 FR-8 逐字相同、窄窗口没有溢出。三张图(亮、暗、窄)在收尾时给用户看。
+- [x] **Step 5:`ui_check`。** 合并到 main 之后,在主检出跑 `dart run tool/ui_check.dart`。Expected:基线 2205 不升(本票没有新增字面视觉值)。
 
 ---
 
