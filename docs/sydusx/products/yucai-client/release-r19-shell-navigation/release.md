@@ -27,4 +27,4 @@
 4. 窄屏(compact/mobile)布局语义不回归(与底栏导航/既有 .fab 共存形态 spec 拍板)。
 5. 全门:flutter test 全绿 + analyze 基线 + `make client-e2e`(零 proto 改动免 go 门)。
 
-## status: done(2026-10-13 功能面收官;发版待用户 tag 推送;走查项:窄屏 dock 移动边距口径/goal 完成双入口冗余留裁)
+## status: done(2026-10-13 功能面收官;已随 v1.1.1 发布 2026-10-21,2026-12-27 补记;走查项:窄屏 dock 移动边距口径/goal 完成双入口冗余留裁)

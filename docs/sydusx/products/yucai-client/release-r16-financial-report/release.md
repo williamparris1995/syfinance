@@ -28,5 +28,5 @@
 4. 支出聚合经 ExpenseBasis 抽象,现金口径实现+测试钉死;待摊口径接入点预留(不做实现)。
 5. 全门:flutter test 全绿 + analyze 基线 + `make client-e2e`(零 proto 改动免 go 门)。
 
-## status: done(R16 两 sprint 四票全收官=release 功能面 done 2026-09-28;发版待用户:tag 推送走 release.yml,当前版本基线 v1.0.9)
+## status: done(R16 两 sprint 四票全收官=release 功能面 done 2026-09-28;已随 v1.1.0 发布 2026-09-30,2026-12-27 补记)
 > 2026-12-16 文档布局迁移:增设 sprint-3,把三件此前没有 release 归属的热修文档归进来;上面的收官状态是 2026-09-28 的记录,不因此改变。

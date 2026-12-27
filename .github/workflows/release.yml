@@ -29,6 +29,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        # 取完整历史:Release 说明取自 tag 注释(`%(contents)`),默认的一层浅取拿不到
+        # 注释对象、会退化成提交说明(v1.3.0 首发 2026-12-27 实测)。
+        with:
+          fetch-depth: 0
 
       - name: Preflight secrets check
         # Secret 缺失前置检查(review):避免 Release 建了才发现没 appcast
@@ -130,13 +134,20 @@ jobs:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           # Release 说明 = tag 注释(annotated tag 的 %(contents),spec FR-1「changelog 取 tag 注释」);
-          # 同一份内容随后进 appcast <description>。job 重跑幂等:Release 已存在则改走资产上传。
+          # 同一份内容随后进 appcast <description>。job 重跑幂等:Release 已存在则改走资产上传,
+          # 并用注释重写正文(挪过 tag 注释重跑时,Release 页跟着更正)。
           set -euo pipefail
           NOTES_FILE="release-notes.txt"
+          # 只有注释 tag 的 %(contents) 才是更新说明;轻量 tag 取到的是提交说明,直接拦下。
+          [ "$(git cat-file -t "$TAG")" = "tag" ] || {
+            echo "::error::tag $TAG is not an annotated tag (git tag -a); Release notes would be the commit message"
+            exit 1
+          }
           git tag -l --format='%(contents)' "$TAG" > "$NOTES_FILE"
           INSTALLER_NAME="$(basename "$INSTALLER_PATH")"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "release $TAG already exists, uploading installer only"
+            echo "release $TAG already exists, uploading installer and refreshing the notes"
+            gh release edit "$TAG" --notes-file "$NOTES_FILE" --repo "$GITHUB_REPOSITORY"
             gh release upload "$TAG" "$INSTALLER_PATH" --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" "$INSTALLER_PATH" \

@@ -32,4 +32,4 @@
 4. 防滥用:per-IP 限流 5/min+域校验;隐私白名单延续。✅(跨 IP 限流测+白名单构造排他)
 5. 全门:go 全绿+flutter 全绿+analyze+client-e2e(proto 变更过 server 门)。✅(67 包/1935/436/14 套件)
 
-## status: done(R15 两 sprint 收官=release 功能 done;**发版待用户**:①server 先部署[F42 新端点+feedback 表迁移自动] ②GitHub Secrets 配置 FEEDBACK_EMAIL ③tag 推送走 release.yml 流水线 —— 离线邮件通道在 Secret 配置前走「未配置」降级,在线通道不受影响)
+## status: done(R15 两 sprint 收官=release 功能 done;**发版:客户端代码已随 v1.0.9 发布(2026-09-22);前两项是否做完待用户确认(2026-12-27 补记)**:①server 先部署[F42 新端点+feedback 表迁移自动] ②GitHub Secrets 配置 FEEDBACK_EMAIL ③tag 推送走 release.yml 流水线(已完成,v1.0.9 起) —— 离线邮件通道在 Secret 配置前走「未配置」降级,在线通道不受影响)
