@@ -87,7 +87,13 @@ void main() {
         TransactionEntry(accountId: 'loan', debitCents: 107518, creditCents: 0),
         TransactionEntry(accountId: 'int', debitCents: 3721, creditCents: 0),
         TransactionEntry(accountId: 'sav', debitCents: 0, creditCents: 108173),
-        TransactionEntry(accountId: 'disc', debitCents: 0, creditCents: 3066),
+        // 生产给优惠腿写的说明(F86:贷方只认「利息」两个字的说明,这条不被误认)。
+        // 生产给优惠腿写的说明(F86:贷方只认「利息」两个字的说明,这条不被误认)。
+        TransactionEntry(
+            accountId: 'disc',
+            debitCents: 0,
+            creditCents: 3066,
+            note: '贷款利息优惠'),
       ]),
       accountOf,
     );

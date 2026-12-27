@@ -496,6 +496,41 @@ void main() {
       ]);
     });
 
+    test('期表的利息是 0、应还却大于本金:差额进利息收入', () async {
+      final d = await makeReceivable(twoPeriods);
+      // 利息 0.00,应还改成 4,300.00(本金 4,000.00,差 300.00)。
+      await database.debtDao.updateScheduleEntry(
+          db.PaymentScheduleEntriesCompanion(
+        id: Value((await period(d.id, 0)).id),
+        interestCents: const Value(0),
+        totalCents: const Value(430000),
+      ));
+      await pay(d.id, 0);
+      final income = await interestAccount();
+      expect((await txnOf(d.id, 0)).legs, [
+        ('acc-recv', 430000, 0, ''),
+        ('acc-lent', 0, 400000, ''),
+        (income.id, 0, 30000, '利息'),
+      ]);
+    });
+
+    test('应还小于本金的期次:两腿记成应还全额,不记不了账', () async {
+      final d = await makeReceivable(twoPeriods);
+      // 应还改成 3,000.00(本金 4,000.00、利息 250.00 都没动)。
+      await database.debtDao.updateScheduleEntry(
+          db.PaymentScheduleEntriesCompanion(
+        id: Value((await period(d.id, 0)).id),
+        totalCents: const Value(300000),
+      ));
+      await pay(d.id, 0);
+      expect((await txnOf(d.id, 0)).legs, [
+        ('acc-recv', 300000, 0, ''),
+        ('acc-lent', 0, 300000, ''),
+      ]);
+      expect(await accountsNamed('利息收入'), isEmpty);
+      expect(await balance('acc-lent'), 700000);
+    });
+
     test('删除一笔普通的收款交易:三个账户回到收款前,期次仍算已还', () async {
       final d = await makeReceivable(twoPeriods);
       await pay(d.id, 0);

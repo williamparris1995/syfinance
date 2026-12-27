@@ -93,7 +93,7 @@ void main() {
         reason: '期次总额 = 本金 + 利息');
   });
 
-  testWidgets('收链②收回第一期:资金 +期次总额 / 应收 −期次总额 / 期次已还持久化',
+  testWidgets('收链②收回第一期:资金 +期次总额 / 应收 −本金 / 利息收入 +利息 / 期次已还持久化',
       (t) async {
     final beforeFunds = await balanceOf(db, fundsId); // 194,000.00
     final beforeRecv = await balanceOf(db, recvId); // 6,000.00

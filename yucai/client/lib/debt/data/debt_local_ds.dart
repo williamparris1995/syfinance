@@ -912,11 +912,20 @@ class DebtLocalDataSource {
       // 利息在贷方:借出款户只减本金、利息进「利息收入」。
       final discountCents = isBorrowedIn ? entry.discountCents : 0;
       final cashCents = entry.totalCents - discountCents - subsidyCents;
-      final interestAcct = entry.interestCents <= 0
-          ? null
-          : isBorrowedIn
+      // F86:借出方向把「应还」拆成本金段与利息段,两段相加恒等于应还——利息
+      // 段 = max(应还 − 本金, 0),本金段 = 应还 − 利息段。期表自洽时就是这一
+      // 期的本金与利息;期表被改得不自洽(利息是 0 而应还大于本金,或应还小于
+      // 本金)时分录仍然相平,收款照常成功。
+      final receivableInterest = entry.totalCents > entry.principalCents
+          ? entry.totalCents - entry.principalCents
+          : 0;
+      final interestAcct = isBorrowedIn
+          ? (entry.interestCents > 0
               ? await _ensureLoanInterestAccount(markPending: markPending)
-              : await _ensureInterestIncomeAccount(markPending: markPending);
+              : null)
+          : (receivableInterest > 0
+              ? await _ensureInterestIncomeAccount(markPending: markPending)
+              : null);
       final discountAcct = discountCents > 0
           ? await _ensureLoanDiscountAccount(markPending: markPending)
           : null;
@@ -937,23 +946,22 @@ class DebtLocalDataSource {
               debitCents: 0,
               creditCents: cashCents),
         ] else ...[
-          // F86:借出方向三腿——借 收款账户(应还全额)/ 贷 借出款户(本金)/
-          // 贷 利息收入(利息),0 元的腿不写。利息腿取「应还 − 本金」:期表
-          // 自洽时等于这一期的利息,被改得不自洽时分录仍然相平。
+          // F86:借出方向——借 收款账户(应还全额)/ 贷 借出款户(本金段)/
+          // 贷 利息收入(利息段,说明「利息」),0 元的腿不写。
           TransactionEntry(
               accountId: fromAccountId,
               debitCents: entry.totalCents,
               creditCents: 0),
-          if (entry.principalCents > 0)
+          if (entry.totalCents - receivableInterest > 0)
             TransactionEntry(
                 accountId: row.accountId,
                 debitCents: 0,
-                creditCents: entry.principalCents),
-          if (entry.interestCents > 0)
+                creditCents: entry.totalCents - receivableInterest),
+          if (receivableInterest > 0)
             TransactionEntry(
                 accountId: interestAcct!,
                 debitCents: 0,
-                creditCents: entry.totalCents - entry.principalCents,
+                creditCents: receivableInterest,
                 note: '利息'),
         ],
         if (discountCents > 0)
