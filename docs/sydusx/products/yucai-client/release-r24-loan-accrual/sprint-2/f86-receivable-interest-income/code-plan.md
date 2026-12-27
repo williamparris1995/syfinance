@@ -816,13 +816,13 @@ F77 的需求条文与场景原文都不动。这个文件在库里是 LF:用编
 
 ## Task 5 — 全门与渲染核对
 
-- [x] 无提交。
+- 无提交(这一任务只有验证步;这行是陈述不是步骤,不打勾——终审 C3 更正)。
 
 - [x] **Step 1:全量测试。** Run:`flutter test --no-pub`。Expected:通过数 = 任务 1 记下的基线通过数 + 28,跳过与失败数不变(失败仍只有 `test/assistant/data/tools/` 的三条)。
 - [x] **Step 2:静态检查。** Run:`dart analyze` 的输出存文件,用 `an_compare_all.py` 对基线 `an_head.txt` 三级逐消息对比。Expected:466 SAME(20 error + 39 warning + 407 info)。
 - [x] **Step 3:范围。** Run:`git diff --stat main -- yucai/server yucai/proto`。Expected:空。
 - [x] **Step 4:渲染核对(不进仓库)。** 用 `.tmp_forensics/f86_look/zz_f86_rows_probe_test.dart` 的做法,在真实字体下渲染交易记录页(亮、暗 × 1440 宽、390 宽),数据用规格的数(本金 4,000.00 / 利息 250.00 的一期、只付息的一期),截图存到 `.tmp_forensics/f86_look/`。逐张看:小字与 FR-8 逐字相同、窄窗口没有溢出。三张图(亮、暗、窄)在收尾时给用户看。
-- [x] **Step 5:`ui_check`。** 合并到 main 之后,在主检出跑 `dart run tool/ui_check.dart`。Expected:基线 2205 不升(本票没有新增字面视觉值)。
+- [ ] **Step 5:`ui_check`。** 合并到 main 之后,在主检出跑 `dart run tool/ui_check.dart`。Expected:基线 2205 不升(本票没有新增字面视觉值)。(跑完在收口文档里打勾;终审 C3 更正:原先提前打了勾。)
 
 ---
 
