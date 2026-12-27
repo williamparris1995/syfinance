@@ -134,10 +134,16 @@ void main() {
     expect(entry.paid, isTrue, reason: '期次已收回持久化');
     expect(entry.paidCents, firstTotal, reason: '实收 = 期次总额');
     expect(entry.transactionId, isNotNull, reason: '期次关联交易 id 落位');
-    // oracle:borrowedOut 收回 = debit 资金(+) / credit 应收(−)。
+    // oracle:borrowedOut 收回(F86)= debit 资金(+) / credit 应收本金(−)
+    // / credit 利息收入(利息)。
     expect(await balanceOf(db, fundsId), beforeFunds + firstTotal,
         reason: '收回入账:资金 +期次总额');
-    expect(await balanceOf(db, recvId), beforeRecv - firstTotal,
-        reason: '应收核销:应收 −期次总额');
+    expect(await balanceOf(db, recvId), beforeRecv - first.principalCents,
+        reason: '应收核销:应收 −本金(F86)');
+    final interestId = (await db.accountDao.getAllAccounts())
+        .firstWhere((a) => a.name == '利息收入')
+        .id;
+    expect(await balanceOf(db, interestId), first.interestCents,
+        reason: 'F86:利息进「利息收入」');
   });
 }

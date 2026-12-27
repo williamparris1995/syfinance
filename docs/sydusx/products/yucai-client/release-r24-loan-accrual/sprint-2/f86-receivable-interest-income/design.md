@@ -21,7 +21,7 @@ status: approved(2026-12-27;用户过目规格与设计后批准,连同五条做
 - 列表的归类(`txn_flavour.dart`):两条腿都是资产类是「转账」,任一条腿是收入类就是「收入」;金额是借方合计;月度收支统计数的是记到收入类账户的贷方。
 - 本机净资产(`holding_local_ds.dart`)只把借入方向的债务算作负债,借出款通过账户余额进净资产。
 - 服务端(`debt_handler.go` 的 `buildPaymentEntries`)对借出方向是两腿本息合记;本票服务端零改动。
-- 钉着旧记法的测试:`debt_early_settlement_test.dart`(借出款结清后借出款账户 −195833、两条分录)和 `early_settlement_chain_test.dart`(同上)。`debt_local_ds_test.dart`、`portfolio_local_ds_test.dart`、`debt_repository_impl_test.dart` 里有借出方向的收款用例;真壳端到端里有五个文件带借出款(不在全量门里)。
+- 钉着旧记法的测试:`debt_early_settlement_test.dart`(借出款结清后借出款账户 −195833、两条分录)和 `early_settlement_chain_test.dart`(同上)。`debt_local_ds_test.dart`、`portfolio_local_ds_test.dart`、`debt_repository_impl_test.dart` 里只有借出方向的建贷、列表用例,没有收款,不用改;真壳端到端里钉着借出款收款余额的是 `link_receivable_collect_test.dart` 和 `ui_collect_form_test.dart`(不在全量门里)。
 
 约束:
 
@@ -64,32 +64,32 @@ C——先把两个方向各处的分录构造抽成共用函数,再在共用函
 
 ## Decisions
 
-- D1 每期收款:借出方向三腿。日期、说明、期次的已还金额(本金 + 利息)、挂到交易上,都与现在相同。本金为 0 的期次(只付息)不写借出款账户那一腿;利息为 0 的期次不写利息那一腿,此时两腿与改之前逐字相同。
+- D1 每期收款:借出方向三腿。日期、说明、期次的已还金额(本金 + 利息)、挂到交易上,都与现在相同。本金为 0 的期次(只付息)不写借出款账户那一腿;利息为 0 的期次不写利息那一腿,此时两腿与改之前逐字相同。利息腿的金额取「应还 − 本金」——期表自洽时等于这一期的利息;期表被改得不自洽时收款照常成功、分录仍然相平(实现计划 Review focus 第 1 条,用户批准计划时一并认可)。
 - D2 提前结清:同一套。借 收款账户(剩余本金 + 结清利息)/ 贷 借出款账户(剩余本金)/ 贷「利息收入」(结清利息);结清利息为 0 时不写利息腿。期次置已还、挂交易、结清标记、撤销都不变。
 - D3「利息收入」账户:收入类、个人、人民币、期初余额 0,分类照「贷款利息优惠」的写法;库里已有同名同类型的就用它,同名但类型不是收入的不算;登录离线时新建的带待上传标记。
 - D4 行上摘要:贷方只认说明「利息」,不按账户认——否则用户手记到「利息收入」的银行存款利息也会被当成还款摘要。借方的识别规则原样保留(说明「利息」,或支出类的「贷款利息」)。只付息的期次显示「本金 ¥0.00 · 利息 ¥…」(用户看过图)。
 - D5 F77 规格的 FR-6 下加一条 2026-12-27 的勘误,原文不改:F86 起借出款账户余额 0.00、利息收入 +1,958.33。钉着旧结论的测试随本票改期望值。
 - D6 不做迁移、不改历史交易:用户库里没有已收的借出款期次(2026-12-27 在备份副本上数过),升级后不会出现同一笔借出款里有的期次两腿、有的三腿;别的库即使有,F77 的 FR-7 也规定原样保留。
 - D7 列表的类型标签:有利息的收款行从此是「收入」(改前是「转账」),金额仍是全额。用户裁定接受。
-- D8 净资产:借出款通过账户余额进净资产,利息进收入之后,收到的利息使净资产增加(改前不增加)。这是「利息是收入」的直接结果,本票不另定净资产的口径(负债口径另有票)。带借出款收款的净资产用例,期望值按新记法重算。
+- D8 净资产:借出款通过账户余额进净资产,利息进收入之后,收到的利息使净资产增加(改前不增加)。这是「利息是收入」的直接结果,本票不另定净资产的口径(负债口径另有票)。库里没有带借出款收款的净资产用例,不用改。
 
 ## 改动点
 
 - `yucai/client/lib/debt/data/debt_local_ds.dart`:`recordPayment` 与 `settleDebt` 的借出分支(D1、D2);新增 `_ensureInterestIncomeAccount`,与另外三个同款函数一起走新的私有助手(D3)。
 - `yucai/client/lib/transaction/presentation/widgets/txn_split_summary.dart`:`txnSplitOf` 的识别规则(D4),头注同步;`txnSplitLabel` 与两个行部件不动。
 - 文档:`sprint-1/f77-early-payoff/spec.md` 的 FR-6 下加勘误(D5)。
-- 测试(先红后绿;期望值按 GIVEN 与条文重算):`txn_split_summary_test.dart` 加借出方向的用例;`debt_local_ds_test.dart` 加三种期次、账户的三种情形、余额与月度收支;`debt_early_settlement_test.dart` 加带利息的结清、撤销、利息为 0,改掉 −195833;`debt_repository_impl_test.dart` 钉住登录在线时仍走远端;备份往返照 F77 的写法加一条;行部件的测试钉住宽表行与卡片行的小字。
+- 测试(先红后绿;期望值按 GIVEN 与条文重算):`txn_split_summary_test.dart` 加借出方向的用例,新文件 `txn_list_receivable_summary_test.dart` 钉住宽表行与卡片行的小字;新文件 `receivable_interest_split_test.dart` 覆盖三种期次、账户的三种情形、余额、月度收支、升级前后、备份往返,以及带利息的结清、撤销、利息为 0;`debt_early_settlement_test.dart` 和 `early_settlement_chain_test.dart` 改掉 −195833;`offline_routing_test.dart` 钉住登录在线时仍走远端;两个真壳端到端文件的余额断言改成应收只减本金。
 
 ## 需求覆盖
 
 | 需求 | 落在哪 | 怎么验 |
 | --- | --- | --- |
-| FR-1 每期收款的分录 | `recordPayment` 借出分支 | `debt_local_ds_test.dart` |
-| FR-2 利息收入账户 | `_ensureInterestIncomeAccount` | `debt_local_ds_test.dart` |
-| FR-3 借出款账户余额 | 余额由分录决定,不改余额代码 | `debt_local_ds_test.dart` |
-| FR-4 收支统计 | 现有的月度统计读分录 | `debt_local_ds_test.dart` |
+| FR-1 每期收款的分录 | `recordPayment` 借出分支 | `receivable_interest_split_test.dart` |
+| FR-2 利息收入账户 | `_ensureInterestIncomeAccount` | `receivable_interest_split_test.dart` |
+| FR-3 借出款账户余额 | 余额由分录决定,不改余额代码 | `receivable_interest_split_test.dart` |
+| FR-4 收支统计 | 现有的月度统计读分录 | `receivable_interest_split_test.dart` |
 | FR-5 提前结清与撤销 | `settleDebt` 借出分支;撤销不变 | `debt_early_settlement_test.dart` |
-| FR-6 登录在线不变 | 路由不动 | `debt_repository_impl_test.dart` |
+| FR-6 登录在线不变 | 路由不动 | `offline_routing_test.dart` |
 | FR-7 历史不重写 | 没有迁移 | 升级前后的用例 |
 | FR-8 行上摘要 | `txnSplitOf` | `txn_split_summary_test.dart`、行部件测试、渲染核对(1440 宽与 390 宽,亮暗) |
 | F77 FR-6(改写) | `settleDebt` 加规格勘误 | `debt_early_settlement_test.dart` |

@@ -34,6 +34,8 @@ void main() {
     'disc': _acct('disc', '贷款利息优惠', AccountType.income),
     'sub': _acct('sub', '财政贴息', AccountType.income),
     'sav': _acct('sav', '工商银行储蓄卡', AccountType.asset),
+    'inc': _acct('inc', '利息收入', AccountType.income),
+    'recv': _acct('recv', '借出款', AccountType.asset),
   };
   Account? accountOf(String id) => accounts[id];
 
@@ -85,7 +87,13 @@ void main() {
         TransactionEntry(accountId: 'loan', debitCents: 107518, creditCents: 0),
         TransactionEntry(accountId: 'int', debitCents: 3721, creditCents: 0),
         TransactionEntry(accountId: 'sav', debitCents: 0, creditCents: 108173),
-        TransactionEntry(accountId: 'disc', debitCents: 0, creditCents: 3066),
+        // 生产给优惠腿写的说明(F86:贷方只认「利息」两个字的说明,这条不被误认)。
+        // 生产给优惠腿写的说明(F86:贷方只认「利息」两个字的说明,这条不被误认)。
+        TransactionEntry(
+            accountId: 'disc',
+            debitCents: 0,
+            creditCents: 3066,
+            note: '贷款利息优惠'),
       ]),
       accountOf,
     );
@@ -103,5 +111,67 @@ void main() {
     expect(
         txnSplitLabel((principal: 84193, interest: 747, discount: 0, subsidy: 211), '¥'),
         '本金 ¥841.93 · 利息 ¥7.47 · 贴息 ¥2.11');
+  });
+
+  test('F86 借出款收款:贷方说明「利息」的腿算利息,本金 = 借方合计 − 利息', () {
+    final s = txnSplitOf(
+      _txn(const [
+        TransactionEntry(accountId: 'sav', debitCents: 425000, creditCents: 0),
+        TransactionEntry(accountId: 'recv', debitCents: 0, creditCents: 400000),
+        TransactionEntry(
+            accountId: 'inc', debitCents: 0, creditCents: 25000, note: '利息'),
+      ]),
+      accountOf,
+    );
+    expect((s!.principal, s.interest, s.discount, s.subsidy),
+        (400000, 25000, 0, 0));
+    expect(txnSplitLabel(s, '¥'), '本金 ¥4000.00 · 利息 ¥250.00');
+  });
+
+  test('F86 只付息的一期:本金 ¥0.00 · 利息 ¥250.00', () {
+    final s = txnSplitOf(
+      _txn(const [
+        TransactionEntry(accountId: 'sav', debitCents: 25000, creditCents: 0),
+        TransactionEntry(
+            accountId: 'inc', debitCents: 0, creditCents: 25000, note: '利息'),
+      ]),
+      accountOf,
+    );
+    expect(txnSplitLabel(s!, '¥'), '本金 ¥0.00 · 利息 ¥250.00');
+  });
+
+  test('F86 无息的收款(两腿都是资产类账户)→ null', () {
+    final s = txnSplitOf(
+      _txn(const [
+        TransactionEntry(accountId: 'sav', debitCents: 1000000, creditCents: 0),
+        TransactionEntry(accountId: 'recv', debitCents: 0, creditCents: 1000000),
+      ]),
+      accountOf,
+    );
+    expect(s, isNull);
+  });
+
+  test('F86 带利息的提前结清:本金 ¥6000.00 · 利息 ¥200.00', () {
+    final s = txnSplitOf(
+      _txn(const [
+        TransactionEntry(accountId: 'sav', debitCents: 620000, creditCents: 0),
+        TransactionEntry(accountId: 'recv', debitCents: 0, creditCents: 600000),
+        TransactionEntry(
+            accountId: 'inc', debitCents: 0, creditCents: 20000, note: '利息'),
+      ]),
+      accountOf,
+    );
+    expect(txnSplitLabel(s!, '¥'), '本金 ¥6000.00 · 利息 ¥200.00');
+  });
+
+  test('F86 贷方只认说明「利息」,不按账户认:记到「利息收入」的存款利息不带摘要', () {
+    final s = txnSplitOf(
+      _txn(const [
+        TransactionEntry(accountId: 'sav', debitCents: 500, creditCents: 0),
+        TransactionEntry(accountId: 'inc', debitCents: 0, creditCents: 500),
+      ]),
+      accountOf,
+    );
+    expect(s, isNull);
   });
 }

@@ -93,7 +93,7 @@ void main() {
         reason: '期次总额 = 本金 + 利息');
   });
 
-  testWidgets('收链②收回第一期:资金 +期次总额 / 应收 −期次总额 / 期次已还持久化',
+  testWidgets('收链②收回第一期:资金 +期次总额 / 应收 −本金 / 利息收入 +利息 / 期次已还持久化',
       (t) async {
     final beforeFunds = await balanceOf(db, fundsId); // 194,000.00
     final beforeRecv = await balanceOf(db, recvId); // 6,000.00
@@ -111,11 +111,17 @@ void main() {
       fromAccountId: fundsId, // 收回到账账户
     );
 
-    // 复式入账(borrowedOut 收回):debit 资金(+) + credit 应收(−)。
+    // 复式入账(borrowedOut 收回,F86):debit 资金(+) / credit 应收本金(−)
+    // / credit 利息收入(利息)。
     expect(await balanceOf(db, fundsId), beforeFunds + first.totalCents,
         reason: '收回入账:资金 +期次总额');
-    expect(await balanceOf(db, recvId), beforeRecv - first.totalCents,
-        reason: '应收核销:应收 −期次总额');
+    expect(await balanceOf(db, recvId), beforeRecv - first.principalCents,
+        reason: '应收核销:应收 −本金(F86)');
+    final interestId = (await db.accountDao.getAllAccounts())
+        .firstWhere((a) => a.name == '利息收入')
+        .id;
+    expect(await balanceOf(db, interestId), first.interestCents,
+        reason: 'F86:利息进「利息收入」');
 
     // 期次状态持久化 + 关联交易落位。
     final after = await db.debtDao.getScheduleByDebt(debtId);

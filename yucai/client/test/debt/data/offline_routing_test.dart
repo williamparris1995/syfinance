@@ -264,4 +264,29 @@ void main() {
     expect(row!.settlementTxnId, isNull);
     expect(await txnCount(), txnBefore);
   });
+
+  // F86(FR-6):登录在线收借出款的一期仍由服务端记账,客户端不自己记三腿。
+  test('F86:登录在线收借出款的一期 → 仍走远端,本机不记', () async {
+    tracker.isGuest = false; // 绑定且在线 → boundRemote
+    when(() => remote.recordPayment(
+          debtId: any(named: 'debtId'),
+          scheduleEntryId: any(named: 'scheduleEntryId'),
+          fromAccountId: any(named: 'fromAccountId'),
+        )).thenAnswer((_) async => PaymentEntry(
+            id: 'e1',
+            paymentDate: DateTime(2027, 6, 30),
+            principalCents: 400000,
+            interestCents: 25000,
+            totalCents: 425000,
+            paid: true,
+            paidCents: 425000,
+            transactionId: 't-remote',
+          ));
+    final result = await repo.recordPayment(
+        debtId: 'd1', scheduleEntryId: 'e1', fromAccountId: 'acc-recv');
+    expect(result.isRight(), isTrue);
+    verify(() => remote.recordPayment(
+        debtId: 'd1', scheduleEntryId: 'e1', fromAccountId: 'acc-recv')).called(1);
+    expect(await database.select(database.transactions).get(), isEmpty);
+  });
 }
