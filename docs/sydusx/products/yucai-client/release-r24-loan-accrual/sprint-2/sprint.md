@@ -8,6 +8,6 @@
 
 ## Features
 
-- [ ] **F86 借出款利息记成收入** — 借出款每期收款与提前结清(F77)收到的钱拆成两段:本金冲减借出款账户,利息记进收入账户;无息期次不产生利息腿。(依赖 F76 的期表利息与 F77 的提前结清;2026-12-27 立项,同日规格与设计经用户批准,见 [feature.md](f86-receivable-interest-income/feature.md))
+- [x] **F86 借出款利息记成收入** — 借出款每期收款与提前结清(F77)收到的钱拆成两段:本金冲减借出款账户,利息记进收入账户;无息期次不产生利息腿。(依赖 F76 的期表利息与 F77 的提前结清;2026-12-27 立项,同日规格与设计经用户批准,见 [feature.md](f86-receivable-interest-income/feature.md);2026-12-27 完成,本地合并提交 c0d1618e,记录见 [code-ledger.md](f86-receivable-interest-income/code-ledger.md))
 
-## status: pending
+## status: done(F86 ✅,2026-12-27——R24 sprint-2 收官)
