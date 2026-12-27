@@ -216,12 +216,12 @@ void main() {
     registerFallbackValue(SummaryScope.month);
   });
 
-  setUp(() {
-    getIt.reset();
+  setUp(() async {
+    await getIt.reset();
   });
 
-  tearDown(() {
-    getIt.reset();
+  tearDown(() async {
+    await getIt.reset();
   });
 
   testWidgets('导入存档通知(bump)→ 重跑 initState 同组加载(账户/净资产/摘要)',

@@ -59,7 +59,7 @@ void main() {
   setUp(() => database = db.AppDatabase(NativeDatabase.memory()));
   tearDown(() async {
     await database.close();
-    getIt.reset();
+    await getIt.reset();
   });
 
   Future<void> insertAccount(String id,

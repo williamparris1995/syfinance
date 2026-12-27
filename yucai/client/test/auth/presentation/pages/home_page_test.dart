@@ -484,8 +484,8 @@ void main() {
     registerFallbackValue(SummaryScope.month);
   });
 
-  setUp(() {
-    getIt.reset();
+  setUp(() async {
+    await getIt.reset();
   });
 
   tearDown(() {

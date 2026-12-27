@@ -119,7 +119,7 @@ void main() {
 
   tearDown(() async {
     await database.close();
-    getIt.reset();
+    await getIt.reset();
   });
 
   test('boundRemote + NetworkFailure → 降级落本地(数据不丢)', () async {

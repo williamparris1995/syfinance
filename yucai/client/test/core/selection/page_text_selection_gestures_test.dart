@@ -179,7 +179,9 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('嵌在页面里的网格里的文字长按不选(框架如此,已知的一处不一致)', (t) async {
+  // Flutter 3.44.1 上这条钉的是「长按不选」:默认(安卓)变体下网格里的文字长按没有选区,按 Windows 变体重跑时长按之后出工具条——F82 记成已知的一处不一致、2026-12-16 裁定不立票。
+  // Flutter 3.50.4 起两个变体一致:长按也选中手指下的那一个字,与页面别处相同。
+  testWidgets('嵌在页面里的网格里的文字长按也选:选中手指下的那一个字,工具条上是「复制」「全选」', (t) async {
     installClipboardMock(t);
     resumeLifecycle(t);
     await t.pumpWidget(MaterialApp(
@@ -197,8 +199,10 @@ void main() {
     ));
     await t.pump();
     await longPressAt(t, charPointAt(t, find.text('账户卡上的文字'), 2));
-    expect(pageControllerOf(t).hasSelection, isFalse);
-    expect(toolbar(), findsNothing);
+    final PageSelectionController controller = pageControllerOf(t);
+    expect(selectedTexts(controller), '的');
+    expect(toolbar(), findsOneWidget);
+    expect(toolbarLabels(t), <String?>['复制', '全选']);
     expect(t.takeException(), isNull);
   });
 

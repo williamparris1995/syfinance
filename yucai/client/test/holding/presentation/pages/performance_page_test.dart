@@ -130,8 +130,8 @@ void _stubPerfEmpty(_MockHoldingRepo repo) {
 void main() {
   final getIt = GetIt.instance;
 
-  setUp(() {
-    getIt.reset();
+  setUp(() async {
+    await getIt.reset();
   });
 
   tearDown(() {

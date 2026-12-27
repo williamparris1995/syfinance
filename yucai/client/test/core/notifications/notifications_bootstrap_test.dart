@@ -38,7 +38,7 @@ void main() {
     if (getIt.isRegistered<DueCandidateProvider>()) {
       await getIt<DueCandidateProvider>().dispose();
     }
-    getIt.reset();
+    await getIt.reset();
   });
 
   /// 种子:1 笔窗口内未付期次(e1,3 天后)+ 1 笔窗口外(e2,30 天后)。

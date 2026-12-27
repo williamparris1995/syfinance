@@ -124,7 +124,7 @@ void main() {
     await bloc.close();
     await online.close();
     await database.close();
-    getIt.reset();
+    await getIt.reset();
   });
 
   Future<void> until(bool Function() cond) async {

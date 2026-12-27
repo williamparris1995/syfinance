@@ -242,8 +242,8 @@ void main() {
     ));
   });
 
-  setUp(() {
-    getIt.reset();
+  setUp(() async {
+    await getIt.reset();
     final accountRepo = _MockAccountRepo();
     final txnRepo = _MockTxnRepo();
     final debtRepo = _MockDebtRepo();

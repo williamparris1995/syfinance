@@ -201,11 +201,11 @@ void main() {
   late _FakeArchiveImporter importer;
   late DataRefreshNotifier notifier;
 
-  setUp(() {
+  setUp(() async {
     authRemote = _MockAuthRemote();
     importer = _FakeArchiveImporter();
     notifier = DataRefreshNotifier();
-    getIt.reset();
+    await getIt.reset();
     getIt.registerSingleton<ArchiveImporter>(importer);
     getIt.registerSingleton<DataRefreshNotifier>(notifier);
     // SettingsPage reads TraySettings from getIt (F22 窗口与提醒)。
@@ -213,8 +213,8 @@ void main() {
     registerFallbackValue('');
   });
 
-  tearDown(() {
-    getIt.reset();
+  tearDown(() async {
+    await getIt.reset();
   });
 
   Widget harness() => MaterialApp(

@@ -40,7 +40,7 @@ MockTagRepo tagRepo() => getIt<TagRepository>() as MockTagRepo;
 
 Future<void> closeMirrorDb(db.AppDatabase database) async {
   await database.close();
-  getIt.reset();
+  await getIt.reset();
 }
 
 /// 本机一笔交易:头行(描述是 `d-<id>`、版本 1)加两条平衡的分录

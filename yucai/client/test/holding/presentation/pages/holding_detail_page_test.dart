@@ -181,8 +181,8 @@ final _trades = [
 void main() {
   final getIt = GetIt.instance;
 
-  setUp(() {
-    getIt.reset();
+  setUp(() async {
+    await getIt.reset();
     // Task 12 D-currency:HoldingDetailPage field-init 经 getIt 读 base。
     // 全局注册 fake(默认 CNY);_harness [baseCurrency] 覆盖仅 D-currency 专项
     // 测试需(它在 pumpWidget 前 unregister + 重注册 USD)。

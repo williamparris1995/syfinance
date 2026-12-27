@@ -90,9 +90,9 @@ void main() {
   late db.AppDatabase database;
 
   setUp(() => database = db.AppDatabase(NativeDatabase.memory()));
-  tearDown(() {
-    database.close();
-    getIt.reset();
+  tearDown(() async {
+    await database.close();
+    await getIt.reset();
   });
 
   group('BoundMirror(debt 全量重建)keep-existing', () {

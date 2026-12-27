@@ -366,7 +366,7 @@ void main() {
   late DebtBloc bloc;
 
   setUp(() async {
-    getIt.reset();
+    await getIt.reset();
     getIt.registerLazySingleton<DataRefreshNotifier>(DataRefreshNotifier.new);
     dir = await Directory.systemTemp.createTemp('yucai_f75_chain');
     rig = Rig(File('${dir.path}/yucai.db'));
@@ -378,7 +378,7 @@ void main() {
     await bloc.close();
     await rig.database.close();
     dir.deleteSync(recursive: true);
-    getIt.reset();
+    await getIt.reset();
   });
 
   /// 在真实时钟里建状态层(事件处理跟着创建时的时钟走)。

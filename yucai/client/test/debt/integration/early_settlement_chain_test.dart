@@ -310,7 +310,7 @@ void main() {
   final blocs = <DebtBloc>[];
 
   setUp(() async {
-    getIt.reset();
+    await getIt.reset();
     getIt.registerLazySingleton<DataRefreshNotifier>(DataRefreshNotifier.new);
     dir = await Directory.systemTemp.createTemp('yucai_f77_chain');
     rig = Rig(File('${dir.path}/yucai.db'));
@@ -324,7 +324,7 @@ void main() {
     blocs.clear();
     await rig.database.close();
     dir.deleteSync(recursive: true);
-    getIt.reset();
+    await getIt.reset();
   });
 
   testWidgets('微粒贷还了一期后结清,再删除结清交易(U-1、U-7)', (t) async {
