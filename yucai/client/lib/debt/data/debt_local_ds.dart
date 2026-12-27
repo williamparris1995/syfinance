@@ -55,7 +55,8 @@ void applyInterestWaiver(
 ///
 /// Double-entry linkage mirrors the server (debt_handler.go:450-462 and
 /// buildCreateEntries): repayment borrowedIn = credit from + debit debt
-/// account, repayment borrowedOut = debit from + credit debt account;
+/// account, repayment borrowedOut = debit from + credit debt account
+/// (principal) + credit interest income (F86, local path only);
 /// borrowedOut create = credit source (cash−) + debit receivable+.
 @LazySingleton()
 class DebtLocalDataSource {
@@ -633,25 +634,8 @@ class DebtLocalDataSource {
 
   /// 兜底补建系统权益户「历史还款结转」(幂等:同名+同类型复用)。
   Future<String> _ensureSettlementAccount({bool markPending = false}) async {
-    const name = '历史还款结转';
-    const wantType = 3; // AccountType.equity
-    final existing = await _database.select(_database.accounts).get();
-    final match = existing
-        .where((a) => a.name == name && a.accountType == wantType)
-        .firstOrNull;
-    if (match != null) return match.id;
-    final created = await _accounts.create(
-      CreateAccountParams(
-        name: name,
-        accountType: acct_vo.AccountType.equity,
-        category: acct_vo.AccountCategory.otherAsset,
-        currencyCode: 'CNY',
-        initialBalanceCents: 0,
-        ownership: acct_vo.Ownership.personal,
-      ),
-      markPending: markPending,
-    );
-    return created.id;
+    return _ensureNamedAccount(acct_vo.AccountType.equity, '历史还款结转',
+        markPending: markPending);
   }
 
   /// 「贷款利息」费用户(本金/利息分腿,2026-10-26 用户定案):还款借方
@@ -659,17 +643,34 @@ class DebtLocalDataSource {
   /// create 口径照 [_ensureSettlementAccount](名字+账户类型匹配;历史库
   /// 由数据补丁预建,代码兜底新建,幂等)。
   Future<String> _ensureLoanInterestAccount({bool markPending = false}) async {
-    const name = '贷款利息';
-    const wantType = 5; // AccountType.expense
+    return _ensureNamedAccount(acct_vo.AccountType.expense, '贷款利息',
+        markPending: markPending);
+  }
+
+  /// 「贷款利息优惠」收入户(v15 银行计划表口径):期表优惠/银行利率券
+  /// 的减免收入腿(与政策性「财政贴息」分列)。find-or-create 同
+  /// [_ensureLoanInterestAccount] 口径。
+  Future<String> _ensureLoanDiscountAccount({bool markPending = false}) async {
+    return _ensureNamedAccount(acct_vo.AccountType.income, '贷款利息优惠',
+        markPending: markPending);
+  }
+
+  /// 按名字加账户类型找账户,找不到才建(四个自动账户共用;幂等)。账户表里
+  /// 的类型列存的是枚举下标加一,与 [AccountLocalDataSource] 的写法一致。
+  Future<String> _ensureNamedAccount(
+    acct_vo.AccountType type,
+    String name, {
+    bool markPending = false,
+  }) async {
     final existing = await _database.select(_database.accounts).get();
     final match = existing
-        .where((a) => a.name == name && a.accountType == wantType)
+        .where((a) => a.name == name && a.accountType == type.index + 1)
         .firstOrNull;
     if (match != null) return match.id;
     final created = await _accounts.create(
       CreateAccountParams(
         name: name,
-        accountType: acct_vo.AccountType.expense,
+        accountType: type,
         category: acct_vo.AccountCategory.otherAsset,
         currencyCode: 'CNY',
         initialBalanceCents: 0,
@@ -680,30 +681,12 @@ class DebtLocalDataSource {
     return created.id;
   }
 
-  /// 「贷款利息优惠」收入户(v15 银行计划表口径):期表优惠/银行利率券
-  /// 的减免收入腿(与政策性「财政贴息」分列)。find-or-create 同
+  /// 「利息收入」收入户(F86):借出款每期收款与提前结清的利息腿入此账户
+  /// (与借入方向的「贷款利息」支出户对称)。find-or-create 同
   /// [_ensureLoanInterestAccount] 口径。
-  Future<String> _ensureLoanDiscountAccount({bool markPending = false}) async {
-    const name = '贷款利息优惠';
-    const wantType = 4; // AccountType.income
-    final existing = await _database.select(_database.accounts).get();
-    final match = existing
-        .where((a) => a.name == name && a.accountType == wantType)
-        .firstOrNull;
-    if (match != null) return match.id;
-    final created = await _accounts.create(
-      CreateAccountParams(
-        name: name,
-        accountType: acct_vo.AccountType.income,
-        category: acct_vo.AccountCategory.otherAsset,
-        currencyCode: 'CNY',
-        initialBalanceCents: 0,
-        ownership: acct_vo.Ownership.personal,
-      ),
-      markPending: markPending,
-    );
-    return created.id;
-  }
+  Future<String> _ensureInterestIncomeAccount({bool markPending = false}) =>
+      _ensureNamedAccount(acct_vo.AccountType.income, '利息收入',
+          markPending: markPending);
 
   /// [writeTombstone]:bound 路由删除硬删行后补墓碑(FR-4);guest 删除不写
   /// 墓碑(绑定走全量首传)。
@@ -914,7 +897,8 @@ class DebtLocalDataSource {
       if (fresh.paid) throw const ServerFailure('该期次已还款');
       // Double-entry repayment (server debt_handler.go:450-462):
       // borrowedIn = credit from + debit debt (liability−);
-      // borrowedOut = debit from + credit debt (receivable−).
+      // borrowedOut = debit from + credit debt (principal, receivable−)
+      // + credit interest income (F86).
       // 贴息仅借入语义(政策性补贴冲利息,应收收款无此形态):三腿中
       // 补贴腿恒为贷(收入)。
       final isBorrowedIn = row.debtType == DebtType.borrowedIn.index + 1;
@@ -924,12 +908,15 @@ class DebtLocalDataSource {
       // 实付 = 毛口径应还 − 期表优惠(v15) − 手工贴息;优惠/贴息同为
       // 减免收入腿。本金/利息分腿(2026-10-26):借方拆「借债务户(本金)+
       // 借贷款利息(毛息)」—— 载体余额收敛纯本金口径,利息集中进费用
-      // 账户;利息 0(无息期次)不产生利息腿。借出方向暂保持本息合记。
+      // 账户;利息 0(无息期次)不产生利息腿。借出方向(F86)同样分腿,
+      // 利息在贷方:借出款户只减本金、利息进「利息收入」。
       final discountCents = isBorrowedIn ? entry.discountCents : 0;
       final cashCents = entry.totalCents - discountCents - subsidyCents;
-      final interestAcct = (isBorrowedIn && entry.interestCents > 0)
-          ? await _ensureLoanInterestAccount(markPending: markPending)
-          : null;
+      final interestAcct = entry.interestCents <= 0
+          ? null
+          : isBorrowedIn
+              ? await _ensureLoanInterestAccount(markPending: markPending)
+              : await _ensureInterestIncomeAccount(markPending: markPending);
       final discountAcct = discountCents > 0
           ? await _ensureLoanDiscountAccount(markPending: markPending)
           : null;
@@ -945,15 +932,30 @@ class DebtLocalDataSource {
                 debitCents: entry.interestCents,
                 creditCents: 0,
                 note: '利息'),
-        ] else
+          TransactionEntry(
+              accountId: fromAccountId,
+              debitCents: 0,
+              creditCents: cashCents),
+        ] else ...[
+          // F86:借出方向三腿——借 收款账户(应还全额)/ 贷 借出款户(本金)/
+          // 贷 利息收入(利息),0 元的腿不写。利息腿取「应还 − 本金」:期表
+          // 自洽时等于这一期的利息,被改得不自洽时分录仍然相平。
           TransactionEntry(
               accountId: fromAccountId,
               debitCents: entry.totalCents,
               creditCents: 0),
-        TransactionEntry(
-            accountId: isBorrowedIn ? fromAccountId : row.accountId,
-            debitCents: 0,
-            creditCents: cashCents),
+          if (entry.principalCents > 0)
+            TransactionEntry(
+                accountId: row.accountId,
+                debitCents: 0,
+                creditCents: entry.principalCents),
+          if (entry.interestCents > 0)
+            TransactionEntry(
+                accountId: interestAcct!,
+                debitCents: 0,
+                creditCents: entry.totalCents - entry.principalCents,
+                note: '利息'),
+        ],
         if (discountCents > 0)
           TransactionEntry(
               accountId: discountAcct!,
