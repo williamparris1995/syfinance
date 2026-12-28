@@ -335,7 +335,8 @@ Future<List<Tag>> _loadTagOptions(BuildContext context) async {
   if (repo == null) return const [];
   try {
     final result = await repo.list();
-    return result.fold((_) => const [], (list) => list);
+    final List<Tag> tags = result.fold((_) => const [], (list) => list);
+    return tags;
   } catch (_) {
     return const [];
   }

@@ -39,7 +39,7 @@ class OidcLoginUseCase {
 
     try {
       final auth = await _authenticator.authenticate(config);
-      return _repo.oidcExchange(
+      return await _repo.oidcExchange(
         provider: provider,
         code: auth.code,
         codeVerifier: auth.verifier,
