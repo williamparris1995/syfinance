@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -517,5 +518,65 @@ func TestGetGoalProgressHistory(t *testing.T) {
 	pts, err := svc.GetGoalProgressHistory(context.Background(), uuid.New(), uuid.New(), from, to)
 	if err != nil || len(pts) != 2 || pts[0].CurrentAmountCents != 100000 {
 		t.Fatalf("history: pts=%v err=%v", pts, err)
+	}
+}
+
+// --- F89 FR-6:UpdateGoal 带上来的备注与版本号 ---
+
+// TestUpdateGoal_KeepsNotesAndBumpsVersion 钉住 FR-6「绑定在线」场景的落库一半:
+// 请求带回的备注与版本号被采用,落库的备注等于请求里的、版本号加一。
+func TestUpdateGoal_KeepsNotesAndBumpsVersion(t *testing.T) {
+	repo, svc := newTestServiceWithGoals(t, []seedGoal{
+		{Name: "g", Type: domain.GoalTypeSavings, LinkedAccount: ptrUUID(acct1), Target: 600000},
+	})
+	seed := repo.byName["g"]
+	// 存储里的备注是空;请求带回「年底」,落库就该是「年底」(与存好的相同
+	// 时看不出有没有写回,所以这里故意不同)。
+	seed.Version = 3
+
+	dto, err := svc.UpdateGoal(context.Background(), UpdateGoalRequest{
+		TenantID:          tenantID,
+		ID:                seed.ID,
+		Version:           3,
+		Name:              "g",
+		TargetAmountCents: 800000,
+		Notes:             "年底",
+	})
+	if err != nil {
+		t.Fatalf("UpdateGoal: %v", err)
+	}
+	if dto.Notes != "年底" || dto.Version != 4 || dto.TargetAmountCents != 800000 {
+		t.Errorf("dto = notes %q version %d target %d, want notes \"年底\" version 4 target 800000",
+			dto.Notes, dto.Version, dto.TargetAmountCents)
+	}
+	got := repo.byName["g"]
+	if got.Notes != "年底" || got.Version != 4 {
+		t.Errorf("repo goal = notes %q version %d, want notes \"年底\" version 4", got.Notes, got.Version)
+	}
+}
+
+// TestUpdateGoal_StaleVersionRejected 钉住 FR-6「版本过期」场景的服务端一半:
+// 版本号对不上就拒绝,不覆盖。
+func TestUpdateGoal_StaleVersionRejected(t *testing.T) {
+	repo, svc := newTestServiceWithGoals(t, []seedGoal{
+		{Name: "g", Type: domain.GoalTypeSavings, LinkedAccount: ptrUUID(acct1), Target: 600000},
+	})
+	seed := repo.byName["g"]
+	seed.Version = 4
+
+	_, err := svc.UpdateGoal(context.Background(), UpdateGoalRequest{
+		TenantID:          tenantID,
+		ID:                seed.ID,
+		Version:           3,
+		Name:              "被改过",
+		TargetAmountCents: 999999,
+	})
+	if err == nil || !strings.Contains(err.Error(), "optimistic lock conflict") {
+		t.Fatalf("stale version should be rejected with an optimistic lock conflict, got %v", err)
+	}
+	got := repo.byName["g"]
+	if got.Name != "g" || got.TargetAmountCents != 600000 || got.Version != 4 {
+		t.Errorf("stale update must not overwrite: name %q target %d version %d",
+			got.Name, got.TargetAmountCents, got.Version)
 	}
 }
