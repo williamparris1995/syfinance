@@ -159,6 +159,13 @@ class _GoalFormPageState extends State<GoalFormPage> {
   }
 
   void _onGoalStateChanged(BuildContext context, GoalState state) {
+    // F89:保存失败不再静默 —— toast 提示后留在表单,可改后重试(照
+    // debt_form_page 的范式)。
+    if (state is GoalError) {
+      _submitted = false;
+      AppToast.show(context, state.message, type: ToastType.error);
+      return;
+    }
     // 编辑模式:加载完成 → 预填。
     if (state is GoalDetailLoaded && _existing == null && !_submitted) {
       final g = state.goal;
@@ -309,6 +316,11 @@ class _GoalFormPageState extends State<GoalFormPage> {
         deadline: deadlineIso,
         linkedAccountIds: accountIds,
         linkedDebtIds: debtIds,
+        // F89:表单里没有备注输入框,带回加载时的备注(空就是空);版本号给
+        // 乐观锁用,来源没带(0 = 未知)就不带 —— 0 不是任何一行的版本号,
+        // 带上去本机库会判「数据已过期」。
+        notes: _existing?.notes,
+        version: (_existing?.version ?? 0) > 0 ? _existing!.version : null,
       ));
     } else {
       bloc.add(CreateGoalRequested(
@@ -335,8 +347,12 @@ class _GoalFormPageState extends State<GoalFormPage> {
         child: Stack(
           children: [
             BlocConsumer<GoalBloc, GoalState>(
+              // F89:保存失败的 GoalError 也要进监听(版本过期被本机校验 /
+              // 服务端乐观锁拒绝等),否则一声不响。
               listenWhen: (prev, curr) =>
-                  curr is GoalDetailLoaded || curr is GoalListLoaded,
+                  curr is GoalDetailLoaded ||
+                  curr is GoalListLoaded ||
+                  curr is GoalError,
               listener: _onGoalStateChanged,
               builder: (context, state) {
           final submitting = state is GoalLoading;

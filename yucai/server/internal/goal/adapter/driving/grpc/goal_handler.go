@@ -16,14 +16,30 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// goalService 列出 GoalHandler 用到的应用服务方法。*application.Service 满足它;
+// 声明成接口只为测试能换成记录型的假实现(F89),行为零变化。
+type goalService interface {
+	CreateGoal(ctx context.Context, req application.CreateGoalRequest) (*application.GoalDTO, error)
+	UpdateGoal(ctx context.Context, req application.UpdateGoalRequest) (*application.GoalDTO, error)
+	UpdateGoalProgress(ctx context.Context, req application.UpdateProgressRequest) (*application.GoalDTO, error)
+	CompleteGoal(ctx context.Context, tenantID, id uuid.UUID) error
+	DeleteGoal(ctx context.Context, tenantID, id uuid.UUID) error
+	SyncGoalProgress(ctx context.Context, tenantID, id uuid.UUID, currentBalance int64) (*application.GoalDTO, error)
+	GetGoal(ctx context.Context, tenantID, id uuid.UUID) (*application.GoalDTO, error)
+	ListGoals(ctx context.Context, req application.ListGoalsRequest) (*application.ListGoalsResult, error)
+	SyncAllGoals(ctx context.Context, tenantID uuid.UUID) (int, error)
+	CloneGoal(ctx context.Context, tenantID, sourceID uuid.UUID, targetAmountCents int64, deadline *time.Time, name string) (*application.GoalDTO, error)
+	GetGoalProgressHistory(ctx context.Context, tenantID, goalID uuid.UUID, from, to time.Time) ([]application.ProgressPointDTO, error)
+}
+
 // GoalHandler implements the generated GoalServiceServer.
 type GoalHandler struct {
 	pb.UnimplementedGoalServiceServer
-	service *application.Service
+	service goalService
 }
 
 // NewGoalHandler creates a new GoalHandler.
-func NewGoalHandler(service *application.Service) *GoalHandler {
+func NewGoalHandler(service goalService) *GoalHandler {
 	return &GoalHandler{service: service}
 }
 

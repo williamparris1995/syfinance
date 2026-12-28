@@ -10,6 +10,7 @@ import 'package:yucai_client/core/network/grpc_client.dart';
 import 'package:yucai_client/goal/data/goal_remote_ds.dart';
 import 'package:yucai_client/goal/domain/entities/goal_entity.dart';
 import 'package:yucai_client/proto/goal/v1/goal.pb.dart' as pb;
+import '../../support/proto_fields_set.dart';
 
 class _MockGrpcClient extends Mock implements GrpcClient {}
 
@@ -141,6 +142,11 @@ void main() {
         notes: '',
       );
       expect(goalDtoToView(dto).notes, isNull);
+    });
+
+    test('goalDtoToView 带版本号(F89 FR-6)', () {
+      final dto = _goalDto('g1')..version = Int64(3);
+      expect(goalDtoToView(dto).version, 3);
     });
 
     test('goalDtoToView: unset Int64 defaults to 0', () {
@@ -392,5 +398,39 @@ void main() {
     when(() => grpcClient.authInterceptor).thenReturn(AuthInterceptor());
     final ds = GoalRemoteDataSource(grpcClient, retry);
     expect(ds, isA<GoalRemoteDataSource>());
+  });
+  // F89 FR-8:参数 → 请求的往返(数据源自建 gRPC 客户端,直接核对 buildUpdateRequest)。
+  group('F89 FR-8 updateGoal 的参数 → 请求', () {
+    late GoalRemoteDataSource ds;
+
+    setUp(() {
+      when(() => grpcClient.channel)
+          .thenReturn(ClientChannel('localhost', port: 9999));
+      when(() => grpcClient.authInterceptor).thenReturn(AuthInterceptor());
+      ds = GoalRemoteDataSource(grpcClient, retry);
+    });
+
+    test('updateGoal 的每个参数都进了请求(F89 FR-8)', () {
+      final req = ds.buildUpdateRequest(
+        id: 'g-1',
+        name: '买房',
+        targetAmountCents: 6000000,
+        deadline: '2027-12-31',
+        linkedAccountIds: const ['sav-1', 'sav-2'],
+        linkedDebtIds: const ['debt-1'],
+        notes: '年底',
+        version: 3,
+      );
+      expect(req.id, 'g-1');
+      expect(req.name, '买房');
+      expect(req.targetAmountCents, Int64(6000000));
+      expect(req.deadline, '2027-12-31');
+      expect(req.linkedAccountIds, ['sav-1', 'sav-2']);
+      expect(req.linkedDebtIds, ['debt-1']);
+      expect(req.notes, '年底');
+      expect(req.version, Int64(3));
+      // 8 个请求字段没有豁免项。
+      expectAllFieldsSet(req);
+    });
   });
 }

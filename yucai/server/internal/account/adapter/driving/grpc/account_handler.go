@@ -64,14 +64,29 @@ func statusPtr(p *pb.AccountStatus) *domain.AccountStatus {
 	return &v
 }
 
+// accountService 列出 AccountHandler 用到的应用服务方法。*application.Service 满足它;
+// 声明成接口只为测试能换成记录型的假实现(F89),行为零变化。
+type accountService interface {
+	CreateAccount(ctx context.Context, req application.CreateAccountRequest) (*application.AccountDTO, error)
+	GetAccount(ctx context.Context, tenantID, accountID uuid.UUID) (*application.AccountDTO, error)
+	ListAccounts(ctx context.Context, req application.ListAccountsRequest) (*application.ListAccountsResult, error)
+	FindByAccountType(ctx context.Context, tenantID uuid.UUID, accountType domain.AccountType) ([]application.AccountDTO, error)
+	UpdateAccount(ctx context.Context, req application.UpdateAccountRequest) (*application.AccountDTO, error)
+	DeleteAccount(ctx context.Context, tenantID, accountID uuid.UUID) error
+	CreateCategory(ctx context.Context, req application.CreateCategoryRequest) (*application.AccountDTO, error)
+	UpdateCategory(ctx context.Context, req application.UpdateCategoryRequest) (*application.AccountDTO, error)
+	DeleteCategory(ctx context.Context, tenantID, categoryID uuid.UUID) error
+	ReorderCategories(ctx context.Context, req application.ReorderCategoriesRequest) error
+}
+
 // AccountHandler implements the generated AccountServiceServer interface.
 type AccountHandler struct {
 	pb.UnimplementedAccountServiceServer
-	service *application.Service
+	service accountService
 }
 
 // NewAccountHandler creates a new AccountHandler.
-func NewAccountHandler(service *application.Service) *AccountHandler {
+func NewAccountHandler(service accountService) *AccountHandler {
 	return &AccountHandler{service: service}
 }
 

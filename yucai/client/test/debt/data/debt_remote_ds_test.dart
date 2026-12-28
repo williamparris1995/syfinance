@@ -12,7 +12,9 @@ import 'package:yucai_client/debt/data/mappers/debt_mapper.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/proto/common/v1/pagination.pb.dart' as common;
+import 'package:yucai_client/proto/common/v1/recurrence.pbenum.dart' as pbcommon;
 import 'package:yucai_client/proto/debt/v1/debt.pb.dart' as pb;
+import '../../support/proto_fields_set.dart';
 
 class _MockGrpcClient extends Mock implements GrpcClient {}
 
@@ -132,5 +134,66 @@ void main() {
     when(() => grpcClient.authInterceptor).thenReturn(AuthInterceptor());
     final ds = DebtRemoteDataSource(grpcClient, retry);
     expect(ds, isA<DebtRemoteDataSource>());
+  });
+  // F89 FR-8:参数 → 请求的往返。数据源在构造体里自建 gRPC 客户端,没有可注入的
+  // 缝,直接核对 buildUpdateRequest 的产物;两层断言:逐字段对传入值、全字段置位。
+  group('F89 FR-8 update 的参数 → 请求', () {
+    late DebtRemoteDataSource ds;
+
+    setUp(() {
+      when(() => grpcClient.channel)
+          .thenReturn(ClientChannel('localhost', port: 9999));
+      when(() => grpcClient.authInterceptor).thenReturn(AuthInterceptor());
+      ds = DebtRemoteDataSource(grpcClient, retry);
+    });
+
+    test('update 的每个参数都进了请求(F89 FR-8)', () {
+      final req = ds.buildUpdateRequest(
+        id: 'd-1',
+        counterparty: '招商银行',
+        interestRate: 0.0425,
+        version: 3,
+        subtype: 'credit_loan',
+        contact: '张三',
+        contractRef: 'HT-001',
+        guarantorName: '李四',
+        guarantorContact: '13800000000',
+        collectionAccountId: 'acc-9',
+        amortizationIndex: 1,
+        dueDate: DateTime(2027, 1, 15),
+        termPeriods: 12,
+        cycle: pbcommon.RecurrenceCycle.RECURRENCE_CYCLE_MONTHLY.value,
+        interval: 2,
+        weekdayMask: 3,
+        monthlyMode: 1,
+        nth: 2,
+        interestWaivedCents: 50000,
+      );
+      expect(req.id, 'd-1');
+      expect(req.counterparty, '招商银行');
+      expect(req.interestRate, 0.0425);
+      expect(req.version, Int64(3));
+      expect(req.subtype, 'credit_loan');
+      expect(req.contact, '张三');
+      expect(req.contractRef, 'HT-001');
+      expect(req.guarantorName, '李四');
+      expect(req.guarantorContact, '13800000000');
+      expect(req.collectionAccountId, 'acc-9');
+      expect(req.amortizationMethod,
+          DebtMapper.amortToProto(AmortizationMethod.values[1]));
+      expect(req.amortizationMethod,
+          isNot(pb.AmortizationMethod.AMORTIZATION_UNSPECIFIED));
+      expect(req.dueDate, '2027-01-15');
+      expect(req.termPeriods, 12);
+      expect(req.cycle, pbcommon.RecurrenceCycle.RECURRENCE_CYCLE_MONTHLY);
+      expect(req.interval, 2);
+      expect(req.weekdayMask, 3);
+      expect(req.monthlyMode,
+          pbcommon.RecurrenceMonthlyMode.MONTHLY_MODE_BY_NTH_WEEKDAY);
+      expect(req.nth, 2);
+      expect(req.interestWaivedCents, Int64(50000));
+      // 19 个请求字段没有豁免项:更新参数到请求不丢字段。
+      expectAllFieldsSet(req);
+    });
   });
 }

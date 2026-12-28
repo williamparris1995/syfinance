@@ -220,6 +220,8 @@ void main() {
             deadline: any(named: 'deadline'),
             linkedAccountIds: any(named: 'linkedAccountIds'),
             linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
           )).thenAnswer((_) async => Right(sampleGoalDetail));
       return GoalBloc(repo);
     },
@@ -240,6 +242,8 @@ void main() {
             deadline: null,
             linkedAccountIds: null,
             linkedDebtIds: null,
+            notes: null,
+            version: null,
           )).called(1);
       // updateGoal 返回 GoalView,直接 emit,不 re-fetch。
       verifyNever(() => repo.getGoal(any()));
@@ -256,6 +260,8 @@ void main() {
             deadline: any(named: 'deadline'),
             linkedAccountIds: any(named: 'linkedAccountIds'),
             linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
           )).thenAnswer((_) async => Right(sampleGoalDetail));
       return GoalBloc(repo);
     },
@@ -280,6 +286,50 @@ void main() {
             deadline: null,
             linkedAccountIds: ['a-1', 'a-2'],
             linkedDebtIds: ['d-1'],
+            notes: null,
+            version: null,
+          )).called(1);
+    },
+  );
+
+  // F89 FR-6:表单里没有备注输入框、版本号也看不见,事件带上的原值要原样
+  // 交给仓库(仓库接口本来就有这两个参数,此前事件里没有)。
+  blocTest<GoalBloc, GoalState>(
+    'UpdateGoalRequested 把 notes 与 version 透传给仓库(F89 FR-6)',
+    build: () {
+      when(() => repo.updateGoal(
+            id: any(named: 'id'),
+            name: any(named: 'name'),
+            targetAmountCents: any(named: 'targetAmountCents'),
+            deadline: any(named: 'deadline'),
+            linkedAccountIds: any(named: 'linkedAccountIds'),
+            linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
+          )).thenAnswer((_) async => const Right(sampleGoalDetail));
+      return GoalBloc(repo);
+    },
+    act: (b) => b.add(const UpdateGoalRequested(
+      id: 'g1',
+      name: '新',
+      notes: '年底',
+      version: 3,
+    )),
+    wait: const Duration(milliseconds: 150),
+    expect: () => [
+      GoalLoading(),
+      const GoalDetailLoaded(sampleGoalDetail),
+    ],
+    verify: (b) {
+      verify(() => repo.updateGoal(
+            id: 'g1',
+            name: '新',
+            targetAmountCents: null,
+            deadline: null,
+            linkedAccountIds: null,
+            linkedDebtIds: null,
+            notes: '年底',
+            version: 3,
           )).called(1);
     },
   );
@@ -294,6 +344,8 @@ void main() {
             deadline: any(named: 'deadline'),
             linkedAccountIds: any(named: 'linkedAccountIds'),
             linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
           )).thenAnswer((_) async => const Left(ServerFailure('stale version')));
       return GoalBloc(repo);
     },

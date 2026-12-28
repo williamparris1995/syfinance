@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:injectable/injectable.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart' as tspb;
 
@@ -80,24 +81,31 @@ class AccountRemoteDataSource {
     });
   }
 
+  /// F89:把更新参数组装成请求。提成方法只为能直接核对「参数 → 请求」这段
+  /// 不丢字段;[update] 直接调它,行为不变。
+  @visibleForTesting
+  pb.UpdateAccountRequest buildUpdateRequest(UpdateAccountParams params) {
+    final req = pb.UpdateAccountRequest(
+      id: params.id,
+      version: Int64(params.version),
+      name: params.name,
+      icon: params.icon,
+      color: params.color,
+      institution: params.institution,
+      creditLimitCents: Int64(params.creditLimitCents),
+    );
+    // proto3 optional parent_id (field 36): set only when non-empty so the
+    // server treats absent/empty as "unchanged". Powers category edit's
+    // parent change (account-as-category rides the UpdateAccount RPC).
+    if (params.parentId.isNotEmpty) req.parentId = params.parentId;
+    if (params.status != null) req.status = params.status!.toProto();
+    _applyUpdateFields(req, params);
+    return req;
+  }
+
   Future<Account> update(UpdateAccountParams params) async {
     return _retry.call(() async {
-      final req = pb.UpdateAccountRequest(
-        id: params.id,
-        version: Int64(params.version),
-        name: params.name,
-        icon: params.icon,
-        color: params.color,
-        institution: params.institution,
-        creditLimitCents: Int64(params.creditLimitCents),
-      );
-      // proto3 optional parent_id (field 36): set only when non-empty so the
-      // server treats absent/empty as "unchanged". Powers category edit's
-      // parent change (account-as-category rides the UpdateAccount RPC).
-      if (params.parentId.isNotEmpty) req.parentId = params.parentId;
-      if (params.status != null) req.status = params.status!.toProto();
-      _applyUpdateFields(req, params);
-      final res = await _client.updateAccount(req);
+      final res = await _client.updateAccount(buildUpdateRequest(params));
       return _mapper.toDomain(res.account);
     });
   }

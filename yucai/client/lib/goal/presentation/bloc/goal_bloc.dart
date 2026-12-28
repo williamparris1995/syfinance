@@ -63,6 +63,9 @@ class GoalBloc extends Bloc<GoalEvent, GoalState> {
       deadline: event.deadline,
       linkedAccountIds: event.linkedAccountIds,
       linkedDebtIds: event.linkedDebtIds,
+      // F89:表单里没有备注输入框、版本号也看不见,事件带的原值原样交给仓库。
+      notes: event.notes,
+      version: event.version,
     );
     result.fold(
       (failure) => emit(GoalError(failure.displayMessage)),

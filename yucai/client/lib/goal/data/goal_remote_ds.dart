@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:injectable/injectable.dart';
 import 'package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart' as tspb;
 
@@ -107,6 +108,31 @@ class GoalRemoteDataSource {
     });
   }
 
+  /// F89:把更新参数组装成请求。提成方法只为能直接核对「参数 → 请求」这段
+  /// 不丢字段;[updateGoal] 直接调它,行为不变。
+  @visibleForTesting
+  pb.UpdateGoalRequest buildUpdateRequest({
+    required String id,
+    String? name,
+    int? targetAmountCents,
+    String? deadline,
+    List<String>? linkedAccountIds,
+    List<String>? linkedDebtIds,
+    String? notes,
+    int? version,
+  }) =>
+      pb.UpdateGoalRequest(
+        id: id,
+        name: name ?? '',
+        targetAmountCents:
+            targetAmountCents != null ? Int64(targetAmountCents) : Int64.ZERO,
+        deadline: deadline ?? '',
+        notes: notes ?? '',
+        version: version != null ? Int64(version) : Int64.ZERO,
+        linkedAccountIds: linkedAccountIds ?? const [],
+        linkedDebtIds: linkedDebtIds ?? const [],
+      );
+
   Future<GoalView> updateGoal({
     required String id,
     String? name,
@@ -118,16 +144,15 @@ class GoalRemoteDataSource {
     int? version,
   }) async {
     return _retry.call(() async {
-      final res = await _client.updateGoal(pb.UpdateGoalRequest(
+      final res = await _client.updateGoal(buildUpdateRequest(
         id: id,
-        name: name ?? '',
-        targetAmountCents:
-            targetAmountCents != null ? Int64(targetAmountCents) : Int64.ZERO,
-        deadline: deadline ?? '',
-        notes: notes ?? '',
-        version: version != null ? Int64(version) : Int64.ZERO,
-        linkedAccountIds: linkedAccountIds ?? const [],
-        linkedDebtIds: linkedDebtIds ?? const [],
+        name: name,
+        targetAmountCents: targetAmountCents,
+        deadline: deadline,
+        linkedAccountIds: linkedAccountIds,
+        linkedDebtIds: linkedDebtIds,
+        notes: notes,
+        version: version,
       ));
       return goalDtoToView(res.goal);
     });
@@ -193,6 +218,7 @@ GoalView goalDtoToView(pb.GoalDTO dto) => GoalView(
       linkedDebtIds: List<String>.from(dto.linkedDebtIds),
       notes: dto.notes.isEmpty ? null : dto.notes,
       isCompleted: dto.isCompleted,
+      version: dto.version.toInt(), // F89:乐观锁版本号
     );
 
 /// proto GoalType → domain GoalType(显式按 NAME switch,绝不按 int 强转)。

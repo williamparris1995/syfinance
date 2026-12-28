@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:grpc/grpc.dart';
 import 'package:injectable/injectable.dart';
 
@@ -137,7 +138,10 @@ class DebtRemoteDataSource {
     });
   }
 
-  Future<Debt> update({
+  /// F89:把更新参数组装成请求。提成方法只为能直接核对「参数 → 请求」这段
+  /// 不丢字段;[update] 直接调它,行为不变。
+  @visibleForTesting
+  pb.UpdateDebtRequest buildUpdateRequest({
     required String id,
     required String counterparty,
     required double interestRate,
@@ -159,9 +163,8 @@ class DebtRemoteDataSource {
     int? monthlyMode,
     int? nth,
     int? interestWaivedCents,
-  }) async {
-    return _retryWithTimeout(() async {
-      final res = await _client.updateDebt(pb.UpdateDebtRequest(
+  }) =>
+      pb.UpdateDebtRequest(
         id: id,
         counterparty: counterparty,
         interestRate: interestRate,
@@ -196,6 +199,52 @@ class DebtRemoteDataSource {
         // presence-aware:nil = 保持现状;set = 替换(0 清零)。
         interestWaivedCents:
             interestWaivedCents == null ? null : Int64(interestWaivedCents),
+      );
+
+  Future<Debt> update({
+    required String id,
+    required String counterparty,
+    required double interestRate,
+    required int version,
+    // F33-T4:空串 = 不修改(新旧 client 兼容;proto3 string 无 presence,
+    // '' 即服务端 UpdateDebt 的「保持现状」信号,与本地守卫同语义)。
+    String subtype = '',
+    String contact = '',
+    String contractRef = '',
+    String guarantorName = '',
+    String guarantorContact = '',
+    String? collectionAccountId,
+    int? amortizationIndex,
+    DateTime? dueDate,
+    int termPeriods = 0,
+    int? cycle,
+    int? interval,
+    int? weekdayMask,
+    int? monthlyMode,
+    int? nth,
+    int? interestWaivedCents,
+  }) async {
+    return _retryWithTimeout(() async {
+      final res = await _client.updateDebt(buildUpdateRequest(
+        id: id,
+        counterparty: counterparty,
+        interestRate: interestRate,
+        version: version,
+        subtype: subtype,
+        contact: contact,
+        contractRef: contractRef,
+        guarantorName: guarantorName,
+        guarantorContact: guarantorContact,
+        collectionAccountId: collectionAccountId,
+        amortizationIndex: amortizationIndex,
+        dueDate: dueDate,
+        termPeriods: termPeriods,
+        cycle: cycle,
+        interval: interval,
+        weekdayMask: weekdayMask,
+        monthlyMode: monthlyMode,
+        nth: nth,
+        interestWaivedCents: interestWaivedCents,
       ));
       return DebtMapper.toDomain(res.debt);
     });

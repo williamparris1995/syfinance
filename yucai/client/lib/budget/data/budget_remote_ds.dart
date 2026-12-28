@@ -1,4 +1,5 @@
 import 'package:fixnum/fixnum.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:injectable/injectable.dart';
 
 import 'package:yucai_client/budget/domain/entities/budget_entity.dart';
@@ -126,14 +127,16 @@ class BudgetRemoteDataSource {
   /// 编辑预算(整体 name+currency+items 原地更新,不删旧重建)。
   /// 返回 BudgetResponse.budget(BudgetDTO 无 items)—— 调用方(bloc)
   /// 成功后重新 getBudget 回填 items,照 addItem/removeItem 范式。
-  Future<BudgetView> updateBudget({
+  /// F89:把更新参数组装成请求。提成方法只为能直接核对「参数 → 请求」这段
+  /// 不丢字段;[updateBudget] 直接调它,行为不变。
+  @visibleForTesting
+  pb.UpdateBudgetRequest buildUpdateRequest({
     required String id,
     required String name,
     required String currencyCode,
     required List<({String accountId, int plannedAmountCents, String? notes})> items,
-  }) async {
-    return _retry.call(() async {
-      final res = await _client.updateBudget(pb.UpdateBudgetRequest(
+  }) =>
+      pb.UpdateBudgetRequest(
         id: id,
         name: name,
         currencyCode: currencyCode,
@@ -144,6 +147,20 @@ class BudgetRemoteDataSource {
                   notes: i.notes ?? '',
                 ))
             .toList(),
+      );
+
+  Future<BudgetView> updateBudget({
+    required String id,
+    required String name,
+    required String currencyCode,
+    required List<({String accountId, int plannedAmountCents, String? notes})> items,
+  }) async {
+    return _retry.call(() async {
+      final res = await _client.updateBudget(buildUpdateRequest(
+        id: id,
+        name: name,
+        currencyCode: currencyCode,
+        items: items,
       ));
       return budgetDtoToView(res.budget);
     });

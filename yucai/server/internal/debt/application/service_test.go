@@ -1197,3 +1197,101 @@ func TestMarkEntryPaid_FreezeWithoutTransaction(t *testing.T) {
 		t.Error("re-mark must be rejected")
 	}
 }
+
+// F89 FR-1:处理函数的测试停在应用层门口,这里钉住期表结果——编辑时带的利息减免
+// 要进到重排后的期表。
+func TestUpdateDebt_InterestWaiverReschedulesSchedule(t *testing.T) {
+	repo := newMockDebtRepo()
+	svc := NewService(repo)
+	created, err := svc.CreateDebt(context.Background(), CreateDebtRequest{
+		TenantID:            uuid.New(),
+		AccountID:           uuid.New(),
+		Counterparty:        "Bank",
+		InterestRate:        0.06,
+		AmortizationMethod:  domain.AmortizationEqualPrincipalInterest,
+		StartDate:           time.Date(2026, 1, 15, 0, 0, 0, 0, time.UTC),
+		DueDate:             time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC),
+		TotalPrincipalCents: 100_000_00,
+	})
+	if err != nil {
+		t.Fatalf("CreateDebt: %v", err)
+	}
+	d := repo.byID[created.ID]
+	before := domain.TotalInterest(d.Schedule) // 原总利息 3279.73 元
+	waiver := int64(500_00)
+	if _, err := svc.UpdateDebt(context.Background(), UpdateDebtRequest{
+		TenantID:            d.TenantID,
+		ID:                  d.ID,
+		Counterparty:        d.Counterparty,
+		InterestRate:        d.InterestRate,
+		Version:             d.Version,
+		InterestWaivedCents: &waiver,
+	}); err != nil {
+		t.Fatalf("UpdateDebt: %v", err)
+	}
+	// 表头在 repo 的副本里;重排后的未来期表走 ReplaceFutureSchedule(与
+	// TestUpdateDebt_RuleChangeFreezesRecordedEntries 同一处)。
+	if got := repo.byID[d.ID].InterestWaivedCents; got != waiver {
+		t.Errorf("debt waiver = %d, want %d", got, waiver)
+	}
+	future := repo.replacedFuture
+	if len(future) != 12 {
+		t.Fatalf("expected 12 future entries, got %d", len(future))
+	}
+	if got := domain.TotalInterest(future); got != before-waiver {
+		t.Errorf("total interest = %d, want %d (before %d - waiver %d)", got, before-waiver, before, waiver)
+	}
+	if got := future[0].InterestCents; got != 0 {
+		t.Errorf("first interest = %d, want 0 (waiver exactly covers it)", got)
+	}
+}
+
+// F89 FR-2:编辑时改成「先息后本」要按新方法重排——各期利息相同、最后一期归还全部本金。
+func TestUpdateDebt_InterestFirstRegeneratesSchedule(t *testing.T) {
+	repo := newMockDebtRepo()
+	svc := NewService(repo)
+	created, err := svc.CreateDebt(context.Background(), CreateDebtRequest{
+		TenantID:            uuid.New(),
+		AccountID:           uuid.New(),
+		Counterparty:        "Bank",
+		InterestRate:        0.12,
+		AmortizationMethod:  domain.AmortizationEqualPrincipal,
+		StartDate:           time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		DueDate:             time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
+		TotalPrincipalCents: 600_00,
+	})
+	if err != nil {
+		t.Fatalf("CreateDebt: %v", err)
+	}
+	d := repo.byID[created.ID]
+	if _, err := svc.UpdateDebt(context.Background(), UpdateDebtRequest{
+		TenantID:           d.TenantID,
+		ID:                 d.ID,
+		Counterparty:       d.Counterparty,
+		InterestRate:       d.InterestRate,
+		Version:            d.Version,
+		AmortizationMethod: domain.AmortizationInterestFirst,
+	}); err != nil {
+		t.Fatalf("UpdateDebt: %v", err)
+	}
+	future := repo.replacedFuture
+	if len(future) != 6 {
+		t.Fatalf("expected 6 entries, got %d", len(future))
+	}
+	// 600 元 · 月利率 1%:每期利息 6.00 元。
+	for i, e := range future {
+		if e.InterestCents != 600 {
+			t.Errorf("entry[%d] interest = %d, want 600", i, e.InterestCents)
+		}
+	}
+	if got := future[len(future)-1].PrincipalCents; got != 600_00 {
+		t.Errorf("last principal = %d, want 60000 (whole principal)", got)
+	}
+	var principal int64
+	for _, e := range future {
+		principal += e.PrincipalCents
+	}
+	if principal != 600_00 {
+		t.Errorf("principal total = %d, want 60000", principal)
+	}
+}

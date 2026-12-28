@@ -271,6 +271,7 @@ class GoalLocalDataSource {
       linkedDebtIds: debts,
       notes: row.notes.isEmpty ? null : row.notes,
       isCompleted: row.isCompleted,
+      version: row.version, // F89:乐观锁版本号
     );
   }
 

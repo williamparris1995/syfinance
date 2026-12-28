@@ -550,6 +550,89 @@ void main() {
       await t.pump(const Duration(seconds: 4));
       await t.pumpAndSettle();
     });
+
+    // F89 FR-3:新建提交的联系人与合同编号必须是空——「带回原值」只发生在编辑态。
+    testWidgets('新建提交的联系人与合同编号为空(F89 FR-3)', (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      registerFallbackValue(const CreateDebtParams(
+        accountId: '',
+        counterparty: '',
+        interestRate: 0,
+        amortizationIndex: 0,
+        startDateOption: null,
+        dueDateOption: null,
+        totalPrincipalCents: 0,
+      ));
+      Map<Symbol, dynamic>? named;
+      var created = false;
+      when(() => debtRepo.create(
+              accountId: any(named: 'accountId'),
+              counterparty: any(named: 'counterparty'),
+              interestRate: any(named: 'interestRate'),
+              amortizationIndex: any(named: 'amortizationIndex'),
+              startDate: any(named: 'startDate'),
+              dueDate: any(named: 'dueDate'),
+              totalPrincipalCents: any(named: 'totalPrincipalCents'),
+              type: any(named: 'type'),
+              subtype: any(named: 'subtype'),
+              sourceAccountId: any(named: 'sourceAccountId'),
+              contact: any(named: 'contact'),
+              contractRef: any(named: 'contractRef'),
+              guarantorName: any(named: 'guarantorName'),
+              guarantorContact: any(named: 'guarantorContact'),
+              collectionAccountId: any(named: 'collectionAccountId'),
+              cycle: any(named: 'cycle'),
+              interval: any(named: 'interval'),
+              weekdayMask: any(named: 'weekdayMask'),
+              monthlyMode: any(named: 'monthlyMode'),
+              nth: any(named: 'nth'),
+              termPeriods: any(named: 'termPeriods')))
+          .thenAnswer((inv) {
+        named = Map.of(inv.namedArguments);
+        created = true;
+        return Future.value(dartz.Right(_emptyDetail().debt));
+      });
+      when(() => debtRepo.list(typeFilter: any(named: 'typeFilter')))
+          .thenAnswer((_) async => const dartz.Right([]));
+      when(() => accountRepo.list()).thenAnswer((_) async =>
+          dartz.Right([_loanAccount(), _cashAccount()]));
+      await t.pumpWidget(_harness(
+        debtRepo: debtRepo,
+        accountRepo: accountRepo,
+        startDate: DateTime(2026, 7, 1),
+        dueDate: DateTime(2030, 7, 1),
+        accountId: 'loan-1',
+        disbursementAccountId: 'cash-1',
+      ));
+      await t.pumpAndSettle();
+
+      await openAdvanced(t);
+      await t.enterText(find.byKey(const ValueKey('counterpartyField')),
+          '招商银行');
+      await t.enterText(find.byKey(const ValueKey('principalField')), '200000');
+      await t.enterText(find.byKey(const ValueKey('rateField')), '5.0');
+      final submitFinder = find
+          .byKey(const ValueKey('submitButton'))
+          .evaluate()
+          .isNotEmpty
+          ? find.byKey(const ValueKey('submitButton'))
+          : find.text('确认创建');
+      await scrollTo(t, submitFinder);
+      await t.tap(submitFinder);
+      for (var i = 0; i < 10 && !created; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(created, isTrue);
+      expect(named![#contact], '');
+      expect(named![#contractRef], '');
+      // 成功后可能弹 toast Timer，pump 推进
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+    });
   });
 
   group('编辑模式（existing）', () {
@@ -732,6 +815,78 @@ void main() {
       expect(updated, isTrue);
       // 显式携带切换后的新值(而非空串「不修改」)
       expect(capturedSubtype, DebtSubtypes.creditLoan);
+      await t.pump(const Duration(seconds: 4));
+      await t.pumpAndSettle();
+    });
+
+    // F89 FR-3:表单里没有联系人与合同编号的输入框,编辑提交要把原值带回
+    // (UpdateDebtParams 这两项缺省是空串,不带回等于把原值清空)。
+    testWidgets('编辑提交带上原有的联系人与合同编号(F89 FR-3)', (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final debtRepo = _MockDebtRepo();
+      final accountRepo = _MockAccountRepo();
+      registerFallbackValue(const UpdateDebtParams(
+        id: '',
+        counterparty: '',
+        interestRate: 0,
+        version: 0,
+      ));
+      when(() => accountRepo.list())
+          .thenAnswer((_) async => dartz.Right([_loanAccount(id: 'loan-1')]));
+      Map<Symbol, dynamic>? named;
+      var updated = false;
+      when(() => debtRepo.update(
+              id: any(named: 'id'),
+              counterparty: any(named: 'counterparty'),
+              interestRate: any(named: 'interestRate'),
+              version: any(named: 'version'),
+              subtype: any(named: 'subtype'),
+              contact: any(named: 'contact'),
+              contractRef: any(named: 'contractRef'),
+              guarantorName: any(named: 'guarantorName'),
+              guarantorContact: any(named: 'guarantorContact'),
+              collectionAccountId: any(named: 'collectionAccountId'),
+              amortizationIndex: any(named: 'amortizationIndex'),
+              dueDate: any(named: 'dueDate'),
+              cycle: any(named: 'cycle'),
+              interval: any(named: 'interval'),
+              weekdayMask: any(named: 'weekdayMask'),
+              monthlyMode: any(named: 'monthlyMode'),
+              nth: any(named: 'nth'),
+              interestWaivedCents: any(named: 'interestWaivedCents'),
+              billingDay: any(named: 'billingDay'),
+              interestRule: any(named: 'interestRule'),
+              termPeriods: any(named: 'termPeriods'))).thenAnswer((inv) {
+        named = Map.of(inv.namedArguments);
+        updated = true;
+        return Future.value(dartz.Right(existingDebt(counterparty: '已改')));
+      });
+      when(() => debtRepo.list(typeFilter: any(named: 'typeFilter')))
+          .thenAnswer((_) async => const dartz.Right([]));
+      await t.pumpWidget(_harness(
+        debtRepo: debtRepo,
+        accountRepo: accountRepo,
+        existing: existingDebt(contact: '张三', contractRef: 'HT-001'),
+      ));
+      await t.pumpAndSettle();
+
+      // 改债权方触发提交;联系人 / 合同编号页面上没有输入框,只能原样带回
+      await t.enterText(
+          find.byKey(const ValueKey('counterpartyField')), '建设银行');
+      final submitFinder = find.byKey(const ValueKey('submitButton')).evaluate().isNotEmpty
+          ? find.byKey(const ValueKey('submitButton'))
+          : find.text('保存修改');
+      await scrollTo(t, submitFinder);
+      await t.tap(submitFinder);
+      for (var i = 0; i < 10 && !updated; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      expect(updated, isTrue);
+      expect(named![#contact], '张三');
+      expect(named![#contractRef], 'HT-001');
+      // 成功后可能弹 toast Timer,pump 推进
       await t.pump(const Duration(seconds: 4));
       await t.pumpAndSettle();
     });
@@ -4466,6 +4621,9 @@ Debt existingDebt({
   String accountId = 'loan-1',
   // 非空 = 并入模式(挂接卡);null(缺省)= 独立账单(e招贷)。
   String? collectionAccountId,
+  // F89:表单没有这两项的输入框,编辑提交须原样带回。
+  String contact = '',
+  String contractRef = '',
 }) =>
     Debt(
       id: id,
@@ -4479,6 +4637,8 @@ Debt existingDebt({
       remainingPrincipalCents: totalPrincipalCents,
       version: version,
       subtype: subtype,
+      contact: contact,
+      contractRef: contractRef,
       collectionAccountId: collectionAccountId,
       createdAt: DateTime(2025, 1, 1),
       updatedAt: DateTime(2025, 6, 1),

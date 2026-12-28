@@ -204,7 +204,9 @@ db.GoalsCompanion mirrorGoalToRow(GoalView g) => db.GoalsCompanion.insert(
       deadline: Value(g.deadline?.toUtc()),
       notes: g.notes ?? '',
       isCompleted: g.isCompleted,
-      version: 1,
+      // F89:写真实版本号(此前写死 1)。上行按本机行的版本号区分
+      // CREATE / UPDATE,服务端按它裁决冲突;来源没带(0)仍写 1。
+      version: g.version > 0 ? g.version : 1,
       createdAt: DateTime.now().toUtc(),
       updatedAt: DateTime.now().toUtc(),
     );

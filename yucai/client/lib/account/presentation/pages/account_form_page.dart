@@ -784,10 +784,17 @@ class _AccountFormPageState extends State<AccountFormPage> {
                                     .map((c) => DropdownMenuItem(
                                         value: c, child: Text(c)))
                                     .toList(),
-                                onChanged: (v) {
-                                  _markDirty(); // F59 FR-5(F-1)
-                                  setState(() => _currency = v ?? 'CNY');
-                                },
+                                // F89:保存路径不带币种(UpdateAccountParams 没有这个
+                                // 字段),编辑态能选却不落库 —— 置灰(onChanged 为
+                                // null 即禁用);复制 / 另存(existing 的 id 为空)
+                                // 不算编辑态。
+                                onChanged: _isEdit
+                                    ? null
+                                    : (v) {
+                                        _markDirty(); // F59 FR-5(F-1)
+                                        setState(() =>
+                                            _currency = v ?? 'CNY');
+                                      },
                               ),
                               // F63 FR-5:2 值「归属」下拉改分段(审计 C①)。
                               FormField<Ownership>(

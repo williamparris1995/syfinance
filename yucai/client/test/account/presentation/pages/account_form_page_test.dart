@@ -225,6 +225,17 @@ void main() {
       expect(find.text('预设 · 可修改'), findsNothing);
       expect(find.text('账单日按激活日,建后可改'), findsNothing);
     });
+
+    // F89 FR-4:币种下拉只在编辑态置灰,新建态可选。
+    testWidgets('新建态币种下拉可选(F89 FR-4)', (tester) async {
+      await tester.pumpWidget(wrapFormPage());
+      await tester.pump();
+
+      final dd = tester.widget<DropdownButtonFormField<String>>(
+          find.byType(DropdownButtonFormField<String>));
+      expect(dd.onChanged, isNotNull);
+      expect(dd.initialValue, 'CNY');
+    });
   });
 
   // ── F59 FR-5(ADR-3):表单页接线 —— AppBar 退役 + 三级注入 + 离开守卫 ──

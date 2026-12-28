@@ -216,6 +216,11 @@ class GoalRepositoryImpl implements GoalRepository {
     if (e.code == StatusCode.unavailable) {
       return NetworkFailure(e.message ?? '无法连接服务器');
     }
+    // F89:服务端乐观锁冲突(aborted)= 版本过期,与本机校验同一句话(别把
+    // 英文原话端给用户);FR-6「版本过期」场景的绑定在线一半。
+    if (e.code == StatusCode.aborted) {
+      return const ServerFailure('数据已过期，请刷新后重试');
+    }
     return ServerFailure(e.message ?? 'gRPC error');
   }
 }
