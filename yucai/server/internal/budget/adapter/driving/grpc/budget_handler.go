@@ -16,14 +16,29 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// budgetService 列出 BudgetHandler 用到的应用服务方法。*application.Service 满足它;
+// 声明成接口只为测试能换成记录型的假实现(F89),行为零变化。
+type budgetService interface {
+	CreateBudget(ctx context.Context, req application.CreateBudgetRequest) (*application.BudgetDTO, error)
+	GetBudget(ctx context.Context, tenantID, id uuid.UUID) (*application.BudgetDetailDTO, error)
+	GetBudgetByMonth(ctx context.Context, tenantID uuid.UUID, month string) (*application.BudgetDetailDTO, error)
+	ListBudgets(ctx context.Context, req application.ListBudgetsRequest) (*application.ListBudgetsResult, error)
+	DeleteBudget(ctx context.Context, tenantID, id uuid.UUID) error
+	UpdateBudget(ctx context.Context, req application.UpdateBudgetRequest) (*application.BudgetDTO, error)
+	AddBudgetItem(ctx context.Context, req application.AddBudgetItemRequest) (*application.BudgetDTO, error)
+	RemoveBudgetItem(ctx context.Context, req application.RemoveBudgetItemRequest) (*application.BudgetDTO, error)
+	ComputeActuals(ctx context.Context, req application.ComputeActualsRequest) (*application.BudgetDTO, error)
+	CloneBudgetToMonth(ctx context.Context, req application.CloneBudgetRequest) (*application.BudgetDTO, error)
+}
+
 // BudgetHandler implements the generated BudgetServiceServer.
 type BudgetHandler struct {
 	pb.UnimplementedBudgetServiceServer
-	service *application.Service
+	service budgetService
 }
 
 // NewBudgetHandler creates a new BudgetHandler.
-func NewBudgetHandler(service *application.Service) *BudgetHandler {
+func NewBudgetHandler(service budgetService) *BudgetHandler {
 	return &BudgetHandler{service: service}
 }
 
