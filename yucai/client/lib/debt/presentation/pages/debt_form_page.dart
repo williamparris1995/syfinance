@@ -950,6 +950,10 @@ class _DebtFormPageState extends State<DebtFormPage> {
         version: e.version,
         // F33-T5 编辑解禁:显式携带当前选中 subtype(FR-1 存量修正)。
         subtype: _subtypeKey,
+        // F89:表单里没有这两项的输入框,编辑提交把原值带回(缺省是空串,
+        // 不带回等于清空)。
+        contact: e.contact,
+        contractRef: e.contractRef,
         guarantorName: _guarantorNameCtrl.text.trim(),
         guarantorContact: _guarantorContactCtrl.text.trim(),
         // 卡贷:挂接卡可换(并账目标);排期本身不重排(DS 守卫)。独立账单
