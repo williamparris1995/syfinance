@@ -8,6 +8,6 @@
 
 ## Features
 
-- [x] **F89 表单保存不再丢字段(六处「表单能改、提交不带」)** — 服务端债务更新补上利息减免的映射与「先息后本」的转换;借款表单编辑带上原有的联系人与合同编号;账户编辑态币种置灰;预算保存带回条目备注;目标编辑带当前版本号与备注(视图模型补上版本号)。每处先红后绿;服务端四个更新接口、客户端四个数据源各一条往返测试并做变异核对。(2026-12-28 立项并开工,见 [feature.md](f89-form-save-keeps-fields/feature.md) 与 [spec.md](f89-form-save-keeps-fields/spec.md);2026-12-28 完成,本地合并提交 9a8c24e4、未推送,记录见 [code-ledger.md](f89-form-save-keeps-fields/code-ledger.md))
+- [x] **F89 表单保存不再丢字段(六处「表单能改、提交不带」)** — 服务端债务更新补上利息减免的映射与「先息后本」的转换;借款表单编辑带上原有的联系人与合同编号;账户编辑态币种置灰;预算保存带回条目备注;目标编辑带当前版本号与备注(视图模型补上版本号)。每处先红后绿;服务端四个更新接口、客户端四个数据源各一条往返测试并做变异核对。(2026-12-28 立项并开工,见 [feature.md](f89-form-save-keeps-fields/feature.md) 与 [spec.md](f89-form-save-keeps-fields/spec.md);2026-12-28 完成,本地合并提交 9a8c24e4(2026-12-28 晚已推送 main),记录见 [code-ledger.md](f89-form-save-keeps-fields/code-ledger.md))
 
-## status: done(F89 ✅,2026-12-28——R21 sprint-2 的一票完成并本地合并、未推送)
+## status: done(F89 ✅,2026-12-28——R21 sprint-2 的一票完成、本地合并并推送 main)
