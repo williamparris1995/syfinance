@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	accountpb "github.com/yucai/server/internal/proto/account/v1"
+	budgetpb "github.com/yucai/server/internal/proto/budget/v1"
 	pb "github.com/yucai/server/internal/proto/debt/v1"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -311,6 +312,102 @@ func TestAssert_Conversions(t *testing.T) {
 		Assert(rec, req, &m, Match{Exempt: onlyField(req, "opening_date")})
 		if !strings.Contains(strings.Join(rec.failures, "\n"), "opening_date") {
 			t.Fatalf("应报 opening_date,实际:%v", rec.failures)
+		}
+	})
+}
+
+// mirrorBudgetItems 是样本请求里 repeated 条目的镜像(应用层是元素结构体的切片)。
+type mirrorBudgetItems struct {
+	Items []mirrorBudgetItem
+}
+
+type mirrorBudgetItem struct {
+	AccountID          uuid.UUID
+	PlannedAmountCents int64
+	Notes              string
+}
+
+func newBudgetItemsRequest(t *testing.T) *budgetpb.UpdateBudgetRequest {
+	t.Helper()
+	req := &budgetpb.UpdateBudgetRequest{}
+	if err := Fill(req); err != nil {
+		t.Fatalf("Fill: %v", err)
+	}
+	req.Items = nil
+	for _, note := range []string{"第一条", "第二条"} {
+		req.Items = append(req.Items, &budgetpb.BudgetItemInput{
+			AccountId:          uuid.NewString(),
+			PlannedAmountCents: int64(100 + len(req.Items)),
+			Notes:              note,
+		})
+	}
+	return req
+}
+
+func faithfulBudgetItems(req *budgetpb.UpdateBudgetRequest) mirrorBudgetItems {
+	var m mirrorBudgetItems
+	for _, it := range req.Items {
+		id, err := uuid.Parse(it.AccountId)
+		if err != nil {
+			panic(err)
+		}
+		m.Items = append(m.Items, mirrorBudgetItem{
+			AccountID:          id,
+			PlannedAmountCents: it.PlannedAmountCents,
+			Notes:              it.Notes,
+		})
+	}
+	return m
+}
+
+func budgetItemsMatch() Match {
+	return Match{
+		Alias:  map[string]string{"items.account_id": "AccountID"},
+		Exempt: onlyField(&budgetpb.UpdateBudgetRequest{}, "items"),
+	}
+}
+
+func TestAssert_RepeatedElements(t *testing.T) {
+	t.Run("repeated 元素逐个核对通过", func(t *testing.T) {
+		req := newBudgetItemsRequest(t)
+		m := faithfulBudgetItems(req)
+		rec := &recordingTB{}
+		Assert(rec, req, &m, budgetItemsMatch())
+		if len(rec.failures) != 0 {
+			t.Fatalf("不应失败,却报了:\n%s", strings.Join(rec.failures, "\n"))
+		}
+	})
+
+	t.Run("第二个元素的备注不同判失败", func(t *testing.T) {
+		req := newBudgetItemsRequest(t)
+		m := faithfulBudgetItems(req)
+		m.Items[1].Notes = "改过"
+		rec := &recordingTB{}
+		Assert(rec, req, &m, budgetItemsMatch())
+		if !strings.Contains(strings.Join(rec.failures, "\n"), "items.notes") {
+			t.Fatalf("应报 items.notes,实际:%v", rec.failures)
+		}
+	})
+
+	t.Run("元素顺序被换判失败", func(t *testing.T) {
+		req := newBudgetItemsRequest(t)
+		m := faithfulBudgetItems(req)
+		m.Items[0], m.Items[1] = m.Items[1], m.Items[0]
+		rec := &recordingTB{}
+		Assert(rec, req, &m, budgetItemsMatch())
+		if len(rec.failures) == 0 {
+			t.Fatalf("顺序被换应判失败")
+		}
+	})
+
+	t.Run("长度不同判失败", func(t *testing.T) {
+		req := newBudgetItemsRequest(t)
+		m := faithfulBudgetItems(req)
+		m.Items = m.Items[:1]
+		rec := &recordingTB{}
+		Assert(rec, req, &m, budgetItemsMatch())
+		if !strings.Contains(strings.Join(rec.failures, "\n"), "items") || !strings.Contains(strings.Join(rec.failures, "\n"), "长度") {
+			t.Fatalf("应报 items 长度不相等,实际:%v", rec.failures)
 		}
 	})
 }

@@ -211,11 +211,9 @@ func compareMessage(wantMsg protoreflect.Message, gotVal reflect.Value, prefix s
 
 // equalValue 比对一个请求字段与应用层字段;类型以字段描述符 fd 为准。嵌套消息与 repeated 元素沿用同一个 Match(路径接着往下写)。
 func equalValue(fd protoreflect.FieldDescriptor, want protoreflect.Value, got reflect.Value, name string, m Match, problems *[]string) error {
-	for got.Kind() == reflect.Pointer || got.Kind() == reflect.Interface {
-		if got.IsNil() {
-			return errors.New("应用层是空指针")
-		}
-		got = got.Elem()
+	got, err := deref(got)
+	if err != nil {
+		return err
 	}
 	switch {
 	case fd.IsList():
@@ -227,13 +225,34 @@ func equalValue(fd protoreflect.FieldDescriptor, want protoreflect.Value, got re
 			return fmt.Errorf("长度不相等(应用层 %d,请求 %d)", got.Len(), l.Len())
 		}
 		for i := 0; i < l.Len(); i++ {
-			if err := equalValue(fd, l.Get(i), got.Index(i), name, m, problems); err != nil {
+			// 元素按单值比:fd 描述的是元素类型,不再是列表本身。
+			if err := equalSingle(fd, l.Get(i), got.Index(i), name, m, problems); err != nil {
 				return fmt.Errorf("第 %d 个:%w", i, err)
 			}
 		}
 		return nil
 	case fd.IsMap():
 		return fmt.Errorf("不支持 map 字段,加 Custom")
+	}
+	return equalSingle(fd, want, got, name, m, problems)
+}
+
+// deref 解开指针与接口;空指针算不相等。
+func deref(got reflect.Value) (reflect.Value, error) {
+	for got.Kind() == reflect.Pointer || got.Kind() == reflect.Interface {
+		if got.IsNil() {
+			return reflect.Value{}, errors.New("应用层是空指针")
+		}
+		got = got.Elem()
+	}
+	return got, nil
+}
+
+// equalSingle 比对单个值:标量、枚举或消息。
+func equalSingle(fd protoreflect.FieldDescriptor, want protoreflect.Value, got reflect.Value, name string, m Match, problems *[]string) error {
+	got, err := deref(got)
+	if err != nil {
+		return err
 	}
 	switch fd.Kind() {
 	case protoreflect.StringKind:
