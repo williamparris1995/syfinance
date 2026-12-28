@@ -132,19 +132,25 @@ WinSparkle 公钥资源 DSAPub/DSAPEM,更新验签用):
 **版本规则**:tag `vX.Y.Z` 必须等于 pubspec 去掉 `+N` 的部分。不符时流水线在
 「Version consistency guard」步 fail-fast(版本单源守护,NFR-2)。
 
-**说明取自 tag 注释的前提**:流水线的 Checkout 取完整历史(`fetch-depth: 0`)——
-默认的一层浅取拿不到注释对象,`%(contents)` 会退化成提交说明,Release 正文和
-应用内更新说明就成了提交说明(v1.3.0 首发 2026-12-27 实测;此前的版本同样如此,
-v1.2.0 的 8 行注释没有进 Release 页)。改过 tag 注释要生效,tag 必须挪到含这份
-工作流的提交上再重推(流水线按 tag 所指提交里的工作流文件运行)。tag 不是注释对象时,流水线在「Create GitHub Release」一步
-直接报错停下(不再把提交说明当更新说明发出去)。
+**说明取自 tag 注释的做法**:发版那一步先把注释 tag 对象取回来
+(`git fetch --force origin +refs/tags/X:refs/tags/X`)再读 `%(contents)`——
+`actions/checkout` 在作业里留下的是指向提交的**轻量** tag(取完整历史也一样,
+2026-12-28 实测),直接读会得到提交说明,Release 正文和应用内更新说明就成了提交说明
+(v1.3.0 首发 2026-12-27 如此;此前的版本同样如此,v1.2.0 的 8 行注释没有进 Release 页)。
+tag 不是注释对象(没打 `-a`)时,流水线在「Create GitHub Release」一步直接报错停下。
+
+**挪 tag 重发**:改过 tag 注释(或改过流水线)要生效,tag 必须挪到含这份工作流的提交上
+再重推(流水线按 tag 所指提交里的工作流文件运行;只推 main 不触发)。删远端 tag 时
+GitHub 会把它的 Release **转成同名草稿**留着(重新推 tag 也不会恢复),流水线新建前会先
+清掉这个草稿;草稿在的这段时间订阅源(`releases/latest`)会退回上一个版本。
 
 **失败重跑**:
 - Actions 页对失败 job 直接 **Re-run** —— Release/资产步骤幂等
   (Release 已存在则改走 `gh release upload --clobber` 覆盖上传,并用 tag 注释
   重写 Release 正文);
 - tag 本身打错:删掉重推(`git tag -d vX.Y.Z && git push origin :refs/tags/vX.Y.Z`,
-  再重新 `git tag -a` + push),对应 Release 若已产生也一并删除后重跑。
+  再重新 `git tag -a` + push);已有的 Release 会被 GitHub 转成草稿,流水线新建前
+  自己清掉,不必手工删。
 
 ## 4. 发布演练清单(FR-7,人工验收)
 

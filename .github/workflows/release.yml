@@ -29,10 +29,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        # 取完整历史:Release 说明取自 tag 注释(`%(contents)`),默认的一层浅取拿不到
-        # 注释对象、会退化成提交说明(v1.3.0 首发 2026-12-27 实测)。
-        with:
-          fetch-depth: 0
 
       - name: Preflight secrets check
         # Secret 缺失前置检查(review):避免 Release 建了才发现没 appcast
@@ -138,13 +134,22 @@ jobs:
           # 并用注释重写正文(挪过 tag 注释重跑时,Release 页跟着更正)。
           set -euo pipefail
           NOTES_FILE="release-notes.txt"
-          # 只有注释 tag 的 %(contents) 才是更新说明;轻量 tag 取到的是提交说明,直接拦下。
+          # actions/checkout 在作业里留下的是指向提交的轻量 tag(取完整历史也一样),
+          # %(contents) 取到的是提交说明——把注释对象本身取回来;
+          # 轻量 tag(没打 -a)则拦下,不把提交说明当更新说明发出去。
+          git fetch --quiet --force origin "+refs/tags/${TAG}:refs/tags/${TAG}"
           [ "$(git cat-file -t "$TAG")" = "tag" ] || {
             echo "::error::tag $TAG is not an annotated tag (git tag -a); Release notes would be the commit message"
             exit 1
           }
           git tag -l --format='%(contents)' "$TAG" > "$NOTES_FILE"
           INSTALLER_NAME="$(basename "$INSTALLER_PATH")"
+          # 挪过 tag:GitHub 会把旧 Release 转成同名草稿留着,新建会撞车——先清掉草稿。
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+              --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            echo "deleting leftover draft release $id for $TAG"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "release $TAG already exists, uploading installer and refreshing the notes"
             gh release edit "$TAG" --notes-file "$NOTES_FILE" --repo "$GITHUB_REPOSITORY"
