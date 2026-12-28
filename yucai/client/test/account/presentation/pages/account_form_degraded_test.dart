@@ -323,4 +323,43 @@ void main() {
     expect(find.text('¥29,683.44'), findsOneWidget);
     expect(find.text('—'), findsNWidgets(2));
   });
+
+  // F89 FR-4:保存路径不带币种(UpdateAccountParams 没有币种字段),下拉能改却不
+  // 落库 —— 编辑态置灰;「复制 / 另存」(existing 的 id 为空)不算编辑态,仍可选。
+  // DropdownButtonFormField 没有 enabled 入参:禁用 = onChanged 为 null。
+  Account usdAccount({String id = 'a9'}) => Account(
+        id: id,
+        name: '美元账户',
+        accountType: AccountType.asset,
+        category: AccountCategory.savings,
+        currencyCode: 'USD',
+        initialBalanceCents: 0,
+        currentBalanceCents: 0,
+        ownership: Ownership.personal,
+        status: AccountStatus.active,
+      );
+
+  Finder currencyDropdown() =>
+      find.byType(DropdownButtonFormField<String>);
+
+  testWidgets('⑥ 编辑态币种下拉禁用,显示原币种(F89 FR-4)', (tester) async {
+    await tester.pumpWidget(harness(existing: usdAccount()));
+    await tester.pumpAndSettle();
+
+    final dd = tester.widget<DropdownButtonFormField<String>>(
+        currencyDropdown());
+    expect(dd.onChanged, isNull);
+    expect(dd.initialValue, 'USD');
+  });
+
+  testWidgets('⑦ 传入 existing 但 id 为空(复制 / 另存)→ 币种下拉可选(F89 FR-4)',
+      (tester) async {
+    await tester.pumpWidget(harness(existing: usdAccount(id: '')));
+    await tester.pumpAndSettle();
+
+    final dd = tester.widget<DropdownButtonFormField<String>>(
+        currencyDropdown());
+    expect(dd.onChanged, isNotNull);
+    expect(dd.initialValue, 'USD');
+  });
 }
