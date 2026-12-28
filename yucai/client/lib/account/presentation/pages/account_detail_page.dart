@@ -2277,8 +2277,9 @@ class _AccountDetailPageState extends State<AccountDetailPage> with RouteAware {
     try {
       final repo = getIt<AccountRepository>();
       final result = await repo.list();
-      return result.fold((_) => [fallback],
+      final List<Account> accounts = result.fold((_) => [fallback],
           (l) => l.isEmpty ? [fallback] : l);
+      return accounts;
     } catch (_) {
       return [fallback];
     }

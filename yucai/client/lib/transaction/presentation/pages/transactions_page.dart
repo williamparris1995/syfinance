@@ -659,7 +659,8 @@ class _ContentState extends State<_Content> {
     if (repo == null) return const [];
     try {
       final result = await repo.list();
-      return result.fold((_) => const [], (list) => list);
+      final List<Account> accounts = result.fold((_) => const [], (list) => list);
+      return accounts;
     } catch (_) {
       return const [];
     }
