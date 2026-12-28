@@ -20,16 +20,33 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+// debtService 列出 DebtHandler 用到的应用服务方法。*application.Service 满足它;
+// 声明成接口只为测试能换成记录型的假实现(F89),行为零变化。
+type debtService interface {
+	CreateDebt(ctx context.Context, req application.CreateDebtRequest) (*application.DebtDTO, error)
+	UpdateDebt(ctx context.Context, req application.UpdateDebtRequest) (*application.DebtDTO, error)
+	SetPaymentDate(ctx context.Context, req application.SetPaymentDateRequest) (*application.PaymentEntryDTO, error)
+	DeleteDebt(ctx context.Context, tenantID, id uuid.UUID) error
+	RecordPayment(ctx context.Context, req application.RecordPaymentRequest) (*application.RecordPaymentResult, error)
+	GetDebt(ctx context.Context, tenantID, id uuid.UUID) (*application.DebtDetailDTO, error)
+	ListDebts(ctx context.Context, req application.ListDebtsRequest) (*application.ListDebtsResult, error)
+	GetReceivablesSummary(ctx context.Context, tenantID uuid.UUID) (*application.ReceivablesSummaryDTO, error)
+	GetUpcomingPayments(ctx context.Context, tenantID uuid.UUID, daysAhead int) (*application.UpcomingPaymentsResult, error)
+	// SetCashRecorder 不在处理函数的调用路径上;既有测试经处理函数的字段给服务接上
+	// 现金记录器(F36),列进来让那些测试不必改。
+	SetCashRecorder(r domain.RepaymentCashRecorder)
+}
+
 // DebtHandler implements the generated DebtServiceServer.
 type DebtHandler struct {
 	pb.UnimplementedDebtServiceServer
-	service        *application.Service
+	service        debtService
 	transactionSvc *transactionApp.Service      // double-write: RecordPayment will create a transaction (Task 2)
 	accountLookup  transactionApp.AccountLookup // account chart_code lookup + balance validation (Task 2-3)
 }
 
 // NewDebtHandler creates a new DebtHandler.
-func NewDebtHandler(service *application.Service, txnSvc *transactionApp.Service, accountLookup transactionApp.AccountLookup) *DebtHandler {
+func NewDebtHandler(service debtService, txnSvc *transactionApp.Service, accountLookup transactionApp.AccountLookup) *DebtHandler {
 	return &DebtHandler{service: service, transactionSvc: txnSvc, accountLookup: accountLookup}
 }
 
@@ -309,6 +326,8 @@ func (h *DebtHandler) UpdateDebt(ctx context.Context, req *pb.UpdateDebtRequest)
 		WeekdayMask:         req.WeekdayMask,
 		MonthlyMode:         recurrence.MonthlyMode(req.MonthlyMode),
 		Nth:                 req.Nth,
+		// F89:利息减免是 presence-aware 的 optional,没带就是 nil(应用层「保持现状」)。
+		InterestWaivedCents: req.InterestWaivedCents,
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -781,6 +800,9 @@ func protoToMethodKeepUnspecified(m pb.AmortizationMethod) domain.AmortizationMe
 		return domain.AmortizationEqualPrincipal
 	case pb.AmortizationMethod_AMORTIZATION_LUMP_SUM:
 		return domain.AmortizationLumpSum
+	// F89:更新时选「先息后本」曾经落到 default、被当成「保持现状」。
+	case pb.AmortizationMethod_AMORTIZATION_INTEREST_FIRST:
+		return domain.AmortizationInterestFirst
 	default:
 		return 0
 	}
