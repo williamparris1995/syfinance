@@ -27,6 +27,7 @@ import 'package:yucai_client/account/domain/value_objects.dart';
 import 'package:yucai_client/debt/domain/entities/debt_entity.dart';
 import 'package:yucai_client/debt/domain/repositories/debt_repository.dart';
 import 'package:yucai_client/core/form_leave_gate.dart';
+import 'package:yucai_client/core/error/failures.dart';
 import 'package:yucai_client/core/shell_detail_title.dart';
 import 'package:yucai_client/debt/domain/value_objects.dart';
 import 'package:yucai_client/goal/domain/entities/goal_entity.dart';
@@ -935,6 +936,90 @@ void main() {
       await t.pumpAndSettle();
     });
 
+    // F89 FR-6「版本过期」:保存被拒(本机校验 / 服务端乐观锁)要提示用户,
+    // 不能一声不响地回到可编辑 —— 以前错误状态进不了表单的监听。
+    testWidgets('保存被拒时提示「数据已过期」、留在表单、可再保存(F89 FR-6)',
+        (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final goalRepo = _MockGoalRepo();
+      final accountRepo = _MockAccountRepo();
+      final debtRepo = _MockDebtRepo();
+      stubPickers(accountRepo, debtRepo);
+      when(() => goalRepo.getGoal('g1')).thenAnswer((_) async => const dartz.Right(
+                GoalView(
+                  id: 'g1',
+                  name: '旧目标',
+                  type: GoalType.savings,
+                  targetAmountCents: 6000000,
+                  linkedAccountIds: ['sav-1'],
+                  notes: '年底',
+                  version: 3,
+                ),
+              ));
+      // 第一次被拒(版本过期),第二次成功。
+      var calls = 0;
+      when(() => goalRepo.updateGoal(
+            id: any(named: 'id'),
+            name: any(named: 'name'),
+            targetAmountCents: any(named: 'targetAmountCents'),
+            deadline: any(named: 'deadline'),
+            linkedAccountIds: any(named: 'linkedAccountIds'),
+            linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
+          )).thenAnswer((_) {
+        calls++;
+        if (calls == 1) {
+          return Future<dartz.Either<ServerFailure, GoalView>>.value(
+              const dartz.Left(ServerFailure('数据已过期，请刷新后重试')));
+        }
+        return Future<dartz.Either<ServerFailure, GoalView>>.value(
+            const dartz.Right(GoalView(
+          id: 'g1',
+          name: '新目标',
+          type: GoalType.savings,
+          targetAmountCents: 8000000,
+        )));
+      });
+
+      await t.pumpWidget(_harness(
+        goalRepo: goalRepo,
+        accountRepo: accountRepo,
+        debtRepo: debtRepo,
+        goalId: 'g1',
+      ));
+      await t.pumpAndSettle();
+
+      await t.enterText(find.byKey(const ValueKey('nameField')), '新目标');
+      await t.ensureVisible(find.text('保存修改'));
+      await t.tap(find.text('保存修改'));
+      for (var i = 0; i < 10 && calls == 0; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      // GoalError → 监听 → toast 入 overlay 的一帧。
+      await t.pump();
+      expect(calls, 1);
+
+      // 提示用户为什么没存上。
+      expect(find.text('数据已过期，请刷新后重试'), findsOneWidget);
+      // 表单还在(没被 pop),输入也没丢。
+      expect(find.text('保存修改'), findsOneWidget);
+      expect(find.text('新目标'), findsOneWidget);
+
+      // 排空 AppToast Timer 后再保存 → 再次发出更新请求,这次成功 → pop。
+      await t.pump(const Duration(seconds: 4));
+      expect(find.text('数据已过期，请刷新后重试'), findsNothing);
+      await t.tap(find.text('保存修改'));
+      for (var i = 0; i < 10 && calls < 2; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.text('保存修改'), findsNothing, reason: '第二次保存成功后应 pop');
+    });
+
     testWidgets('编辑模式提交成功(GoalDetailLoaded)→ pop', (t) async {
       // 用 _ControllableGoalBloc 绕开真实 bloc async/timer(pumpAndSettle 易卡死)。
       t.view.physicalSize = desktop;
@@ -1011,6 +1096,75 @@ void main() {
       await t.pump();
       expect(observer.popCount, greaterThanOrEqualTo(1),
           reason: 'UpdateGoalRequested 成功(GoalDetailLoaded)后应 pop');
+    });
+
+    // F89:保存失败后要清掉「已提交」标记 —— 之后 bloc 再发出的加载态不是
+    // 本次提交的回执,不能把表单 pop 掉。
+    testWidgets('保存失败后再收到 GoalDetailLoaded 不会 pop(F89 FR-6)',
+        (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final goalRepo = _MockGoalRepo();
+      final accountRepo = _MockAccountRepo();
+      final debtRepo = _MockDebtRepo();
+      stubPickers(accountRepo, debtRepo);
+      GetIt.instance.registerLazySingleton<ShellDetailTitle>(ShellDetailTitle.new);
+      GetIt.instance.registerLazySingleton<FormLeaveGate>(FormLeaveGate.new);
+      final bloc = _ControllableGoalBloc(goalRepo);
+      final observer = _PopCounter();
+      GetIt.instance.registerSingleton<AccountRepository>(accountRepo);
+      GetIt.instance.registerSingleton<DebtRepository>(debtRepo);
+      await t.pumpWidget(MaterialApp(
+        navigatorObservers: [observer],
+        home: BlocProvider<GoalBloc>.value(
+          value: bloc,
+          child: GoalFormPage(
+            goalId: 'g1',
+            initialDeadline: DateTime(2027, 1, 1),
+          ),
+        ),
+      ));
+      await t.pump();
+      bloc.emitState(const GoalDetailLoaded(GoalView(
+        id: 'g1',
+        name: '旧目标',
+        type: GoalType.savings,
+        targetAmountCents: 6000000,
+        linkedAccountIds: ['sav-1'],
+      )));
+      for (var i = 0; i < 20; i++) {
+        await t.pump(const Duration(milliseconds: 20));
+        if (find.text('60000.00').evaluate().isNotEmpty) break;
+      }
+      expect(find.text('60000.00'), findsOneWidget, reason: '预填应完成');
+
+      // 提交(_submitted 置位)→ 保存失败 → 错误提示。
+      await t.enterText(find.byKey(const ValueKey('nameField')), '新目标');
+      await t.ensureVisible(find.text('保存修改'));
+      await t.tap(find.text('保存修改'));
+      await t.pump();
+      expect(bloc.dispatched.whereType<UpdateGoalRequested>().length, 1);
+      bloc.emitState(const GoalError('数据已过期，请刷新后重试'));
+      await t.pump();
+      expect(find.text('数据已过期，请刷新后重试'), findsOneWidget);
+      expect(observer.popCount, 0);
+
+      // 失败之后再来加载态 → 不是本次提交的回执,不 pop。
+      bloc.emitState(const GoalDetailLoaded(GoalView(
+        id: 'g1',
+        name: '旧目标',
+        type: GoalType.savings,
+        targetAmountCents: 6000000,
+        linkedAccountIds: ['sav-1'],
+      )));
+      await t.pump();
+      expect(observer.popCount, 0,
+          reason: '保存失败后 _submitted 已清,加载态不应触发 pop');
+      expect(find.text('保存修改'), findsOneWidget);
+
+      // 排空 AppToast Timer。
+      await t.pump(const Duration(seconds: 4));
     });
 
     // ─── M2 Task 2:edit 预填 linked → 提交 → repo.updateGoal 透传 linked 内容 ───
