@@ -9,6 +9,7 @@ import 'package:yucai_client/core/network/auth_interceptor.dart';
 import 'package:yucai_client/core/network/auth_retry.dart';
 import 'package:yucai_client/core/network/grpc_client.dart';
 import 'package:yucai_client/proto/budget/v1/budget.pb.dart' as pb;
+import '../../support/proto_fields_set.dart';
 
 class _MockGrpcClient extends Mock implements GrpcClient {}
 
@@ -257,5 +258,40 @@ void main() {
     when(() => grpcClient.authInterceptor).thenReturn(AuthInterceptor());
     final ds = BudgetRemoteDataSource(grpcClient, retry);
     expect(ds, isA<BudgetRemoteDataSource>());
+  });
+  // F89 FR-8:参数 → 请求的往返(数据源自建 gRPC 客户端,直接核对 buildUpdateRequest)。
+  group('F89 FR-8 updateBudget 的参数 → 请求', () {
+    late BudgetRemoteDataSource ds;
+
+    setUp(() {
+      when(() => grpcClient.channel)
+          .thenReturn(ClientChannel('localhost', port: 9999));
+      when(() => grpcClient.authInterceptor).thenReturn(AuthInterceptor());
+      ds = BudgetRemoteDataSource(grpcClient, retry);
+    });
+
+    test('update 的每个参数都进了请求(F89 FR-8)', () {
+      final req = ds.buildUpdateRequest(
+        id: 'b-1',
+        name: '七月预算',
+        currencyCode: 'CNY',
+        items: const [
+          (accountId: 'acc-1', plannedAmountCents: 30000, notes: '双十一'),
+          (accountId: 'acc-2', plannedAmountCents: 40000, notes: null),
+        ],
+      );
+      expect(req.id, 'b-1');
+      expect(req.name, '七月预算');
+      expect(req.currencyCode, 'CNY');
+      expect(req.items, hasLength(2));
+      expect(req.items[0].accountId, 'acc-1');
+      expect(req.items[0].plannedAmountCents, Int64(30000));
+      expect(req.items[0].notes, '双十一');
+      expect(req.items[1].accountId, 'acc-2');
+      expect(req.items[1].plannedAmountCents, Int64(40000));
+      expect(req.items[1].notes, ''); // 没有备注 → 空串
+      // 4 个请求字段没有豁免项。
+      expectAllFieldsSet(req);
+    });
   });
 }
