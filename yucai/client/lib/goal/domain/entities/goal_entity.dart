@@ -28,6 +28,7 @@ class GoalView extends Equatable {
     this.linkedDebtIds = const [],
     this.notes,
     this.isCompleted = false,
+    this.version = 0, // F89:乐观锁版本号;0 = 未知(没接上版本号的来源)
   });
 
   final String id;
@@ -41,6 +42,10 @@ class GoalView extends Equatable {
   final List<String> linkedDebtIds; // 关联债务 id 列表(proto repeated string)
   final String? notes; // 备注(proto 空串 → null)
   final bool isCompleted; // 是否已完成
+
+  /// F89:乐观锁版本号(服务端 GoalDTO.version / 本机行的 version);
+  /// 0 = 未知。编辑提交原样带回,服务端与本机库都按它做乐观锁。
+  final int version;
 
   /// 完成率 %(currentAmount / targetAmount * 100)。targetAmount 为 0 时返回 0
   /// 避免 NaN / Infinity。
@@ -63,6 +68,7 @@ class GoalView extends Equatable {
         linkedDebtIds,
         notes,
         isCompleted,
+        version,
       ];
 }
 

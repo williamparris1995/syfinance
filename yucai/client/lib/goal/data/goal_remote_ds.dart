@@ -193,6 +193,7 @@ GoalView goalDtoToView(pb.GoalDTO dto) => GoalView(
       linkedDebtIds: List<String>.from(dto.linkedDebtIds),
       notes: dto.notes.isEmpty ? null : dto.notes,
       isCompleted: dto.isCompleted,
+      version: dto.version.toInt(), // F89:乐观锁版本号
     );
 
 /// proto GoalType → domain GoalType(显式按 NAME switch,绝不按 int 强转)。

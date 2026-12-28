@@ -58,6 +58,8 @@ class UpdateGoalRequested extends GoalEvent {
     this.deadline,
     this.linkedAccountIds,
     this.linkedDebtIds,
+    this.notes, // F89:表单里没有备注输入框,编辑带回原值
+    this.version, // F89:乐观锁版本号
   });
   final String id;
   final String? name;
@@ -65,9 +67,11 @@ class UpdateGoalRequested extends GoalEvent {
   final String? deadline; // ISO date string
   final List<String>? linkedAccountIds;
   final List<String>? linkedDebtIds;
+  final String? notes; // F89
+  final int? version; // F89:乐观锁版本号
 
   @override
-  List<Object?> get props => [id, name, target, deadline, linkedAccountIds, linkedDebtIds];
+  List<Object?> get props => [id, name, target, deadline, linkedAccountIds, linkedDebtIds, notes, version];
 }
 
 /// 删除目标(软删,proto 返回 Empty)。成功后 re-load list。

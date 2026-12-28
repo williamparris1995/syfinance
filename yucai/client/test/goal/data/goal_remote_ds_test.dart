@@ -143,6 +143,11 @@ void main() {
       expect(goalDtoToView(dto).notes, isNull);
     });
 
+    test('goalDtoToView 带版本号(F89 FR-6)', () {
+      final dto = _goalDto('g1')..version = Int64(3);
+      expect(goalDtoToView(dto).version, 3);
+    });
+
     test('goalDtoToView: unset Int64 defaults to 0', () {
       // proto unset Int64 → 0;mapper surfaces as entity default.
       final dto = pb.GoalDTO(

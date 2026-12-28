@@ -309,6 +309,11 @@ class _GoalFormPageState extends State<GoalFormPage> {
         deadline: deadlineIso,
         linkedAccountIds: accountIds,
         linkedDebtIds: debtIds,
+        // F89:表单里没有备注输入框,带回加载时的备注(空就是空);版本号给
+        // 乐观锁用,来源没带(0 = 未知)就不带 —— 0 不是任何一行的版本号,
+        // 带上去本机库会判「数据已过期」。
+        notes: _existing?.notes,
+        version: (_existing?.version ?? 0) > 0 ? _existing!.version : null,
       ));
     } else {
       bloc.add(CreateGoalRequested(

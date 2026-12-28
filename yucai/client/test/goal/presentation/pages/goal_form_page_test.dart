@@ -768,6 +768,8 @@ void main() {
             deadline: any(named: 'deadline'),
             linkedAccountIds: any(named: 'linkedAccountIds'),
             linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
           )).thenAnswer((inv) {
         updatedView = const GoalView(
           id: 'g1',
@@ -804,7 +806,132 @@ void main() {
             deadline: any(named: 'deadline'),
             linkedAccountIds: any(named: 'linkedAccountIds'),
             linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
           )).called(1);
+      await t.pumpAndSettle();
+    });
+
+    // F89 FR-6:表单里没有备注输入框、版本号也看不见;编辑提交要把加载到的
+    // 原值带回(否则备注被清空、远端按版本 0 被乐观锁拒绝)。
+    testWidgets('编辑提交带原版本号与原备注(F89 FR-6)', (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final goalRepo = _MockGoalRepo();
+      final accountRepo = _MockAccountRepo();
+      final debtRepo = _MockDebtRepo();
+      stubPickers(accountRepo, debtRepo);
+      when(() => goalRepo.getGoal('g1')).thenAnswer((_) async => const dartz.Right(
+                GoalView(
+                  id: 'g1',
+                  name: '旧目标',
+                  type: GoalType.savings,
+                  targetAmountCents: 6000000,
+                  linkedAccountIds: ['sav-1'],
+                  notes: '年底',
+                  version: 3,
+                ),
+              ));
+      Map<Symbol, dynamic>? named;
+      when(() => goalRepo.updateGoal(
+            id: any(named: 'id'),
+            name: any(named: 'name'),
+            targetAmountCents: any(named: 'targetAmountCents'),
+            deadline: any(named: 'deadline'),
+            linkedAccountIds: any(named: 'linkedAccountIds'),
+            linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
+          )).thenAnswer((inv) {
+        named = Map.of(inv.namedArguments);
+        return Future.value(const dartz.Right(GoalView(
+          id: 'g1',
+          name: '新目标',
+          type: GoalType.savings,
+          targetAmountCents: 8000000,
+        )));
+      });
+
+      await t.pumpWidget(_harness(
+        goalRepo: goalRepo,
+        accountRepo: accountRepo,
+        debtRepo: debtRepo,
+        goalId: 'g1',
+      ));
+      await t.pumpAndSettle();
+
+      await t.enterText(find.byKey(const ValueKey('nameField')), '新目标');
+      await t.ensureVisible(find.text('保存修改'));
+      await t.tap(find.text('保存修改'));
+      for (var i = 0; i < 10 && named == null; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(named, isNotNull);
+      expect(named![#notes], '年底');
+      expect(named![#version], 3);
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('加载到的目标没有版本号(0 = 未知)时编辑不带版本号(F89 FR-6)',
+        (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final goalRepo = _MockGoalRepo();
+      final accountRepo = _MockAccountRepo();
+      final debtRepo = _MockDebtRepo();
+      stubPickers(accountRepo, debtRepo);
+      when(() => goalRepo.getGoal('g1')).thenAnswer((_) async => const dartz.Right(
+                GoalView(
+                  id: 'g1',
+                  name: '旧目标',
+                  type: GoalType.savings,
+                  targetAmountCents: 6000000,
+                  linkedAccountIds: ['sav-1'],
+                ),
+              ));
+      Map<Symbol, dynamic>? named;
+      when(() => goalRepo.updateGoal(
+            id: any(named: 'id'),
+            name: any(named: 'name'),
+            targetAmountCents: any(named: 'targetAmountCents'),
+            deadline: any(named: 'deadline'),
+            linkedAccountIds: any(named: 'linkedAccountIds'),
+            linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
+          )).thenAnswer((inv) {
+        named = Map.of(inv.namedArguments);
+        return Future.value(const dartz.Right(GoalView(
+          id: 'g1',
+          name: '新目标',
+          type: GoalType.savings,
+          targetAmountCents: 8000000,
+        )));
+      });
+
+      await t.pumpWidget(_harness(
+        goalRepo: goalRepo,
+        accountRepo: accountRepo,
+        debtRepo: debtRepo,
+        goalId: 'g1',
+      ));
+      await t.pumpAndSettle();
+
+      await t.enterText(find.byKey(const ValueKey('nameField')), '新目标');
+      await t.ensureVisible(find.text('保存修改'));
+      await t.tap(find.text('保存修改'));
+      for (var i = 0; i < 10 && named == null; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(named, isNotNull);
+      // 没有备注的目标仍是空;版本号未知就不带(0 不是任何一行的版本号,
+      // 带上去本机库会判「数据已过期」)。
+      expect(named![#notes], isNull);
+      expect(named![#version], isNull);
       await t.pumpAndSettle();
     });
 
@@ -921,6 +1048,8 @@ void main() {
             deadline: any(named: 'deadline'),
             linkedAccountIds: any(named: 'linkedAccountIds'),
             linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
           )).thenAnswer((inv) {
         capturedAccountIds =
             inv.namedArguments[#linkedAccountIds] as List<String>;
@@ -988,6 +1117,8 @@ void main() {
             deadline: any(named: 'deadline'),
             linkedAccountIds: any(named: 'linkedAccountIds'),
             linkedDebtIds: any(named: 'linkedDebtIds'),
+            notes: any(named: 'notes'),
+            version: any(named: 'version'),
           )).thenAnswer((inv) {
         capturedAccountIds =
             inv.namedArguments[#linkedAccountIds] as List<String>;
