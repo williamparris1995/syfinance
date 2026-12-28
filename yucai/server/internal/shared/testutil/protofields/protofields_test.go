@@ -7,7 +7,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	accountpb "github.com/yucai/server/internal/proto/account/v1"
 	pb "github.com/yucai/server/internal/proto/debt/v1"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
@@ -283,4 +285,72 @@ func TestAssert_Conversions(t *testing.T) {
 			t.Fatalf("不应失败,却报了:%v", rec.failures)
 		}
 	})
+
+	t.Run("Timestamp 对 time.Time 按时刻相等", func(t *testing.T) {
+		req := &accountpb.UpdateAccountRequest{}
+		if err := Fill(req); err != nil {
+			t.Fatalf("Fill: %v", err)
+		}
+		opening := req.OpeningDate.AsTime()
+		m := mirrorAccountOpening{OpeningDate: &opening}
+		rec := &recordingTB{}
+		Assert(rec, req, &m, Match{Exempt: onlyField(req, "opening_date")})
+		if len(rec.failures) != 0 {
+			t.Fatalf("不应失败,却报了:\n%s", strings.Join(rec.failures, "\n"))
+		}
+	})
+
+	t.Run("Timestamp 差一秒判失败", func(t *testing.T) {
+		req := &accountpb.UpdateAccountRequest{}
+		if err := Fill(req); err != nil {
+			t.Fatalf("Fill: %v", err)
+		}
+		opening := req.OpeningDate.AsTime().Add(time.Second)
+		m := mirrorAccountOpening{OpeningDate: &opening}
+		rec := &recordingTB{}
+		Assert(rec, req, &m, Match{Exempt: onlyField(req, "opening_date")})
+		if !strings.Contains(strings.Join(rec.failures, "\n"), "opening_date") {
+			t.Fatalf("应报 opening_date,实际:%v", rec.failures)
+		}
+	})
+}
+
+// mirrorAccountOpening 是样本请求里 Timestamp 字段的镜像(应用层是 *time.Time)。
+type mirrorAccountOpening struct {
+	OpeningDate *time.Time
+}
+
+// onlyField 生成「只核对这一个字段」的 Exempt,其余字段都算样本不含。
+func onlyField(msg proto.Message, keep string) map[string]string {
+	ex := map[string]string{}
+	fields := msg.ProtoReflect().Descriptor().Fields()
+	for i := 0; i < fields.Len(); i++ {
+		n := string(fields.Get(i).Name())
+		if n != keep {
+			ex[n] = "样本不含"
+		}
+	}
+	return ex
+}
+
+func TestIsSet_ZeroIntDoesNotPanic(t *testing.T) {
+	// 没有 presence 的整数零值 = 未置位;早先的写法在零值上会接着读 Uint(),int 字段一读就 panic。
+	req := &accountpb.UpdateAccountRequest{}
+	m := req.ProtoReflect()
+	for _, name := range []string{"credit_limit_cents", "version"} {
+		fd := m.Descriptor().Fields().ByName(protoreflect.Name(name))
+		if isSet(m, fd) {
+			t.Errorf("%s: 零值应判未置位", name)
+		}
+	}
+	// 嵌套 Timestamp 里 Fill 只写 seconds、nanos 留 0:同样不能 panic。
+	filled := &accountpb.UpdateAccountRequest{}
+	if err := Fill(filled); err != nil {
+		t.Fatalf("Fill: %v", err)
+	}
+	openingFd := filled.ProtoReflect().Descriptor().Fields().ByName("opening_date")
+	nanos := openingFd.Message().Fields().ByName("nanos")
+	if isSet(filled.ProtoReflect().Get(openingFd).Message(), nanos) {
+		t.Errorf("nanos: 零值应判未置位")
+	}
 }

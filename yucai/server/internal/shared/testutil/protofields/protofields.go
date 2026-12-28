@@ -272,6 +272,9 @@ func equalValue(fd protoreflect.FieldDescriptor, want protoreflect.Value, got re
 		}
 		return nil
 	case protoreflect.MessageKind, protoreflect.GroupKind:
+		if isTimestamp(fd) && got.Type() == timeType {
+			return equalInstant(want.Message(), got.Interface().(time.Time))
+		}
 		if got.Kind() != reflect.Struct {
 			return fmt.Errorf("类型对不上(应用层是 %s,请求里是 message)", got.Type())
 		}
@@ -288,6 +291,24 @@ func equalValue(fd protoreflect.FieldDescriptor, want protoreflect.Value, got re
 
 // errNested 只表示嵌套里有不相等;具体问题已经记进 problems。
 var errNested = errors.New("嵌套字段不相等")
+
+var timeType = reflect.TypeOf(time.Time{})
+
+// isTimestamp 判断请求字段是不是 google.protobuf.Timestamp。
+func isTimestamp(fd protoreflect.FieldDescriptor) bool {
+	return fd.Kind() == protoreflect.MessageKind && fd.Message().FullName() == "google.protobuf.Timestamp"
+}
+
+// equalInstant 按时刻比较:Timestamp 请求字段对应用层的 time.Time。
+func equalInstant(want protoreflect.Message, got time.Time) error {
+	fields := want.Descriptor().Fields()
+	sec := want.Get(fields.ByName("seconds")).Int()
+	nanos := want.Get(fields.ByName("nanos")).Int()
+	if !time.Unix(sec, nanos).Equal(got) {
+		return fmt.Errorf("时刻不相等(应用层是 %s)", got.Format(time.RFC3339Nano))
+	}
+	return nil
+}
 
 func equalString(want string, got reflect.Value) error {
 	t := got.Type()
@@ -354,7 +375,13 @@ func isSet(m protoreflect.Message, fd protoreflect.FieldDescriptor) bool {
 	case fd.Kind() == protoreflect.FloatKind || fd.Kind() == protoreflect.DoubleKind:
 		return v.Float() != 0
 	default:
-		return v.Int() != 0 || v.Uint() != 0
+		// 按种类读:有符号字段读 Uint() 会 panic,零值上短路求值拦不住。
+		switch fd.Kind() {
+		case protoreflect.Uint32Kind, protoreflect.Fixed32Kind, protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
+			return v.Uint() != 0
+		default:
+			return v.Int() != 0
+		}
 	}
 }
 
