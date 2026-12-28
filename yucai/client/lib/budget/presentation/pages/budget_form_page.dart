@@ -60,11 +60,15 @@ class BudgetFormPage extends StatefulWidget {
 
 /// 单条 item 编辑行的 mutable state(不暴露给 widget tree)。
 class _ItemRow {
-  _ItemRow({this.accountId, String plannedAmount = ''})
+  _ItemRow({this.accountId, this.notes, String plannedAmount = ''})
       : plannedAmountCtrl = TextEditingController(text: plannedAmount);
 
   String? accountId;
   final TextEditingController plannedAmountCtrl;
+
+  /// F89:既有条目的备注。行上没有备注输入框,保存时原样带回(挂在行上,
+  /// 删掉的行随行一起没了,不会按旧下标错位)。
+  String? notes;
 
   void dispose() => plannedAmountCtrl.dispose();
 }
@@ -194,6 +198,7 @@ class _BudgetFormPageState extends State<BudgetFormPage> {
         for (final it in b.items) {
           _rows.add(_wireRow(_ItemRow(
             accountId: it.accountId,
+            notes: it.notes,
             plannedAmount: (it.plannedAmountCents / 100).toStringAsFixed(2),
           )));
         }
@@ -299,7 +304,8 @@ class _BudgetFormPageState extends State<BudgetFormPage> {
               plannedAmountCents:
                   ((double.tryParse(r.plannedAmountCtrl.text) ?? 0) * 100)
                       .round(),
-              notes: null as String?,
+              // F89:既有条目的备注原样带回;新建的行是 null。
+              notes: r.notes,
             ))
         .toList();
 

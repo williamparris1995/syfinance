@@ -287,6 +287,65 @@ void main() {
       await t.pump(const Duration(seconds: 2));
       await t.pumpAndSettle();
     });
+
+    // F89 FR-5:「带回备注」只对既有条目;新建态加出来的行没有备注可带。
+    testWidgets('新增一行的备注为空(F89 FR-5)', (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final budgetRepo = _MockBudgetRepo();
+      final accountRepo = _MockAccountRepo();
+      when(() => accountRepo.list())
+          .thenAnswer((_) async => dartz.Right(_seedAccounts()));
+      List<({String accountId, int plannedAmountCents, String? notes})>? items;
+      when(() => budgetRepo.createBudget(
+            name: any(named: 'name'),
+            month: any(named: 'month'),
+            currencyCode: any(named: 'currencyCode'),
+            items: any(named: 'items'),
+          )).thenAnswer((inv) {
+        items = inv.namedArguments[#items]
+            as List<({String accountId, int plannedAmountCents, String? notes})>?;
+        return Future.value(dartz.Right(_emptyBudget()));
+      });
+      when(() => budgetRepo.listBudgets(activeOnly: any(named: 'activeOnly')))
+          .thenAnswer((_) async => const dartz.Right([]));
+      await t.pumpWidget(_harness(
+        budgetRepo: budgetRepo,
+        accountRepo: accountRepo,
+        initialMonth: '2026-07',
+      ));
+      await t.pumpAndSettle();
+
+      await t.enterText(find.byKey(const ValueKey('nameField')), '7 月预算');
+      await t.tap(find.byKey(const ValueKey('itemAccountChip_exp-1')));
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('itemAmount-0')), '1000.00');
+      await t.pumpAndSettle();
+      // 加一行:第二行选交通、填金额(chip 的 key 不带行号,两行同 key,取后一个)
+      await t.tap(find.byKey(const ValueKey('addItemButton')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const ValueKey('itemAccountChip_exp-2')).last);
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('itemAmount-1')), '200.00');
+      await t.pumpAndSettle();
+
+      final submitBtn = find.descendant(
+          of: find.byKey(const ValueKey('budgetFormSubmit')),
+          matching: find.byType(ElevatedButton));
+      await t.ensureVisible(submitBtn);
+      await t.tap(submitBtn);
+      for (var i = 0; i < 30 && items == null; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(items, isNotNull);
+      expect(items, hasLength(2));
+      expect(items![1].accountId, 'exp-2');
+      expect(items![1].notes, isNull);
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+    });
   });
 
   group('空校验禁用 btn-gold 提交', () {
@@ -446,6 +505,98 @@ void main() {
       expect(capturedItems!.length, 1);
       expect(capturedItems!.first.accountId, 'exp-1');
       expect(capturedItems!.first.plannedAmountCents, 50000); // 500.00 * 100
+    });
+
+    // F89 FR-5:条目行上没有备注输入框,保存时把既有条目的备注原样带回
+    // (此前每行都提交 notes: null,一点保存备注就没了)。
+    testWidgets('保存时带回既有条目的备注(F89 FR-5)', (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final budgetRepo = _MockBudgetRepo();
+      final accountRepo = _MockAccountRepo();
+      when(() => accountRepo.list())
+          .thenAnswer((_) async => dartz.Right(_seedAccounts()));
+      when(() => budgetRepo.getBudget('b1'))
+          .thenAnswer((_) async => dartz.Right(_existingBudgetWithNotes()));
+      List<({String accountId, int plannedAmountCents, String? notes})>? items;
+      when(() => budgetRepo.updateBudget(
+            id: any(named: 'id'),
+            name: any(named: 'name'),
+            currencyCode: any(named: 'currencyCode'),
+            items: any(named: 'items'),
+          )).thenAnswer((inv) {
+        items = inv.namedArguments[#items]
+            as List<({String accountId, int plannedAmountCents, String? notes})>?;
+        return Future.value(dartz.Right(_emptyBudget()));
+      });
+      await t.pumpWidget(_harness(
+        budgetRepo: budgetRepo,
+        accountRepo: accountRepo,
+        budgetId: 'b1',
+      ));
+      await t.pumpAndSettle();
+
+      // 只改第一行金额;第二行的备注页面上看不见,只能原样带回
+      await t.enterText(find.byKey(const ValueKey('itemAmount-0')), '600.00');
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('保存修改').first);
+      await t.tap(find.text('保存修改').first);
+      for (var i = 0; i < 20 && items == null; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(items, isNotNull);
+      expect(items, hasLength(2));
+      expect(items![0].plannedAmountCents, 60000);
+      expect(items![1].accountId, 'exp-2');
+      expect(items![1].notes, '双十一');
+    });
+
+    testWidgets('删掉一行后保存,被删的条目不再提交,留下那行的备注还在(F89 FR-5)',
+        (t) async {
+      t.view.physicalSize = desktop;
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.resetPhysicalSize);
+      final budgetRepo = _MockBudgetRepo();
+      final accountRepo = _MockAccountRepo();
+      when(() => accountRepo.list())
+          .thenAnswer((_) async => dartz.Right(_seedAccounts()));
+      when(() => budgetRepo.getBudget('b1'))
+          .thenAnswer((_) async => dartz.Right(_existingBudgetWithNotes()));
+      List<({String accountId, int plannedAmountCents, String? notes})>? items;
+      when(() => budgetRepo.updateBudget(
+            id: any(named: 'id'),
+            name: any(named: 'name'),
+            currencyCode: any(named: 'currencyCode'),
+            items: any(named: 'items'),
+          )).thenAnswer((inv) {
+        items = inv.namedArguments[#items]
+            as List<({String accountId, int plannedAmountCents, String? notes})>?;
+        return Future.value(dartz.Right(_emptyBudget()));
+      });
+      await t.pumpWidget(_harness(
+        budgetRepo: budgetRepo,
+        accountRepo: accountRepo,
+        budgetId: 'b1',
+      ));
+      await t.pumpAndSettle();
+
+      // 删掉第一行(餐饮);留下的是第二行(交通,备注「双十一」)
+      await t.ensureVisible(find.byKey(const ValueKey('itemRemove-0')));
+      await t.tap(find.byKey(const ValueKey('itemRemove-0')));
+      await t.pumpAndSettle();
+      expect(find.byKey(const ValueKey('itemRow-1')), findsNothing);
+      await t.ensureVisible(find.text('保存修改').first);
+      await t.tap(find.text('保存修改').first);
+      for (var i = 0; i < 20 && items == null; i++) {
+        await t.pump(const Duration(milliseconds: 50));
+      }
+
+      expect(items, isNotNull);
+      expect(items, hasLength(1));
+      expect(items!.single.accountId, 'exp-2');
+      expect(items!.single.notes, '双十一');
     });
 
     testWidgets('编辑模式 BudgetDetailLoaded(update 后)后 pop', (t) async {
@@ -722,6 +873,32 @@ BudgetView _updatedBudget() => const BudgetView(
           accountName: '餐饮',
           plannedAmountCents: 50000,
           actualAmountCents: 0,
+        ),
+      ],
+    );
+
+/// F89:两条条目,第二条带备注(保存带回备注的用例用)。
+BudgetView _existingBudgetWithNotes() => const BudgetView(
+      id: 'b1',
+      name: '旧预算',
+      month: '2026-06',
+      currencyCode: 'CNY',
+      totalAmountCents: 80000,
+      items: [
+        BudgetItemView(
+          id: 'bi-1',
+          accountId: 'exp-1',
+          accountName: '餐饮',
+          plannedAmountCents: 50000,
+          actualAmountCents: 0,
+        ),
+        BudgetItemView(
+          id: 'bi-2',
+          accountId: 'exp-2',
+          accountName: '交通',
+          plannedAmountCents: 30000,
+          actualAmountCents: 0,
+          notes: '双十一',
         ),
       ],
     );
